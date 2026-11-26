@@ -10,8 +10,8 @@ See [`hardware/`](hardware/README.md): STM32L072RBT6 main MCU + Kaga FEI EC2832 
 
 ## Context
 
-- [`hhkb-hardware`](../hhkb-hardware) — hardware breakdown of the keyboard (`hhkb-professional-hybrid-type-s-jis`).
-- [`openhhkb`](../openhhkb) — open-source hardware remapper and reverse-engineering notes for the configuration protocol.
+- [`hhkb-hardware`](https://github.com/team-mirae/hhkb-hardware) — hardware breakdown of the keyboard (`hhkb-professional-hybrid-type-s-jis`).
+- [`openhhkb`](https://github.com/team-mirae/openhhkb) — open-source hardware remapper and reverse-engineering notes for the configuration protocol.
 
 ## License
 

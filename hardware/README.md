@@ -1,6 +1,6 @@
 # Hardware: HHKB Professional HYBRID Type-S (JIS), PD-KB820WS
 
-The photos in `images/` are 2400 px copies of `../../hhkb-hardware/hhkb-professional-hybrid-type-s-jis/images/`.
+The photos in `images/` are 2400 px copies of [`hhkb-hardware/hhkb-professional-hybrid-type-s-jis/images`](https://github.com/team-mirae/hhkb-hardware/tree/main/hhkb-professional-hybrid-type-s-jis/images).
 The full-resolution (6000x4000) originals stay in that repo. Use them for reading markings.
 
 ## Controller board (Topre `39-AHJX-0121`)
@@ -16,7 +16,7 @@ The full-resolution (6000x4000) originals stay in that repo. Use them for readin
 | SW2 | 6-way DIP switch (KSD625) | `closeup-16` | Layout and mode DIP switches |
 | SW1 | Tactile switch | `closeup-12` | Power button |
 
-## Corrections to `openhhkb`
+## Corrections to [`openhhkb`](https://github.com/team-mirae/openhhkb)
 
 - The main MCU is **STM32L0 (L072)**, not STM32F0. openhhkb inferred F0 from the 32-IRQ vector table and the
   RCC address `0x40021000`. STM32L0 has the same properties, so that evidence never told the two apart.
