@@ -29,7 +29,7 @@ case "$VARIANT" in
   main)
     # Vial: dmk's settings/keymap storage module and its Vial definition (embedded in the image).
     rsync -a "$SRC/keyboards/hhkb/modules/via_settings" "$KBD/modules/"
-    cp "$SRC/keyboards/hhkb/vial.json" "$KBD/"
+    # vial.json: ours (recovery/keyboard, real HHKB JIS shape, recovery/keymap/gen_vial_json.py), not dmk's.
     DEFINES="$DEFINES,VIAL,VIA_V3";;
   *) echo "IKAROSU_VARIANT must be recovery or main" >&2; exit 1;;
 esac

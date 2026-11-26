@@ -181,3 +181,9 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   Main build now sets `VIA_PROTOCOL_VERSION 9` (usevia.app's dmk custom menus won't show; Vial is the editor).
   Result: **vial.rocks opens the HHKB with no definition file**, our keymap on 2 layers. Remap + persistence:
   pending user test.
+- Remap test: ¥ → W in vial.rocks worked live, then reverted. EEPROM shows dmk's two alternating slots:
+  `0x08080600` (generation 1, ¥ = W) and `0x08080AF0` (generation 2, ¥ = JYEN, the revert); the newest loads, and
+  both survived a firmware install with `ikarosu flash`. Persistence works.
+- Vial definition: ours now (`recovery/keymap/gen_vial_json.py` → `recovery/keyboard/vial.json`): the real HHKB
+  JIS shape from keyboard-troubleshooting's `hhkb-jis.html` geometry (two-row Enter, 2.5u Space, 0.25u gaps after
+  left Fn and before the arrows), JIS only, matrix from dmk's verified LAYOUT. vial.rocks shows it correctly.
