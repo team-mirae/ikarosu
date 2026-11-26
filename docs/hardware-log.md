@@ -74,4 +74,8 @@ our image's E0 handoff (second time).
   NKRO). Build: dmk's report builder keeps a full key bitmap beside its 6 slots (`patches/0003`); in report
   protocol our USB layer sends it as stock's NKRO report (report 2, interface 1); in boot protocol (BIOS) the
   boot report on interface 0. Each queued report carries its own snapshot, so fast taps aren't merged.
-- Flashed with the CLI; factory thresholds still on all 69 keys. User check: pending.
+- Flashed with the CLI; factory thresholds still on all 69 keys. **Result: nothing typed.**
+- Cause: stock's report 2 is declared `Input (Data,Array)` (`81 00`), 232 one-bit fields with logical 0–1, not
+  a bitmap (`81 02`). A host reads every set bit as usage 0x01 (ErrorRollOver) and drops all keys.
+- Reverted to the boot report (same behaviour as step 2) and reflashed. Open: how stock A2.49 actually delivers
+  NKRO (capture its reports on interface 1, or read its report builder).

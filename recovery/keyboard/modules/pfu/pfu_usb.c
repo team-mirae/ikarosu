@@ -184,7 +184,14 @@ volatile bool usb_mounted = false;
  *                                 0x00-0xE7 (bit n = usage n, modifiers are 0xE0-0xE7 = byte 28).
  * dmk keeps the full bitmap next to its 6 slots (patches/0003), one snapshot per queued report. */
 bool ikarosu_usb_send_keyboard(const USB_HID_KeyboardReport_TypeDef *r) {
+#ifndef IKAROSU_NKRO_REPORT2
+    /* Report 2 is declared as an array (Input Data,Array, 232 x 1 bit, logical 0-1), so a host reads every
+     * set bit as usage 0x01 (ErrorRollOver) and drops all keys: verified on macOS 2026-11-27. Until we know
+     * how stock uses it, keyboard input goes through the boot report only. */
+    if (1) {
+#else
     if (tud_hid_n_get_protocol(0) == HID_PROTOCOL_BOOT) {
+#endif
         uint8_t b[8] = {r->Modifier, 0};
         memcpy(b + 2, r->Keycodes, 6);
         return tud_hid_n_report(0, 0, b, sizeof(b));
