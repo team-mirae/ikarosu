@@ -176,3 +176,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   32 B request was a full packet and TinyUSB's 64 B OUT transfer only completed every second request. With a
   64 B OUT endpoint (as dmk does) and OUT on its own endpoint number (6): **200/200 answered**. Protocol 12,
   layers 2, Esc = 0x29. Rollback image: `build/rollback-main-nkro-12b1112.hfb`. User check (vial.rocks): pending.
+- vial.rocks then failed with "Uncaught … emscripten_sleep" right after downloading the definition. Cause: Vial
+  only accepts VIA protocol 9 (`vial-gui` `SUPPORTED_VIA_PROTOCOL = [-1, 9]`), dmk reports 12 with `VIA_V3`.
+  Main build now sets `VIA_PROTOCOL_VERSION 9` (usevia.app's dmk custom menus won't show; Vial is the editor).
+  Result: **vial.rocks opens the HHKB with no definition file**, our keymap on 2 layers. Remap + persistence:
+  pending user test.

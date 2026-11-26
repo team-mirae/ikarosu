@@ -42,6 +42,11 @@
 #define VIA_FIRMWARE_VERSION 2U
 #endif
 #define DYNAMIC_KEYMAP_MAX_LAYERS 4
+#ifdef VIAL
+/* ikarosu main: Vial (vial.rocks, definitionless) only accepts VIA protocol 9 (vial-gui
+ * SUPPORTED_VIA_PROTOCOL = [-1, 9]); dmk's default with VIA_V3 is 12, which Vial rejects. */
+#define VIA_PROTOCOL_VERSION 9
+#endif
 
 /*
  * VIAL & VIA GUI Support:
