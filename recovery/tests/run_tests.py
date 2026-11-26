@@ -7,7 +7,7 @@
   [4] fixed keymap: SetKeymap is acknowledged but GetKeymap keeps returning the built-in keymap
   [5] keymap: standard layer equals the keyboard's current Mac profile; Fn layer = spec
   [6] keymap: PFU bytes and the dmk keymap agree key by key
-  [7] USB descriptors are byte-identical to the scanned real keyboard (openhhkb)
+  [7] USB descriptors are byte-identical to the test keyboard's (reference/pd-kb820ws-a249-descriptors.json)
   [8] packed .hfb: CRCs valid, nRF section byte-identical to the official A2.49 (if built)
   [9] test keyboard: the image's 0x02 reply equals the unit's own (local/test-keyboard.json), version aside
 """
@@ -188,15 +188,15 @@ def test_dmk_keymap(text, std, fn):
 
 
 def test_descriptors():
-    print("[7] USB descriptors identical to the real keyboard")
-    ref = (HERE / "reference/openhhkb_usb_descriptors.h").read_text()
+    print("[7] USB descriptors identical to the test keyboard's (A2.49, read 2026-11-27)")
+    ref = json.loads((HERE / "reference/pd-kb820ws-a249-descriptors.json").read_text())
     src = USB_C.read_text()
-    for ours, theirs in [("desc_device", "usb_device_desc"), ("desc_configuration", "usb_config_desc"),
+    for ours, theirs in [("desc_device", "device"), ("desc_configuration", "configuration"),
                          ("hid_report0", "hid_report0"), ("hid_report1", "hid_report1"), ("hid_report2", "hid_report2")]:
-        a, b = bytearray(arr(src, ours)), bytearray(arr(ref, theirs))
-        if ours == "desc_configuration":  # openhhkb wrote iInterface 0; the real keyboard reports 5 and 6
-            b[17], b[42] = 5, 6
-        check(a == b, f"{ours} == scanned {theirs}")
+        check(arr(src, ours) == bytes.fromhex(ref[theirs]), f"{ours} == test keyboard {theirs}")
+    cfg = bytes.fromhex(ref["configuration"])
+    eps = [cfg[i + 2] for i in range(len(cfg) - 6) if cfg[i] == 7 and cfg[i + 1] == 5]
+    check(eps == [0x81, 0x82, 0x83, 0x04], f"endpoints {[hex(e) for e in eps]}")
 
 
 def crc16(data):
