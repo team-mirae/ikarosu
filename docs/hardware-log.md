@@ -128,3 +128,18 @@ our image's E0 handoff (second time).
 - Bottom row set over VIA on base layers 0 and 2 (`tools/via_bottom_row.py`, read back): Fn 半角/全角 LOpt LCmd
   英数 Space かな カタカナ ROpt Fn ← ↓ →. dmk's defaults there were ◇/Alt swapped, 無変換 (0x8B), 変換 (0x8A).
 - Way back: SW6 ON + official file (proven), or ROM DFU.
+
+## 2026-11-27: dmk `dev` scan-timing logs (for aroum/dmk#21)
+
+`tools/dmk_scan_logs.py` (VIA custom values: Polling Rate Diagnostics on, scan rate 1000 Hz; SOF phase lock ×
+Rapid Trigger; 10 s settle, 60 s each, idle keyboard) → `dumps/dmk-scan/*.log` (gitignored):
+
+| SOF lock | RT | `actual` | `raw` / `work_max` | `miss` | `q_full` |
+|---|---|---|---|---|---|
+| on | off | 913–915 Hz | 0 / 0 µs | 0 | 0 |
+| off | off | 923–924 Hz | 0 / 0 µs | 0 | 0 |
+| on | on | 962–963 Hz | 0 / 0 µs | 0 | 0 |
+| off | on | 971–973 Hz | 0 / 0 µs | 0 | 0 |
+
+`raw`, `max` and `work_max` read 0 in every report, so the timing fields don't appear to be measured on this
+build/board, while scanning runs below the 1000 Hz target with no misses. Worth flagging to the maintainer.
