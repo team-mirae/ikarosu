@@ -1,0 +1,261 @@
+/*
+ * ikarosu recovery image: stock HHKB-Hybrid USB identity, HID reports and the PFU vendor channel.
+ * Replaces dmk's usb_descriptors.c when IKAROSU_USB is defined (patches/0001).
+ *
+ * Device, report descriptors and strings are the real keyboard's (openhhkb scan, analysis/hhkb-hybrid-jis).
+ * The configuration descriptor follows openhhkb's reconstruction (macOS doesn't cache the raw one):
+ * iInterface 5/6 are from ioreg; endpoint sizes/intervals, bmAttributes and bMaxPower are inferred
+ * and should be checked against the real keyboard's descriptor when it is next read.
+ * 04fe:0022 "PFU Limited" / "HHKB-Hybrid", USB 1.1, three HID interfaces:
+ *   0 "keyboard"     boot keyboard, 8-byte report, EP 0x81
+ *   1 "Multi-Media"  report 1 consumer bits, 2 NKRO bitmap, 3 app-launch bits, EP 0x82
+ *   2 (vendor)       0xFF00/0x01, 64 bytes each way, EP 0x83 IN / 0x03 OUT: PFU keymap-tool protocol
+ */
+#include <string.h>
+
+#include "FreeRTOS.h"
+#include "task.h"
+#include "tusb.h"
+
+#include "config.h"
+#include "dip_switch.h"
+#include "hooks.h"
+#include "keymap_generated.h"
+#include "led.h"
+#include "pfu_proto.h"
+#include "rgb.h"
+#include "stm32l072xx.h"
+
+/* ---- identity --------------------------------------------------------------------------- */
+
+/* Model fields as the real keyboard reports them (openhhkb passthrough capture 2026-11-17).
+ * The application version is deliberately older than A2.49 so the official tool offers the
+ * stock update. TODO(hardware): confirm type/revision/boot version on our unit (its label says
+ * PD-KB820WS rev A8; the captured unit reported PD-KB820BS rev A7). */
+static const pfu_identity_t s_identity = {
+    .type_number = "PD-KB820BS",
+    .revision = "A7",
+    .serial = "",
+    .app_version = {0x0A, 0x02, 0x00, 0x00},  /* A2.00 */
+    .boot_version = {0x0B, 0x02, 0x02, 0x06}, /* B2.26 */
+    .keyboard_mode = 0x01,                    /* Mac profile */
+    .sleep_setting = 0x3C,
+    .standard = ikarosu_pfu_standard,
+    .fn = ikarosu_pfu_fn,
+};
+
+/* ---- descriptors (stock) ---------------------------------------------------------------- */
+
+static const uint8_t desc_device[18] = {18, 1, 0x10, 0x01, 0, 0, 0, 64, 0xFE, 0x04, 0x22, 0x00, 0x01, 0x00, 1, 2, 0, 1};
+
+static const uint8_t desc_configuration[91] = {
+    9, 2, 91, 0, 3, 1, 0, 0xA0, 50,
+    /* interface 0: boot keyboard */
+    9, 4, 0, 0, 1, 3, 1, 1, 5, 9, 0x21, 0x11, 0x01, 0, 1, 0x22, 65, 0, 7, 5, 0x81, 3, 8, 0, 10,
+    /* interface 1: Multi-Media */
+    9, 4, 1, 0, 1, 3, 0, 0, 6, 9, 0x21, 0x11, 0x01, 0, 1, 0x22, 121, 0, 7, 5, 0x82, 3, 32, 0, 10,
+    /* interface 2: vendor channel */
+    9, 4, 2, 0, 2, 3, 0, 0, 0, 9, 0x21, 0x11, 0x01, 0, 1, 0x22, 34, 0,
+    7, 5, 0x83, 3, 64, 0, 1, 7, 5, 0x03, 3, 64, 0, 1,
+};
+
+static const uint8_t hid_report0[65] = {
+    0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x05, 0x07, 0x19, 0xe0, 0x29, 0xe7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01,
+    0x95, 0x08, 0x81, 0x02, 0x95, 0x01, 0x75, 0x08, 0x81, 0x01, 0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01,
+    0x29, 0x05, 0x91, 0x02, 0x95, 0x01, 0x75, 0x03, 0x91, 0x03, 0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0xff,
+    0x00, 0x05, 0x07, 0x19, 0x00, 0x2a, 0xff, 0x00, 0x81, 0x00, 0xc0};
+static const uint8_t hid_report1[121] = {
+    0x05, 0x01, 0x05, 0x0c, 0x09, 0x01, 0xa1, 0x01, 0x85, 0x01, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08,
+    0x09, 0xcd, 0x09, 0xb7, 0x09, 0xb6, 0x09, 0xb5, 0x09, 0xe2, 0x09, 0xea, 0x09, 0xe9, 0x09, 0xb8, 0x81, 0x02,
+    0x95, 0x01, 0x75, 0x01, 0x81, 0x01, 0xc0, 0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x85, 0x02, 0x05, 0x07, 0x95,
+    0x01, 0x75, 0x08, 0x81, 0x03, 0x95, 0xe8, 0x75, 0x01, 0x15, 0x00, 0x25, 0x01, 0x05, 0x07, 0x19, 0x00, 0x29,
+    0xe7, 0x81, 0x00, 0xc0, 0x05, 0x01, 0x05, 0x0c, 0x09, 0x01, 0xa1, 0x01, 0x85, 0x03, 0x15, 0x00, 0x25, 0x01,
+    0x95, 0x06, 0x75, 0x01, 0x0a, 0x23, 0x02, 0x0a, 0x8a, 0x01, 0x0a, 0x92, 0x01, 0x0a, 0x83, 0x01, 0x0a, 0x94,
+    0x01, 0x0a, 0x2a, 0x02, 0x81, 0x02, 0x95, 0x02, 0x75, 0x01, 0x81, 0x01, 0xc0};
+static const uint8_t hid_report2[34] = {
+    0x06, 0x00, 0xff, 0x09, 0x01, 0xa1, 0x01, 0x09, 0x02, 0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08, 0x95, 0x40,
+    0x81, 0x02, 0x09, 0x03, 0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08, 0x95, 0x40, 0x91, 0x02, 0xc0};
+
+/* 0: language, 1: manufacturer, 2: product, 5/6: interface names (iInterface 5 and 6 on the real
+ * keyboard, per ioreg). No serial string (iSerialNumber 0, stock). */
+static const char *const s_strings[] = {NULL, "PFU Limited", "HHKB-Hybrid", NULL, NULL, "keyboard", "Multi-Media"};
+static uint16_t s_desc_str[32];
+
+uint8_t const *tud_descriptor_device_cb(void) { return desc_device; }
+
+uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
+    (void)index;
+    return desc_configuration;
+}
+
+uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
+    return instance == 0 ? hid_report0 : instance == 1 ? hid_report1 : hid_report2;
+}
+
+uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
+    (void)langid;
+    uint8_t n;
+    if (index == 0) {
+        s_desc_str[1] = 0x0409;
+        n = 1;
+    } else {
+        if (index >= sizeof(s_strings) / sizeof(s_strings[0])) return NULL;
+        const char *s = s_strings[index];
+        if (!s) return NULL;
+        for (n = 0; s[n] && n < 31; n++) s_desc_str[1 + n] = (uint8_t)s[n];
+    }
+    s_desc_str[0] = (uint16_t)((TUSB_DESC_STRING << 8) | (2 * n + 2));
+    return s_desc_str;
+}
+
+/* ---- keyboard / consumer reports ---------------------------------------------------------- */
+
+volatile bool usb_mounted = false;
+
+bool ikarosu_usb_send_keyboard(uint8_t modifier, const uint8_t keycodes[6]) {
+    uint8_t r[8] = {modifier, 0};
+    memcpy(r + 2, keycodes, 6);
+    return tud_hid_n_report(0, 0, r, sizeof(r));
+}
+
+/* Report 1 on interface 1: Play/Pause, Stop, Prev, Next, Mute, Vol-, Vol+, Eject (bit 0..7). */
+bool ikarosu_usb_send_consumer(uint16_t usage) {
+    static const uint16_t bits[8] = {0x0CD, 0x0B7, 0x0B6, 0x0B5, 0x0E2, 0x0EA, 0x0E9, 0x0B8};
+    uint8_t mask = 0;
+    for (int i = 0; i < 8; i++)
+        if (usage == bits[i]) mask = (uint8_t)(1U << i);
+    return tud_hid_n_report(1, 1, &mask, 1);
+}
+
+/* IKAROSU_K_NOP keys (Fn+Q) do nothing. */
+static bool ikarosu_process_key(uint32_t key, bool pressed) {
+    (void)pressed;
+    return key == IKAROSU_K_NOP;
+}
+DMK_HOOK_SUBSCRIBER(ikarosu_hooks, .process_key = ikarosu_process_key);
+
+/* ---- vendor channel ------------------------------------------------------------------------ */
+
+static uint8_t s_tx[PFU_MAX_REPLIES][PFU_REPORT_LEN];
+static volatile uint8_t s_tx_head, s_tx_count;
+static volatile bool s_handoff_pending;
+static TickType_t s_handoff_at;
+
+static void vendor_flush(void) {
+    while (s_tx_count && tud_hid_n_ready(2)) {
+        if (!tud_hid_n_report(2, 0, s_tx[s_tx_head], PFU_REPORT_LEN)) break;
+        s_tx_head = (uint8_t)((s_tx_head + 1) % PFU_MAX_REPLIES);
+        s_tx_count--;
+    }
+}
+
+static void vendor_request(const uint8_t *buf, uint16_t len) {
+    if (s_tx_count || s_handoff_pending) return; /* the tool waits for each reply */
+    uint8_t replies[PFU_MAX_REPLIES * PFU_REPORT_LEN];
+    pfu_action_t action;
+    int n = pfu_handle_report(&s_identity, dip_switch_read(), buf, len, replies, &action);
+    for (int i = 0; i < n; i++) memcpy(s_tx[i], replies + i * PFU_REPORT_LEN, PFU_REPORT_LEN);
+    s_tx_head = 0;
+    s_tx_count = (uint8_t)n;
+    if (action == PFU_ACTION_ENTER_UPDATER) {
+        s_handoff_pending = true;
+        s_handoff_at = xTaskGetTickCount() + pdMS_TO_TICKS(50); /* let the E0 ack reach the host */
+    }
+    vendor_flush();
+}
+
+/* Data EEPROM word program, as the stock firmware does it (HAL-style, PELOCK unlock). */
+static void eeprom_write_word(uint32_t addr, uint32_t value) {
+    if (FLASH->PECR & FLASH_PECR_PELOCK) {
+        FLASH->PEKEYR = 0x89ABCDEFU;
+        FLASH->PEKEYR = 0x02030405U;
+    }
+    while (FLASH->SR & FLASH_SR_BSY) {}
+    *(volatile uint32_t *)addr = value;
+    while (FLASH->SR & FLASH_SR_BSY) {}
+    FLASH->PECR |= FLASH_PECR_PELOCK;
+}
+
+/*
+ * E0 handoff, copied from the stock A2.49 handler (0x0801ace6): clear the Bank 2 boot flag and
+ * its companion word, set the update-request word, then reset. Bank 1 starts in updater mode
+ * and the official tool continues with E1-E3. Bank 2 is not erased: if Bank 1 ignored the flags
+ * it would simply boot this image again.
+ */
+static void enter_stock_updater(void) {
+    taskDISABLE_INTERRUPTS();
+    eeprom_write_word(0x08080360U, 0x00000000U);
+    eeprom_write_word(0x08080370U, 0x00000000U);
+    eeprom_write_word(0x08081350U, 0x00000001U);
+    NVIC_SystemReset();
+}
+
+void ikarosu_usb_task(void) {
+    vendor_flush();
+    if (s_handoff_pending && !s_tx_count && (int32_t)(xTaskGetTickCount() - s_handoff_at) >= 0)
+        enter_stock_updater();
+}
+
+/* ---- TinyUSB callbacks ------------------------------------------------------------------- */
+
+void tud_mount_cb(void) {
+    extern void USB_HID_ResyncKeyboard(void);
+    usb_mounted = true;
+    led_resume();
+    rgb_resume();
+    USB_HID_ResyncKeyboard();
+}
+
+void tud_umount_cb(void) { usb_mounted = false; }
+
+void tud_suspend_cb(bool remote_wakeup_en) {
+    (void)remote_wakeup_en;
+    led_suspend();
+    rgb_suspend();
+}
+
+void tud_resume_cb(void) {
+    extern void USB_HID_ResyncKeyboard(void);
+    led_resume();
+    rgb_resume();
+    USB_HID_ResyncKeyboard();
+}
+
+void tud_hid_boot_mode_cb(uint8_t instance, bool boot_mode) {
+    (void)instance;
+    (void)boot_mode;
+}
+
+uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t report_type, uint8_t *buffer,
+                               uint16_t reqlen) {
+    (void)instance;
+    (void)report_id;
+    (void)report_type;
+    (void)buffer;
+    (void)reqlen;
+    return 0;
+}
+
+void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_t report_type, uint8_t const *buffer,
+                           uint16_t bufsize) {
+    (void)report_id;
+    if (instance == 2) {
+        vendor_request(buffer, bufsize);
+    } else if (instance == 0 && report_type == HID_REPORT_TYPE_OUTPUT && bufsize >= 1) {
+        led_set_hid_state(buffer[0]);
+    }
+}
+
+void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report, uint16_t len) {
+    (void)report;
+    (void)len;
+    if (instance == 2) vendor_flush();
+}
+
+/* dmk's HHKB modules log through the debug console, which the recovery image doesn't expose. */
+void debug_console_write(const char *buf, size_t len) {
+    (void)buf;
+    (void)len;
+}
+void debug_console_printf(const char *fmt, ...) { (void)fmt; }
+void debug_console_flush(void) {}

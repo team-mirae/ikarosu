@@ -7,3 +7,5 @@ dumps/
 *.elf
 build/
 vendor/
+/build/
+__pycache__/

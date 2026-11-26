@@ -1,0 +1,62 @@
+diff -ruN a/dmk_core/drivers/app_usb_tinyusb.c b/dmk_core/drivers/app_usb_tinyusb.c
+--- a/dmk_core/drivers/app_usb_tinyusb.c	2026-11-26 20:58:01
++++ b/dmk_core/drivers/app_usb_tinyusb.c	2026-11-26 20:58:01
+@@ -70,9 +70,17 @@
+     queued_key_report_t report;
+     if (!s_keyboard_queue || !tud_mounted() || tud_suspended() || !tud_hid_ready() ||
+         xQueuePeek(s_keyboard_queue, &report, 0) != pdTRUE) return;
++#ifdef IKAROSU_USB
++    extern bool ikarosu_usb_send_keyboard(uint8_t modifier, const uint8_t keycodes[6]);
++    extern bool ikarosu_usb_send_consumer(uint16_t usage);
+     bool sent = report.report_id == 1
++        ? ikarosu_usb_send_keyboard(report.keyboard.Modifier, report.keyboard.Keycodes)
++        : ikarosu_usb_send_consumer(report.consumer);
++#else
++    bool sent = report.report_id == 1
+         ? tud_hid_keyboard_report(1, report.keyboard.Modifier, report.keyboard.Keycodes)
+         : tud_hid_report(2, &report.consumer, sizeof(report.consumer));
++#endif
+     if (sent) xQueueReceive(s_keyboard_queue, &report, 0);
+ }
+ 
+@@ -192,6 +200,10 @@
+             no_host_suspended = false;
+         }
+         usb_keyboard_flush();
++#ifdef IKAROSU_USB
++        extern void ikarosu_usb_task(void);
++        ikarosu_usb_task();
++#endif
+ #if defined(MIDI_USB) && !defined(MCU_milandr)
+         extern void tud_midi_rx_cb(uint8_t itf);
+         while (tud_midi_available()) {
+diff -ruN a/dmk_core/drivers/usb_descriptors.c b/dmk_core/drivers/usb_descriptors.c
+--- a/dmk_core/drivers/usb_descriptors.c	2026-11-26 20:58:01
++++ b/dmk_core/drivers/usb_descriptors.c	2026-11-26 20:58:01
+@@ -1,4 +1,7 @@
++/* ikarosu: the recovery image supplies its own USB identity and HID callbacks. */
+ #include "config.h"
++#ifndef IKAROSU_USB
++#include "config.h"
+ #include "led.h"
+ #include "tusb.h"
+ #include "vial.h"
+@@ -576,3 +579,4 @@
+     }
+ #endif
+ }
++#endif /* IKAROSU_USB */
+diff -ruN a/platforms/stm32l072/include/tusb_config.h b/platforms/stm32l072/include/tusb_config.h
+--- a/platforms/stm32l072/include/tusb_config.h	2026-11-26 20:58:01
++++ b/platforms/stm32l072/include/tusb_config.h	2026-11-26 20:58:01
+@@ -12,7 +12,9 @@
+ #define CFG_TUD_ENDPOINT0_SIZE 64
+ #define CFG_TUD_ENDPPOINT_MAX 8
+ 
+-#if defined(DEBUG_CONSOLE_ENABLE) && defined(VIAL)
++#if defined(IKAROSU_USB)
++#define CFG_TUD_HID 3 /* ikarosu: stock keyboard, Multi-Media and vendor interfaces */
++#elif defined(DEBUG_CONSOLE_ENABLE) && defined(VIAL)
+ #define CFG_TUD_HID 3
+ #elif defined(VIAL)
+ #define CFG_TUD_HID 2
