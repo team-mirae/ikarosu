@@ -40,7 +40,9 @@ Mac-mode Fn functions, as measured on this keyboard (keyboard-troubleshooting `h
 Every other key passes through to its standard-layer value, including the new bottom row (so Fn+LOpt is still
 LOpt).
 
-**To confirm:** openhhkb's `factory-keymap.json` is profile 0. Its Fn layer has A–F and Esc as passthrough, not
+**Resolved 2026-11-26** (from openhhkb's real-keyboard passthrough capture, profile 1 = Mac): the standard layer above equals the keyboard byte for byte. In the stock Fn layer, `0x00` falls through to the standard layer (LCtrl, RShift); Fn+Q (`0x00`) is Bluetooth connect, a no-op in the recovery image. The keyboard's Fn layer has four user edits (Fn+かな/英数/半角/I) that the spec replaces with stock Mac values.
+
+Original note: openhhkb's `factory-keymap.json` is profile 0. Its Fn layer has A–F and Esc as passthrough, not
 media/Power, so it is not the Mac profile. The authoritative bytes come from a read-only `GetKeymap` of the Mac
 profile (`87 00 02 <mode> 01`, mode from `GetKeyboardMode`) on the real keyboard. Until then the table above, which
 was measured, is the spec. Expected bytes: Esc `66`, A–F `E8 E9 EA EB`. Fn+LCtrl and Fn+RShift are `00` in
