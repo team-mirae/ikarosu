@@ -4,6 +4,10 @@ Custom driver for the **HHKB Professional HYBRID Type-S (JIS layout)**.
 
 Internal Mirae Research project. Not for public release.
 
+## Hardware
+
+See [`hardware/`](hardware/README.md): STM32L072RBT6 main MCU + Kaga FEI EC2832 (nRF52832) BLE module.
+
 ## Context
 
 - [`hhkb-hardware`](../hhkb-hardware) — hardware breakdown of the keyboard (`hhkb-professional-hybrid-type-s-jis`).
