@@ -232,6 +232,13 @@ static void vendor_flush(void) {
 static void vendor_request(const uint8_t *buf, uint16_t len) {
     if (s_tx_count || s_handoff_pending) return; /* the tool waits for each reply */
     uint8_t replies[PFU_MAX_REPLIES * PFU_REPORT_LEN];
+    extern int ikarosu_diag_handle(const uint8_t *req, uint8_t *reply);
+    if (len >= 5 && ikarosu_diag_handle(buf, s_tx[0])) { /* read-only diagnostics, 0xF0 */
+        s_tx_head = 0;
+        s_tx_count = 1;
+        vendor_flush();
+        return;
+    }
     pfu_action_t action;
     int n = pfu_handle_report(&s_identity, dip_switch_read(), buf, len, replies, &action);
     for (int i = 0; i < n; i++) memcpy(s_tx[i], replies + i * PFU_REPORT_LEN, PFU_REPORT_LEN);
