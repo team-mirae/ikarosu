@@ -9,8 +9,10 @@
   [6] keymap: PFU bytes and the dmk keymap agree key by key
   [7] USB descriptors are byte-identical to the scanned real keyboard (openhhkb)
   [8] packed .hfb: CRCs valid, nRF section byte-identical to the official A2.49 (if built)
+  [9] test keyboard: the image's 0x02 reply equals the unit's own (local/test-keyboard.json), version aside
 """
 import json
+import os
 import pathlib
 import re
 import struct
@@ -36,11 +38,11 @@ def check(cond, msg):
 
 
 class Proto:
-    def __init__(self):
+    def __init__(self, env=None):
         BUILD.mkdir(exist_ok=True)
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-o", str(CLI), str(HERE / "proto_cli.c"),
                         str(ROOT / "recovery/keyboard/modules/pfu/pfu_proto.c")], check=True)
-        self.p = subprocess.Popen([str(CLI)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.p = subprocess.Popen([str(CLI)], env={**os.environ, **(env or {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
     def req(self, hexstr, dip=0x11):
         self.p.stdin.write(f"{dip:x} {hexstr}\n")
@@ -220,6 +222,22 @@ def test_hfb():
     check(h[-16:-10] == b"AHJX01", "model ID AHJX01")
 
 
+def test_unit():
+    print("[9] identity of the test keyboard")
+    unit_f = ROOT / "local/test-keyboard.json"
+    if not unit_f.exists():
+        print("  skip  local/test-keyboard.json missing")
+        return
+    u = json.loads(unit_f.read_text())
+    real = bytes.fromhex(u["raw_0x02_at_scan"])
+    core = Proto({"IKAROSU_TYPE": u["type_number"], "IKAROSU_REV": u["revision"], "IKAROSU_SERIAL": u["serial"]})
+    _, (mine,) = core.req("aaaa020000")
+    check(mine[:46] == real[:46] and mine[50:] == real[50:],
+          f"0x02 equals the unit's ({u['type_number']} rev {u['revision']} serial {u['serial']}) except app version")
+    if BANK2.exists():
+        check(u["serial"].encode() in BANK2.read_bytes(), "built image carries the test keyboard's serial")
+
+
 def main():
     core = Proto()
     text = KEYMAP_H.read_text()
@@ -232,6 +250,7 @@ def main():
     test_dmk_keymap(text, std, fn)
     test_descriptors()
     test_hfb()
+    test_unit()
     print()
     if fails:
         print(f"{len(fails)} FAILURE(S)")

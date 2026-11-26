@@ -23,19 +23,22 @@
 #include "keymap_generated.h"
 #include "led.h"
 #include "pfu_proto.h"
+#include "ikarosu_unit.h"
 #include "rgb.h"
 #include "stm32l072xx.h"
 
 /* ---- identity --------------------------------------------------------------------------- */
 
-/* Model fields as the real keyboard reports them (openhhkb passthrough capture 2026-11-17).
+/* Type, revision and serial come from ikarosu_unit.h, which scripts/build.sh generates from
+ * local/test-keyboard.json (read from the unit by tools/kbid.py). Each build is bound to one physical
+ * keyboard and identifies as it, so tools/kbid.py --check still recognises the unit while our image
+ * runs. Boot version B2.26 as on the unit (Bank 1 is never touched).
  * The application version is deliberately older than A2.49, in case the official tool refuses
- * a manually loaded .hfb that isn't newer than the installed version. TODO(hardware): confirm type/revision/boot version on our unit (its label says
- * PD-KB820WS rev A8; the captured unit reported PD-KB820BS rev A7). */
+ * a manually loaded .hfb that isn't newer than the installed version. */
 static const pfu_identity_t s_identity = {
-    .type_number = "PD-KB820BS",
-    .revision = "A7",
-    .serial = "",
+    .type_number = IKAROSU_UNIT_TYPE,
+    .revision = IKAROSU_UNIT_REVISION,
+    .serial = IKAROSU_UNIT_SERIAL,
     .app_version = {0x0A, 0x02, 0x00, 0x00},  /* A2.00 */
     .boot_version = {0x0B, 0x02, 0x02, 0x06}, /* B2.26 */
     .keyboard_mode = 0x01,                    /* Mac profile */

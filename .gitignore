@@ -9,3 +9,4 @@ build/
 vendor/
 /build/
 __pycache__/
+local/

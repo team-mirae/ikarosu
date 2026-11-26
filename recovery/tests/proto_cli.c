@@ -1,13 +1,16 @@
 /* Host driver for pfu_proto: one hex request per stdin line -> "<action> <reply hex>..." per line. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../keyboard/keymap_generated.h"
 #include "../keyboard/modules/pfu/pfu_proto.h"
 
 int main(void) {
+    /* Default: the unit in the openhhkb passthrough capture. IKAROSU_TYPE/REV/SERIAL override it. */
+    const char *t = getenv("IKAROSU_TYPE"), *r = getenv("IKAROSU_REV"), *s = getenv("IKAROSU_SERIAL");
     const pfu_identity_t id = {
-        .type_number = "PD-KB820BS", .revision = "A7", .serial = "",
+        .type_number = t ? t : "PD-KB820BS", .revision = r ? r : "A7", .serial = s ? s : "",
         .app_version = {0x0A, 0x02, 0x00, 0x00}, .boot_version = {0x0B, 0x02, 0x02, 0x06},
         .keyboard_mode = 0x01, .sleep_setting = 0x3C,
         .standard = ikarosu_pfu_standard, .fn = ikarosu_pfu_fn,
