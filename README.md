@@ -8,6 +8,10 @@ Internal Mirae Research project. Not for public release.
 
 See [`hardware/`](hardware/README.md): STM32L072RBT6 main MCU + Kaga FEI EC2832 (nRF52832) BLE module.
 
+## Goals
+
+1. [Recovery image](docs/recovery-image.md): no features, reports an old version so the official tool reinstalls stock firmware.
+
 ## Context
 
 - [`hhkb-hardware`](https://github.com/team-mirae/hhkb-hardware) — hardware breakdown of the keyboard (`hhkb-professional-hybrid-type-s-jis`).

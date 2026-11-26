@@ -2,3 +2,8 @@
 .env
 .env.*
 .claude/settings.local.json
+firmware/
+dumps/
+*.hfb
+*.elf
+build/
