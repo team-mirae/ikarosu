@@ -4,7 +4,8 @@
  *
  *   AA AA F0 01 03 <offset LE16> <n>   read n (<= 58) EEPROM bytes at 0x08080000 + offset (< 0x1800)
  *   AA AA F0 02 03 <kind> <start> <n>  n (<= 29) per-key readings, u16 LE, index col*8+row from <start>;
- *                                      kind 0 = last, 1 = minimum, 2 = maximum since boot or reset
+ *                                      kind 0 = last, 1 = minimum, 2 = maximum since boot or reset,
+ *                                      3 = factory threshold in use (0 = dmk decides), 4 = rest at power-up
  *   AA AA F0 03 00                     reset minimum/maximum
  * Reply: 55 55 F0 <status> <sub> <len> <data>; status 1 = bad request. Nothing here writes flash or EEPROM.
  */
@@ -56,10 +57,11 @@ int ikarosu_diag_handle(const uint8_t *req, uint8_t *reply) {
         }
     } else if (sub == 0x02 && len == 3) {
         uint8_t kind = req[5], start = req[6], cnt = req[7];
+        extern uint16_t ikarosu_calib_value(uint8_t kind, uint8_t i);
         const volatile uint16_t *src = kind == 0 ? s_last : kind == 1 ? s_min : kind == 2 ? s_max : 0;
-        if (src && cnt <= 29 && (unsigned)start + cnt <= DIAG_KEYS) {
+        if ((src || kind == 3 || kind == 4) && cnt <= 29 && (unsigned)start + cnt <= DIAG_KEYS) {
             for (uint8_t k = 0; k < cnt; k++) {
-                uint16_t v = src[start + k];
+                uint16_t v = src ? src[start + k] : ikarosu_calib_value((uint8_t)(kind - 3), (uint8_t)(start + k));
                 out[2 * k] = (uint8_t)v;
                 out[2 * k + 1] = (uint8_t)(v >> 8);
             }

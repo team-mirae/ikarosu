@@ -5,7 +5,8 @@
     uv run --no-project --with 'hidapi==0.14.0.post4' python tools/calib.py --target <serial> readings [--reset]
 
 `eeprom` prints the factory tables at 0x08081000 / 0x08081100 / 0x08081200 (128 s16 each, index col*8+row)
-and the words at 0x08081300-0x0808133F. `readings` prints dmk's last/min/max reading per key since boot
+and the words at 0x08081300-0x0808133F. `thresholds` prints each key's power-up rest level and factory actuation point in use.
+`readings` prints dmk's last/min/max reading per key since boot
 (or since --reset). Keys are labelled with the JIS legend (docs/dmk-jis-report.md).
 """
 import argparse
@@ -71,7 +72,7 @@ def table(rows, title):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", required=True)
-    ap.add_argument("what", choices=["eeprom", "readings"])
+    ap.add_argument("what", choices=["eeprom", "readings", "thresholds"])
     ap.add_argument("--reset", action="store_true")
     a = ap.parse_args()
     h = open_target(a.target)
@@ -80,6 +81,15 @@ def main():
         table(t, "key       idx   0x1000  0x1100  0x1200   (signed 16-bit)")
         tail = eeprom(h, 0x1300, 0x40)
         print("0x08081300:", tail.hex(" "))
+    elif a.what == "thresholds":
+        rows = []
+        for kind in (4, 3):
+            v = []
+            for s in range(0, 128, 29):
+                r = xfer(h, 0xF0, 2, bytes([kind, s, min(29, 128 - s)]))
+                v += struct.unpack(f"<{r[5] // 2}H", r[6:6 + r[5]])
+            rows.append(v)
+        table(rows, "key       idx     rest  thresh   (thresh 0 = dmk's default)")
     else:
         if a.reset:
             xfer(h, 0xF0, 3, b"")

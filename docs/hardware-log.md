@@ -59,3 +59,11 @@ our image's E0 handoff (second time).
 - **Both Fn keys light the LED while held.** That's dmk's `indicators_system` LED mode (layer 1 indicator), not
   stock behaviour. To remove in its own step.
 - Factory tables and dmk readings saved in `docs/data/2026-11-27-*.txt`; analysis in `calibration.md`.
+
+## 2026-11-27: calibration step 2, factory actuation points
+
+- Build: stock's rule in dmk's scan loop (`patches/0002-ikarosu-scan-hooks.patch`, `ikarosu_calib.c`): pressed above
+  T = rest at power-up + factory value at `0x08081100`, released at T − 50. Read-only; dmk's default only as fallback.
+- Flashed with the CLI. All **69/69** keys got a factory threshold (`docs/data/2026-11-27-step2-thresholds.txt`).
+  ¥: rest 180, T 1847 (its bottom-out reading was 2645, so about 68 % of travel instead of 97 %).
+- User check (typing for a while, key health check): pending.

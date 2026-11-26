@@ -1,0 +1,37 @@
+diff -ruN a/keyboards/hhkb/modules/ec/classic_matrix.c b/keyboards/hhkb/modules/ec/classic_matrix.c
+--- a/keyboards/hhkb/modules/ec/classic_matrix.c	2026-11-27 02:05:25
++++ b/keyboards/hhkb/modules/ec/classic_matrix.c	2026-11-27 02:05:25
+@@ -236,6 +236,14 @@
+                 continue;
+             }
+ 
++#ifdef IKAROSU_USB
++            /* ikarosu: read-only diagnostics and the factory rest measurement (pfu module). */
++            extern void ikarosu_diag_sample(uint8_t col, uint8_t row, uint16_t val);
++            extern void ikarosu_calib_sample(uint8_t col, uint8_t row, uint16_t val);
++            ikarosu_diag_sample(col, row, val);
++            ikarosu_calib_sample(col, row, val);
++#endif
++
+             if (is_calibrating) {
+                 if (capture) {
+                     hhkb_cal_accumulate_baseline(col, row, val);
+@@ -248,6 +256,18 @@
+ 
+             bool is_pressed;
+             rt_key_t *key = &col_keys[row];
++#ifdef IKAROSU_USB
++            /* ikarosu: stock A2.49's rule with the factory actuation point (ikarosu_calib.c):
++             * pressed above T, released at or below T - 50. T = 0 means dmk decides. */
++            extern uint16_t ikarosu_threshold(uint8_t col, uint8_t row);
++            uint16_t ik_t = ikarosu_threshold(col, row);
++            if (ik_t) {
++                is_pressed = val > (key->down ? (uint16_t)(ik_t - 50) : ik_t);
++                key->down = is_pressed;
++                key->latched = is_pressed;
++                key->ext = 0;
++            } else
++#endif
+             {
+                 if (val <= key->base) {
+                     key->ext = 0;
