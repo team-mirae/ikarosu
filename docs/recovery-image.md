@@ -2,8 +2,11 @@
 
 A minimal firmware for Bank 2 of the STM32L072. It adds no features. It types the default keymap
 ([keymap.md](keymap.md)), looks like a stock HHKB-Hybrid to the official HHKB Keymap Tool, and reports an
-application version older than A2.49. The tool therefore offers the stock update and reinstalls it through PFU's
-own Bank 1 updater.
+application version older than A2.49. The tool has no automatic updates: you download the official `.hfb` from
+PFU and load it in the tool by hand, and the tool installs it through PFU's own Bank 1 updater. The older version
+is there in case the tool refuses files that aren't newer than the installed version, as the Realforce tool does
+(openhhkb `analysis/realforce-x1p-jp-tkl/connect-protocol.md`). Whether the HHKB tool has that check isn't
+confirmed; openhhkb's capture (reported A2.48, loaded A2.49) shows the older-version case works.
 
 Success means a keyboard running our image goes back to bit-exact stock A2.49 Bank 2 using only the official tool.
 

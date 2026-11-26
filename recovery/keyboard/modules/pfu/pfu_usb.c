@@ -29,8 +29,8 @@
 /* ---- identity --------------------------------------------------------------------------- */
 
 /* Model fields as the real keyboard reports them (openhhkb passthrough capture 2026-11-17).
- * The application version is deliberately older than A2.49 so the official tool offers the
- * stock update. TODO(hardware): confirm type/revision/boot version on our unit (its label says
+ * The application version is deliberately older than A2.49, in case the official tool refuses
+ * a manually loaded .hfb that isn't newer than the installed version. TODO(hardware): confirm type/revision/boot version on our unit (its label says
  * PD-KB820WS rev A8; the captured unit reported PD-KB820BS rev A7). */
 static const pfu_identity_t s_identity = {
     .type_number = "PD-KB820BS",

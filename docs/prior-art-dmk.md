@@ -28,7 +28,7 @@ hardware.** Read 2026-11-26. Its HHKB docs are in `keyboards/hhkb/docs/en/`.
 ## Consequences for goal 1 (recovery image)
 
 - Our approach still holds: the image keeps the PFU USB identity and protocol, so the official tool sees it, reads
-  an old version and offers the update. dmk's image instead changes the USB identity, which is why the tool can't see it.
+  an old version and accepts the official `.hfb` the user loads by hand. dmk's image instead changes the USB identity, which is why the tool can't see it.
 - On `E0`, the simplest correct handoff is dmk's verified SW6 mechanism: invalidate Bank 2 and reset into Bank 1.
   Whether the stock app does the same, or hands off without erasing, is the narrowed Q2.
 - Installing our image through the tool needs a `.hfb` = official A2.49 nRF section + our STM32 section (dmk's

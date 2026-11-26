@@ -3,7 +3,7 @@
 
   [1] replay: every captured tool request gets a reply with the header the tool accepted
   [2] real keyboard: replies match the real keyboard's (passthrough capture), field by field
-  [3] update offer: reported version is older than A2.49; E0 hands off; E1-E3 are refused
+  [3] update: reported version is older than A2.49; E0 hands off; E1-E3 are refused
   [4] fixed keymap: SetKeymap is acknowledged but GetKeymap keeps returning the built-in keymap
   [5] keymap: standard layer equals the keyboard's current Mac profile; Fn layer = spec
   [6] keymap: PFU bytes and the dmk keymap agree key by key
@@ -115,7 +115,7 @@ def test_real(core):
 
 
 def test_update(core):
-    print("[3] update offer and E0 handoff")
+    print("[3] reported version and E0 handoff")
     _, (info,) = core.req("aaaa020000")
     ver = tuple(info[46:50])
     check(ver < (0x0A, 0x02, 0x04, 0x09), f"reported app version {info[46]:X}{info[47]:x}.{info[48]:x}{info[49]:x} < A2.49")
