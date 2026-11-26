@@ -79,3 +79,6 @@ our image's E0 handoff (second time).
   a bitmap (`81 02`). A host reads every set bit as usage 0x01 (ErrorRollOver) and drops all keys.
 - Reverted to the boot report (same behaviour as step 2) and reflashed. Open: how stock A2.49 actually delivers
   NKRO (capture its reports on interface 1, or read its report builder).
+- User confirmed typing is back (6KRO). State at this point: recovery image + diagnostics + factory actuation
+  points, 6KRO. Next: stock's NKRO format, then VIA. Keyboard returned to stock A2.49 for the case-open
+  EEPROM/flash backup.
