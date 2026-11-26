@@ -66,4 +66,4 @@ our image's E0 handoff (second time).
   T = rest at power-up + factory value at `0x08081100`, released at T − 50. Read-only; dmk's default only as fallback.
 - Flashed with the CLI. All **69/69** keys got a factory threshold (`docs/data/2026-11-27-step2-thresholds.txt`).
   ¥: rest 180, T 1847 (its bottom-out reading was 2645, so about 68 % of travel instead of 97 %).
-- User check (typing for a while, key health check): pending.
+- User check: typed for a while, **everything feels normal** (same as stock). Every key registers. Step 2 passes.
