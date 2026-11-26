@@ -95,3 +95,16 @@ our image's E0 handoff (second time).
 - The ROM bootloader advertises 1536 × 128 B (192 KB) of flash, but reading `0x08020000` returns nothing: the chip
   has 128 KB, as the RBT6 marking says.
 - Next for dmk (aroum/dmk#21 follow-up): change every key on every layer in the official tool, then backup #2.
+
+## 2026-11-27: ROM DFU backup #2 (every key changed), for dmk's EEPROM layout
+
+- Keymap changed with openhhkb's CLI (`load`, the official tool's apply sequence) on the active profile (mode 1,
+  Mac): every position 1–69 on both layers to a different plain code (`0x04`–`0x48`); left Fn (pos 13) and
+  Fn+Q (Fn layer pos 53, always 0) kept. Read-back matched. Files in `dumps/keymaps/` (gitignored).
+- Jumper again → DFU → `scripts/backup.sh <test-serial>-all-keys-changed` (`dumps/20261127-030253-…`). Flash identical
+  to backup #1.
+- EEPROM diff (143 bytes, 4 ranges):
+  - `0x08080101`–`0x08080145` and `0x08080181`–`0x080801C5`: profile 1's Standard and Fn layers. Layout confirmed:
+    keymap of profile m at `0x08080000 + m·0x100`, Fn layer at `+0x80`, one byte per PFU position (index 0–127).
+  - `0x080803D0` and `0x080803E0`: 5 bytes each went from zeros to `04 00 01 02 03`, the same record already at
+    `0x080803C0`. Written by the tool's apply sequence (probably per-profile settings); meaning not yet known.
