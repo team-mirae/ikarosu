@@ -10,3 +10,4 @@ vendor/
 /build/
 __pycache__/
 local/
+cli/target/

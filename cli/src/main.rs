@@ -1,0 +1,234 @@
+//! ikarosu: install ikarosu builds and return to stock firmware on the HHKB Professional HYBRID
+//! Type-S JIS, without the official tool.
+//!
+//! Every command that writes needs `--target <serial>`: the PFU serial the keyboard reports in its
+//! 0x02 reply (`ikarosu list`). Several keyboards may be connected; only the target is touched.
+
+mod device;
+mod hfb;
+mod via;
+
+use anyhow::{bail, Context, Result};
+use clap::{Parser, Subcommand};
+use device::{Found, Pfu};
+use hidapi::HidApi;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+#[derive(Parser)]
+#[command(name = "ikarosu", version, about = "Install ikarosu or stock firmware on the HHKB Hybrid Type-S JIS")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// List connected HHKB Hybrids (read-only: sends only 0x02)
+    List,
+    /// Reinstall PFU's official A2.49
+    Recover {
+        /// PFU serial of the keyboard to write to (see `ikarosu list`)
+        #[arg(long)]
+        target: String,
+        /// The official HHKB820_FW_JP_A249.hfb (default: vendor/ in the repository)
+        #[arg(long)]
+        official: Option<PathBuf>,
+    },
+    /// Install a .hfb (an ikarosu build, or the official firmware)
+    Flash {
+        file: PathBuf,
+        /// PFU serial of the keyboard to write to (see `ikarosu list`)
+        #[arg(long)]
+        target: String,
+        /// Install despite warnings (e.g. a build presenting another USB identity). Errors can't be ignored.
+        #[arg(long)]
+        ignore_warnings: bool,
+        /// The official A2.49, to compare the nRF section against (default: vendor/ in the repository)
+        #[arg(long)]
+        official: Option<PathBuf>,
+    },
+    /// Reset the keymap stored by VIA to the build's default
+    ResetKeymap {
+        /// PFU serial of the keyboard (see `ikarosu list`)
+        #[arg(long)]
+        target: String,
+    },
+}
+
+fn main() {
+    if let Err(e) = run(Cli::parse()) {
+        eprintln!("error: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+/// The repository root (where scripts/build.sh lives), searched upwards from the current directory.
+fn repo_root() -> Option<PathBuf> {
+    let mut d = std::env::current_dir().ok()?;
+    loop {
+        if d.join("scripts/build.sh").exists() && d.join("recovery").is_dir() {
+            return Some(d);
+        }
+        if !d.pop() {
+            return None;
+        }
+    }
+}
+
+/// VID:PIDs recorded by override builds (local/identities.json), so their keyboards can be found.
+fn extra_ids() -> Vec<(u16, u16)> {
+    let Some(root) = repo_root() else { return vec![] };
+    let Ok(text) = std::fs::read_to_string(root.join("local/identities.json")) else { return vec![] };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return vec![] };
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| device::parse_vid_pid(&format!("{}:{}", e["vid"].as_str()?, e["pid"].as_str()?)).ok())
+        .collect()
+}
+
+fn official_path(arg: Option<PathBuf>) -> Option<PathBuf> {
+    arg.or_else(|| repo_root().map(|r| r.join("vendor/HHKB820_FW_JP_A249.hfb")))
+}
+
+fn read_official(p: &Path) -> Result<Vec<u8>> {
+    let b = std::fs::read(p).with_context(|| format!("reading {}", p.display()))?;
+    if hfb::sha256_hex(&b) != hfb::OFFICIAL_A249_SHA256 {
+        bail!("{} is not PFU's official HHKB820_FW_JP_A249.hfb (SHA-256 mismatch)", p.display());
+    }
+    Ok(b)
+}
+
+fn describe(f: &Found) -> String {
+    match &f.info {
+        Some(i) => format!(
+            "{} rev {}  serial {}  app {}  boot {}  {}  ({} \"{}\")",
+            i.type_number,
+            i.revision,
+            if i.serial.is_empty() { "(none)" } else { &i.serial },
+            i.app_version,
+            i.boot_version,
+            if i.running_state == 0 { "application" } else { "updater" },
+            f.id(),
+            f.product
+        ),
+        None => format!("({} \"{}\": no reply to 0x02)", f.id(), f.product),
+    }
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let mut api = HidApi::new()?;
+    let extra = extra_ids();
+    match cli.cmd {
+        Cmd::List => {
+            let all = device::discover(&mut api, &extra)?;
+            if all.is_empty() {
+                println!("no HHKB Hybrid found");
+            }
+            for f in &all {
+                println!("{}", describe(f));
+            }
+            Ok(())
+        }
+        Cmd::Recover { target, official } => {
+            let p = official_path(official).context("no --official given and not inside the repository")?;
+            let img = read_official(&p)?;
+            install(&mut api, &extra, &target, &img, "official A2.49")
+        }
+        Cmd::Flash { file, target, ignore_warnings, official } => {
+            let img = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+            let off = official_path(official).and_then(|p| read_official(&p).ok());
+            let c = hfb::check(&img, off.as_deref());
+            let mut errors = c.errors.clone();
+            let label = match &c.kind {
+                hfb::Kind::OfficialA249 => "official A2.49".to_string(),
+                hfb::Kind::Ikarosu(m) => format!("ikarosu build for {} rev {} serial {}", m.type_number, m.revision, m.serial),
+                hfb::Kind::Unknown => "unknown firmware".to_string(),
+            };
+            println!("{}: {label}, container version {}", file.display(), c.version);
+
+            let f = device::find_target(&mut api, &extra, &target)?;
+            let info = f.info.clone().unwrap_or_default();
+            if !info.type_number.starts_with("PD-KB820") {
+                errors.push(format!("target is a {:?}, not an HHKB Hybrid Type-S JIS (PD-KB820*)", info.type_number));
+            }
+            if let hfb::Kind::Ikarosu(m) = &c.kind {
+                if m.serial != target {
+                    errors.push(format!("this build is bound to serial {:?}, not the target {target:?}", m.serial));
+                }
+                if (m.type_number.as_str(), m.revision.as_str()) != (info.type_number.as_str(), info.revision.as_str()) {
+                    errors.push(format!(
+                        "this build reports {} rev {}, the target is {} rev {}",
+                        m.type_number, m.revision, info.type_number, info.revision
+                    ));
+                }
+            }
+            for e in &errors {
+                eprintln!("  error:   {e}");
+            }
+            for w in &c.warnings {
+                eprintln!("  warning: {w}");
+            }
+            if !errors.is_empty() {
+                bail!("refusing to install ({} error(s))", errors.len());
+            }
+            if !c.warnings.is_empty() && !ignore_warnings {
+                bail!("refusing to install: {} warning(s); re-run with --ignore-warnings to accept them", c.warnings.len());
+            }
+            install(&mut api, &extra, &target, &img, &label)
+        }
+        Cmd::ResetKeymap { target } => {
+            let f = device::find_target(&mut api, &extra, &target)?;
+            let paths = via::interfaces(&api, f.vid, f.pid);
+            match paths.len() {
+                0 => bail!(
+                    "the target has no VIA interface. Stock firmware and the recovery image don't use VIA \
+(the recovery image's keymap is fixed); reset stock keymaps with the official tool"
+                ),
+                1 => {}
+                n => bail!("{n} VIA interfaces share {}; can't tell which is the target, so nothing was reset", f.id()),
+            }
+            let dev = api.open_path(&paths[0])?;
+            let v = via::protocol_version(&dev)?;
+            via::reset_keymap(&dev)?;
+            println!("keymap reset (VIA protocol {v:#06x}) on {}", describe(&f));
+            Ok(())
+        }
+    }
+}
+
+/// E0 (unless PFU's updater is already running), then E1–E3, then wait for the keyboard to restart.
+fn install(api: &mut HidApi, extra: &[(u16, u16)], target: &str, img: &[u8], label: &str) -> Result<()> {
+    let f = device::find_target(api, extra, target)?;
+    println!("target: {}", describe(&f));
+    println!("installing: {label}");
+    let in_updater = f.info.as_ref().map(|i| i.running_state != 0).unwrap_or(false);
+    let f = if in_updater {
+        println!("PFU's updater is already running (e.g. after SW6)");
+        f
+    } else {
+        Pfu::open(api, &f)?.enter_updater().context("E0 (hand over to PFU's updater)")?;
+        println!("E0 accepted; waiting for PFU's updater...");
+        std::thread::sleep(Duration::from_secs(3)); // the old interface can linger before the reset
+        device::wait_for_target(api, extra, target, Duration::from_secs(30))?
+    };
+    let pfu = Pfu::open(api, &f)?;
+    let mut last = 0;
+    pfu.update(img, |done, total| {
+        let pct = done * 100 / total;
+        if pct != last {
+            last = pct;
+            print!("\r  writing {pct:3}%");
+            let _ = std::io::stdout().flush();
+        }
+    })?;
+    println!("\r  writing 100%  done");
+    drop(pfu);
+    println!("waiting for the keyboard to restart...");
+    std::thread::sleep(Duration::from_secs(3));
+    let back = device::wait_for_target(api, extra, target, Duration::from_secs(60))?;
+    println!("now: {}", describe(&back));
+    Ok(())
+}

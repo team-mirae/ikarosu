@@ -43,4 +43,7 @@ cp /path/to/HHKB820_FW_JP_A249.hfb vendor/                    # official file, n
 ./scripts/build.sh                                            # build/ikarosu-recovery-bank2.bin + .hfb
 python3 recovery/tests/run_tests.py
 python3 recovery/keymap/gen_keymap.py                         # after editing the keymap
+cargo build --release --manifest-path cli/Cargo.toml          # ikarosu CLI: list / recover / flash / reset-keymap
 ```
+
+CLI: [docs/cli.md](docs/cli.md).

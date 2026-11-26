@@ -60,6 +60,16 @@ open(sys.argv[1], "a").write(
 print(f"WARNING: USB identity override {vid:04x}:{pid:04x} country {country} '{man}' / '{prod}'.")
 print("         The official HHKB Keymap Tool will NOT see this keyboard. The way back is SW6.")
 PY
+  # Record the identity so `ikarosu list` can still find this keyboard (local, not committed).
+  python3 - "$ROOT/local/identities.json" <<'PY'
+import json, os, sys
+f = sys.argv[1]
+ids = json.load(open(f)) if os.path.exists(f) else []
+e = {"vid": os.environ["IKAROSU_HID_VID"].lower(), "pid": os.environ["IKAROSU_HID_PID"].lower()}
+if e not in ids:
+    ids.append(e)
+json.dump(ids, open(f, "w"), indent=2)
+PY
   SUFFIX="-hid-$(echo "${IKAROSU_HID_VID}-${IKAROSU_HID_PID}" | tr 'A-F' 'a-f')"
 fi
 

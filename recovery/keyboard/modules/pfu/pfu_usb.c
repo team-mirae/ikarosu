@@ -46,6 +46,36 @@ static const pfu_identity_t s_identity = {
     .fn = ikarosu_pfu_fn,
 };
 
+/* ---- build manifest ---------------------------------------------------------------------
+ * Read by the ikarosu CLI from the .hfb before installing: which keyboard this build is bound to,
+ * and whether it presents a non-stock USB identity. Layout (packed, little-endian):
+ *   0  magic "IKAROSU-MANIFEST" (16)   16 format version (1)   17 flags (bit 0: USB identity override)
+ *   18 VID (2)   20 PID (2)   22 keyboard country code   23 type number (20)   43 revision (4)   47 serial (16) */
+#ifdef IKAROSU_HID_OVERRIDE
+#define IKAROSU_MF_FLAGS 0x01
+#define IKAROSU_MF_VID IKAROSU_HID_VID
+#define IKAROSU_MF_PID IKAROSU_HID_PID
+#define IKAROSU_MF_COUNTRY IKAROSU_HID_COUNTRY
+#else
+#define IKAROSU_MF_FLAGS 0x00
+#define IKAROSU_MF_VID 0x04FE
+#define IKAROSU_MF_PID 0x0022
+#define IKAROSU_MF_COUNTRY 15
+#endif
+typedef struct __attribute__((packed)) {
+    char magic[16];
+    uint8_t format, flags;
+    uint16_t vid, pid;
+    uint8_t country;
+    char type_number[20], revision[4], serial[16];
+} ikarosu_manifest_t;
+_Static_assert(sizeof(ikarosu_manifest_t) == 63, "manifest layout");
+__attribute__((used)) const ikarosu_manifest_t ikarosu_manifest = {
+    {'I', 'K', 'A', 'R', 'O', 'S', 'U', '-', 'M', 'A', 'N', 'I', 'F', 'E', 'S', 'T'},
+    1, IKAROSU_MF_FLAGS, IKAROSU_MF_VID, IKAROSU_MF_PID, IKAROSU_MF_COUNTRY,
+    IKAROSU_UNIT_TYPE, IKAROSU_UNIT_REVISION, IKAROSU_UNIT_SERIAL,
+};
+
 /* ---- descriptors (stock) ---------------------------------------------------------------- */
 
 static const uint8_t desc_device[18] = {18, 1, 0x10, 0x01, 0, 0, 0, 64, 0xFE, 0x04, 0x22, 0x00, 0x01, 0x00, 1, 2, 0, 1};
@@ -94,6 +124,7 @@ static uint8_t s_dev_override[sizeof(desc_device)];
 static uint8_t s_cfg_override[sizeof(desc_configuration)];
 
 uint8_t const *tud_descriptor_device_cb(void) {
+    __asm__ volatile("" : : "r"(&ikarosu_manifest) : "memory"); /* keep the manifest */
     memcpy(s_dev_override, desc_device, sizeof(desc_device));
     s_dev_override[8] = (uint8_t)(IKAROSU_HID_VID & 0xFF);
     s_dev_override[9] = (uint8_t)(IKAROSU_HID_VID >> 8);
@@ -111,7 +142,10 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
     return s_cfg_override;
 }
 #else
-uint8_t const *tud_descriptor_device_cb(void) { return desc_device; }
+uint8_t const *tud_descriptor_device_cb(void) {
+    __asm__ volatile("" : : "r"(&ikarosu_manifest) : "memory"); /* keep the manifest */
+    return desc_device;
+}
 
 uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
     (void)index;

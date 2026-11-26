@@ -46,6 +46,8 @@ image that leaves this repository.
 - [openhhkb](https://github.com/team-mirae/openhhkb) (CC0): the PFU vendor protocol, captures, the factory keymap
   and the virtual HHKB used for testing.
 - [hhkb-hardware](https://github.com/team-mirae/hhkb-hardware): the teardown photos.
+- The `cli/` PFU protocol code is adapted from openhhkb's CLI (CC0); its update framing follows the official
+  tool's captured traffic and dmk's `tools/hhkb/hhkb_flasher.py` (MIT).
 
 Per-file details for `recovery/`: [recovery/THIRD_PARTY.md](recovery/THIRD_PARTY.md).
 
