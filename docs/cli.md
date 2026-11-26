@@ -52,6 +52,7 @@ The same frames as the official tool (openhhkb captures) and dmk's hardware-veri
 same serial, `E1` (size + outer CRC), `E2` × 4,960 (57 bytes each, block number LE16), `E3`, then wait for the
 restart and print the new versions.
 
-**Status:** checks tested on files and against the real keyboard read-only. The write path has not run on
-hardware yet. If it stops half-way, Bank 1 (PFU's updater) is untouched and the official tool can still install
-A2.49.
+**Status:** verified on the test keyboard on 2026-11-27: stock A2.49 → recovery image → stock A2.49, each about
+2 min 40 s ([hardware-log.md](hardware-log.md)). PFU's updater answers `0x02` with the keyboard's serial, so the
+keyboard is found again after E0. If an install stops half-way, Bank 1 (PFU's updater) is untouched and the
+official tool or `ikarosu flash` with the official file can still install A2.49.

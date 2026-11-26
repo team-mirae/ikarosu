@@ -38,3 +38,16 @@ Bank 1 is never written. The open risk is a crash before the SW6 check combined 
 - **¥ key back to normal on stock**, so the deep actuation was our image's thresholds (dmk on Hybrid: fixed baseline
   800, typical travel 2370, actuation at 75 %), not the disassembly. Kept as is for the recovery image; next step
   is reading the factory calibration the way stock does (see `docs/calibration.md`).
+
+## 2026-11-27: round trip with the ikarosu CLI (no official tool)
+
+Batteries out, DIP SW1+SW5 ON, SW6 OFF. `ikarosu list` → `PD-KB820WS rev A8 serial <test-serial> app A2.49`.
+
+1. `ikarosu flash build/ikarosu-recovery-jis.hfb --target <test-serial> --yes` (SHA-256 `09883d38…bdfc0651`, the
+   build with the manifest): E0 accepted, keyboard came back with the same serial (PFU's updater answers `0x02`
+   with it), E1–E3 ok, restart → **app A2.00**. 2 min 41 s.
+2. `ikarosu flash vendor/HHKB820_FW_JP_A249.hfb --target <test-serial>` (official file, no prompt): E0 from our image,
+   E1–E3 ok, restart → **app A2.49**, boot B2.26. 2 min 43 s.
+
+Confirms on hardware: the CLI's E0–E3 framing, re-acquiring the keyboard by serial after E0 and after E3, and
+our image's E0 handoff (second time).
