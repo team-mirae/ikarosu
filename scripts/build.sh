@@ -6,7 +6,6 @@ OUT="$ROOT/build"
 SRC="$OUT/dmk"
 
 mkdir -p "$OUT"
-rm -f "$OUT"/ikarosu-*-bank2.* "$OUT"/ikarosu-*-jis.hfb
 rsync -a --delete --exclude build --exclude .venv --exclude .git "$ROOT/third_party/dmk/" "$SRC/"
 for p in "$ROOT"/patches/*.patch; do
   [[ -e "$p" ]] || continue
@@ -91,6 +90,7 @@ PY
   SUFFIX="${SUFFIX}-hid-$(echo "${IKAROSU_HID_VID}-${IKAROSU_HID_PID}" | tr 'A-F' 'a-f')"
 fi
 
+rm -f "$OUT/ikarosu-recovery-bank2".* "$OUT/${NAME}${SUFFIX}"-bank2.* "$OUT/${NAME}${SUFFIX}-jis.hfb"
 docker run --rm -e DEFINES="$DEFINES" -v "$ROOT":/src -w /src ikarosu-toolchain bash -c '
   set -euo pipefail
   B=/src/build/cmake
