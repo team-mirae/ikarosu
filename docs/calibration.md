@@ -4,21 +4,32 @@ Goal: read the Hybrid's per-key factory calibration the way stock A2.49 does, **
 stock on every key. Motivation: with dmk's defaults (baseline 800, travel 2370, actuation 75 %) the ¥ key
 actuated deep on the test keyboard and was normal on stock ([hardware-log.md](hardware-log.md)).
 
-## Findings so far (static, stock A2.49 Bank 2, disassembled from the official .hfb)
+## Findings (static, stock A2.49 Bank 2, disassembled from the official .hfb)
 
-EEPROM constants referenced by the application, all inside its settings code (`0x0801ae00`–`0x0801b800`):
-`0x08081000`, `0x08081100`, `0x08081200`, `0x08081310`, `0x08081320`, `0x08081338`, `0x08081340`, `0x08081350`,
-`0x08081360`, plus the keymap/profile areas `0x08080000`–`0x08080700`.
+Per-key tables are 128 signed 16-bit values, indexed like the matrix table (`col·8+row`, 120 used):
 
-- `0x0801af24`: writes the word at `0x08081310` and `0x08081320` (`0x0000FFFF`), clears `0x08081000` + 0x210
-  bytes word by word, then writes `0x08081310`/`0x08081320` again (value 0). Looks like the erase path of the
-  calibration block, with markers at `0x08081310`/`0x08081320` written before and after.
-- `0x0801aed8`: same pattern for `0x08081200`–`0x080812FF` with marker `0x08081320`.
-- The EEPROM writer is `0x08012144(type=2 word, addr, value)` between unlock `0x08012194` and lock `0x08012124`.
+| RAM | EEPROM | Loaded at boot | Role (from the code) |
+|---|---|---|---|
+| T0 `0x2000066e` | `0x08081000` | **no** | Written by the calibration routine in state 0 (`0x0801c00e`) and saved by `0x0801b46c`. Probably the measured rest level |
+| T1 `0x2000076e` | `0x08081100` | yes (`0x0801b0b4`) | Written by the calibration routine in state 2 (`0x0801c020`); saved by `0x0801b46c` |
+| T2 `0x2000086e` | `0x08081200` | yes (`0x0801b1ac`) | Adjusted at runtime by `0x0801bee0` (adds a delta per key); unknown purpose |
 
-## Next
-1. Find the readers of `0x08081000` / `0x08081100` / `0x08081200` in the scan / ADC path and work out the record
-   layout (per-key index `col·8+row`?, 16-bit values?, which one is threshold vs baseline).
-2. Check whether stock actually calls the erase paths above outside factory/service commands (it must not on
-   normal boot, or the table couldn't survive).
-3. Implement a read-only loader in our module, with range checks, falling back to dmk defaults.
+- **Key decision** (`0x08014da8`): press threshold = **T0[k] + T1[k]**; while the key is down the release
+  threshold is that **− 50** (hysteresis). A key is pressed when the reading (`0x0801c3b4`) is **greater**.
+- When flag `0x20000071` is set, a fixed threshold **0x55F = 1375** is used instead (release 1175): likely the
+  uncalibrated / calibration-mode fallback. That's far below dmk's Hybrid default (800 + 0.75 × 2370 ≈ 2578),
+  which fits every key (¥ most noticeably) actuating deeper on our image.
+- `0x08081310` holds `0xAAAA` once the tables are valid (written last by the save routines).
+- Boot order (`0x0801c56e`…): `0x0801b788` (version word at `0x08081338`), load T1, load T2, …
+- The tables are also served by a factory message handler (`0x08014044`, commands `0x10`–`0x30`, reached from
+  `0x08016a56`), which looks like the nRF/factory channel, not the USB vendor protocol.
+- Open: where T0 comes from on a normal boot (not loaded from EEPROM: measured at power-up?), the reading's
+  scale versus dmk's ADC reading, and what T2 is for.
+
+## Plan (one step per flash, see the workflow in hardware-log.md)
+
+1. **Diagnostic build, no behaviour change:** our vendor channel gets a read-only command that returns the
+   EEPROM tables (`0x08081000`–`0x0808133F`) and dmk's live raw reading per key. Flash, read the tables and the
+   rest/bottom-out readings for a few keys, including ¥.
+2. **Factory thresholds:** compute each key's threshold from the factory tables on dmk's scale, read-only, with
+   range checks and dmk's defaults as fallback. Flash, check every key and actuation depth.
