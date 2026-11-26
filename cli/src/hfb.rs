@@ -156,8 +156,8 @@ won't see the keyboard; the way back is SW6 (docs/usb-identity.md)",
     }
     match &kind {
         Kind::Ikarosu(m) if m.nkro_descriptor => warnings.push(
-            "this build's HID report descriptor differs from stock (report 2 is an NKRO bitmap): the keyboard \
-no longer looks byte-identical to stock A2.49 on USB; the official tool still sees it".into(),
+            "this build's USB descriptors differ from stock (main build: NKRO report, Vial interface and serial \
+string): the keyboard no longer looks byte-identical to stock A2.49 on USB; the official tool still sees it".into(),
         ),
         Kind::Unknown => warnings.push("not the official A2.49 and not an ikarosu build: contents unknown".into()),
         _ => {}

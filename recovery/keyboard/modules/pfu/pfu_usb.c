@@ -117,48 +117,76 @@ static const uint8_t hid_report2[34] = {
 /* 0: language, 1: manufacturer, 2: product, 5/6: interface names (iInterface 5 and 6 on the real
  * keyboard, per ioreg). No serial string (iSerialNumber 0, stock). */
 #ifdef IKAROSU_HID_OVERRIDE
-static const char *const s_strings[] = {NULL, IKAROSU_HID_MANUFACTURER, IKAROSU_HID_PRODUCT, NULL, NULL, "keyboard", "Multi-Media"};
+#define STR_MANUFACTURER IKAROSU_HID_MANUFACTURER
+#define STR_PRODUCT IKAROSU_HID_PRODUCT
 #else
-static const char *const s_strings[] = {NULL, "PFU Limited", "HHKB-Hybrid", NULL, NULL, "keyboard", "Multi-Media"};
+#define STR_MANUFACTURER "PFU Limited"
+#define STR_PRODUCT "HHKB-Hybrid"
 #endif
+#ifdef VIAL
+#define STR_SERIAL "vial:f64c2b3c"
+#else
+#define STR_SERIAL NULL
+#endif
+static const char *const s_strings[] = {NULL, STR_MANUFACTURER, STR_PRODUCT, STR_SERIAL, NULL, "keyboard", "Multi-Media"};
 static uint16_t s_desc_str[32];
 
-#ifdef IKAROSU_HID_OVERRIDE
-/* Non-default build option (docs/usb-identity.md): present another USB identity. Only the device IDs,
- * the keyboard interface's country code and the strings change; interfaces and reports stay stock.
- * The official tool can't see a keyboard with these IDs: the way back is SW6. */
-static uint8_t s_dev_override[sizeof(desc_device)];
-static uint8_t s_cfg_override[sizeof(desc_configuration)];
-
-uint8_t const *tud_descriptor_device_cb(void) {
-    __asm__ volatile("" : : "r"(&ikarosu_manifest) : "memory"); /* keep the manifest */
-    memcpy(s_dev_override, desc_device, sizeof(desc_device));
-    s_dev_override[8] = (uint8_t)(IKAROSU_HID_VID & 0xFF);
-    s_dev_override[9] = (uint8_t)(IKAROSU_HID_VID >> 8);
-    s_dev_override[10] = (uint8_t)(IKAROSU_HID_PID & 0xFF);
-    s_dev_override[11] = (uint8_t)(IKAROSU_HID_PID >> 8);
-    s_dev_override[12] = (uint8_t)(IKAROSU_HID_BCD & 0xFF);
-    s_dev_override[13] = (uint8_t)(IKAROSU_HID_BCD >> 8);
-    return s_dev_override;
-}
-
-uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
-    (void)index;
-    memcpy(s_cfg_override, desc_configuration, sizeof(desc_configuration));
-    s_cfg_override[22] = IKAROSU_HID_COUNTRY; /* interface 0 HID descriptor, bCountryCode */
-    return s_cfg_override;
-}
+/* Descriptors as served: stock, plus the build's additions.
+ *   IKAROSU_HID_OVERRIDE (docs/usb-identity.md): other device IDs, keyboard country code and strings. The
+ *     official tool can't see a keyboard with these IDs: the way back is SW6.
+ *   VIAL (main build): a fourth HID interface for Vial/VIA (raw HID 0xFF60/0x61, 32 bytes, EP 0x85 IN /
+ *     0x05 OUT) and the serial string "vial:f64c2b3c" Vial uses to find keyboards. The PFU IDs and the vendor
+ *     channel stay, so the official tool and the ikarosu CLI still see the keyboard. */
+#ifdef VIAL
+#define VIAL_ITF 3
+#define CFG_EXTRA 32
+static const uint8_t desc_vial_report[] = {
+    0x06, 0x60, 0xFF, 0x09, 0x61, 0xA1, 0x01,             /* Usage Page 0xFF60, Usage 0x61, Collection */
+    0x09, 0x62, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x20, 0x81, 0x02, /* 32 B Input */
+    0x09, 0x63, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x20, 0x91, 0x02, /* 32 B Output */
+    0xC0};
+static const uint8_t desc_vial_itf[CFG_EXTRA] = {
+    9, 4, VIAL_ITF, 0, 2, 3, 0, 0, 0,                                          /* interface 3, HID, 2 EPs */
+    9, 0x21, 0x11, 0x01, 0, 1, 0x22, sizeof(desc_vial_report), 0,              /* HID 1.11 */
+    7, 5, 0x85, 3, 32, 0, 1,                                                   /* EP 5 IN, interrupt, 1 ms */
+    7, 5, 0x05, 3, 32, 0, 1};                                                  /* EP 5 OUT */
 #else
+#define CFG_EXTRA 0
+#endif
+static uint8_t s_dev[sizeof(desc_device)];
+static uint8_t s_cfg[sizeof(desc_configuration) + CFG_EXTRA];
+
 uint8_t const *tud_descriptor_device_cb(void) {
     __asm__ volatile("" : : "r"(&ikarosu_manifest) : "memory"); /* keep the manifest */
-    return desc_device;
+    memcpy(s_dev, desc_device, sizeof(desc_device));
+#ifdef IKAROSU_HID_OVERRIDE
+    s_dev[8] = (uint8_t)(IKAROSU_HID_VID & 0xFF);
+    s_dev[9] = (uint8_t)(IKAROSU_HID_VID >> 8);
+    s_dev[10] = (uint8_t)(IKAROSU_HID_PID & 0xFF);
+    s_dev[11] = (uint8_t)(IKAROSU_HID_PID >> 8);
+    s_dev[12] = (uint8_t)(IKAROSU_HID_BCD & 0xFF);
+    s_dev[13] = (uint8_t)(IKAROSU_HID_BCD >> 8);
+#endif
+#ifdef VIAL
+    s_dev[16] = 3; /* iSerialNumber */
+#endif
+    return s_dev;
 }
 
 uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
     (void)index;
-    return desc_configuration;
-}
+    memcpy(s_cfg, desc_configuration, sizeof(desc_configuration));
+#ifdef IKAROSU_HID_OVERRIDE
+    s_cfg[22] = IKAROSU_HID_COUNTRY; /* interface 0 HID descriptor, bCountryCode */
 #endif
+#ifdef VIAL
+    memcpy(s_cfg + sizeof(desc_configuration), desc_vial_itf, CFG_EXTRA);
+    s_cfg[2] = (uint8_t)sizeof(s_cfg); /* wTotalLength */
+    s_cfg[3] = (uint8_t)(sizeof(s_cfg) >> 8);
+    s_cfg[4] = 4; /* bNumInterfaces */
+#endif
+    return s_cfg;
+}
 
 #ifdef IKAROSU_NKRO_REPORT2
 /* Main build: stock declares report 2 as Input (Data,Array) with 232 one-bit fields, which hosts can't use
@@ -179,6 +207,9 @@ static const uint8_t *report1(void) { return hid_report1; }
 #endif
 
 uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
+#ifdef VIAL
+    if (instance == VIAL_ITF) return desc_vial_report;
+#endif
     return instance == 0 ? hid_report0 : instance == 1 ? report1() : hid_report2;
 }
 
@@ -352,6 +383,18 @@ void tud_resume_cb(void) {
     USB_HID_ResyncKeyboard();
 }
 
+#ifdef VIAL
+/* Vial/VIA requests are answered on the same interface; dmk's vial.c does the work. dmk's USB task calls
+ * vial_flush_pending_report() too (app_usb_tinyusb.c). */
+#include "vial.h"
+static uint8_t s_vial_pending[32];
+static volatile bool s_vial_has_pending;
+void vial_flush_pending_report(void) {
+    if (s_vial_has_pending && tud_hid_n_ready(VIAL_ITF) && tud_hid_n_report(VIAL_ITF, 0, s_vial_pending, 32))
+        s_vial_has_pending = false;
+}
+#endif
+
 void tud_hid_boot_mode_cb(uint8_t instance, bool boot_mode) {
     (void)instance;
     (void)boot_mode;
@@ -372,7 +415,17 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
     (void)report_id;
     if (instance == 2) {
         vendor_request(buffer, bufsize);
-    } else if (instance == 0 && report_type == HID_REPORT_TYPE_OUTPUT && bufsize >= 1) {
+    }
+#ifdef VIAL
+    else if (instance == VIAL_ITF && bufsize >= 32) {
+        uint8_t response[32];
+        vial_process_packet(buffer, response);
+        memcpy(s_vial_pending, response, 32);
+        s_vial_has_pending = true;
+        vial_flush_pending_report();
+    }
+#endif
+    else if (instance == 0 && report_type == HID_REPORT_TYPE_OUTPUT && bufsize >= 1) {
         led_set_hid_state(buffer[0]);
     }
 }
@@ -381,6 +434,9 @@ void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report, uint16_
     (void)report;
     (void)len;
     if (instance == 2) vendor_flush();
+#ifdef VIAL
+    if (instance == VIAL_ITF) vial_flush_pending_report();
+#endif
 }
 
 /* dmk's HHKB modules log through the debug console, which the recovery image doesn't expose. */

@@ -18,10 +18,22 @@ rsync -a --delete "$ROOT/recovery/keyboard/" "$KBD/"
 for m in ec hybrid dip_switch indicators_system; do
   rsync -a "$SRC/keyboards/hhkb/modules/$m" "$KBD/modules/"
 done
-# VIA/Vial is off: keep only via_settings' header-only storage guard on the include path.
-mkdir -p "$KBD/modules/via_settings_headers"
-cp "$SRC/keyboards/hhkb/modules/via_settings/settings_storage_guard.h" "$KBD/modules/via_settings_headers/"
-echo '# headers only' > "$KBD/modules/via_settings_headers/module.cmake"
+# Variant: recovery (default: stock-faithful USB, no VIA) or main (feature firmware: NKRO, Vial).
+VARIANT="${IKAROSU_VARIANT:-recovery}"
+DEFINES="HHKB_HYBRID,HHKB_JIS"
+case "$VARIANT" in
+  recovery)
+    # VIA/Vial off: keep only via_settings' header-only storage guard on the include path.
+    mkdir -p "$KBD/modules/via_settings_headers"
+    cp "$SRC/keyboards/hhkb/modules/via_settings/settings_storage_guard.h" "$KBD/modules/via_settings_headers/"
+    echo '# headers only' > "$KBD/modules/via_settings_headers/module.cmake";;
+  main)
+    # Vial: dmk's settings/keymap storage module and its Vial definition (embedded in the image).
+    rsync -a "$SRC/keyboards/hhkb/modules/via_settings" "$KBD/modules/"
+    cp "$SRC/keyboards/hhkb/vial.json" "$KBD/"
+    DEFINES="$DEFINES,VIAL,VIA_V3";;
+  *) echo "IKAROSU_VARIANT must be recovery or main" >&2; exit 1;;
+esac
 
 # Bind this build to the one keyboard allowed to receive it (tools/kbid.py, local/test-keyboard.json).
 UNIT="$ROOT/local/test-keyboard.json"
@@ -39,13 +51,10 @@ open(sys.argv[2], "w").write(
 print(f'unit: {u["type_number"]} rev {u["revision"]} serial {u["serial"]}')
 PY
 
-# Variant: recovery (default, stock-faithful USB) or main (feature firmware: NKRO report).
-VARIANT="${IKAROSU_VARIANT:-recovery}"
-case "$VARIANT" in
-  recovery) ;;
-  main) printf '#define IKAROSU_MAIN 1\n#define IKAROSU_NKRO_REPORT2 1\n' >> "$KBD/ikarosu_unit.h"; echo "variant: main (NKRO)";;
-  *) echo "IKAROSU_VARIANT must be recovery or main" >&2; exit 1;;
-esac
+if [[ "$VARIANT" == main ]]; then
+  printf '#define IKAROSU_MAIN 1\n#define IKAROSU_NKRO_REPORT2 1\n' >> "$KBD/ikarosu_unit.h"
+  echo "variant: main (NKRO, Vial)"
+fi
 
 # Non-default: present another USB identity (docs/usb-identity.md). Unset = stock PFU identity.
 SUFFIX=""
@@ -82,12 +91,12 @@ PY
   SUFFIX="${SUFFIX}-hid-$(echo "${IKAROSU_HID_VID}-${IKAROSU_HID_PID}" | tr 'A-F' 'a-f')"
 fi
 
-docker run --rm -v "$ROOT":/src -w /src ikarosu-toolchain bash -c '
+docker run --rm -e DEFINES="$DEFINES" -v "$ROOT":/src -w /src ikarosu-toolchain bash -c '
   set -euo pipefail
   B=/src/build/cmake
   rm -rf "$B"
   cmake -G "Unix Makefiles" -S /src/build/dmk -B "$B" -DKEYBOARD=hhkb -DKEYBOARD_DIR=/src/build/keyboard \
-        -DMCU=stm32l072 -DCMAKE_BUILD_TYPE=MinSizeRel -DDEFINE=HHKB_HYBRID,HHKB_JIS >/dev/null
+        -DMCU=stm32l072 -DCMAKE_BUILD_TYPE=MinSizeRel -DDEFINE="$DEFINES" >/dev/null
   cmake --build "$B" -j"$(nproc)" > /src/build/build.log 2>&1 || { grep -E "error|undefined" /src/build/build.log | sort -u | head -40; exit 1; }
   grep -E "warning:" /src/build/build.log | sort -u || true
   ELF=$(ls "$B"/dmk_*stm32l072* | grep -v "\.bin$" | head -1)

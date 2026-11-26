@@ -160,3 +160,15 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   to Data,Var (`81 02`) at runtime, and in report protocol every key goes out as that bitmap. Manifest flag bit 1;
   `ikarosu flash` warns that the report descriptor isn't stock.
 - Flashed with the CLI; ioreg shows `29 e7 81 02` for interface 1. User check: types normally, NKRO works. Passes.
+
+## 2026-11-27: main build, step 2: Vial (definitionless editing)
+
+- `IKAROSU_VARIANT=main`: dmk's Vial (`VIAL,VIA_V3`, its `vial.json` embedded, `via_settings` storage module), a
+  fourth HID interface (raw HID 0xFF60/0x61, EP 0x85/0x05, 32 B) and serial string `vial:f64c2b3c`. PFU IDs and
+  the vendor channel unchanged. RAM: Vial's storage needed ~2 KB; per-key arrays compacted to 75 entries, rest
+  average over 16 scans, report queue 12, FreeRTOS heap 1 KB in this variant (only the matrix queue uses it).
+  Bank 2 58,396 B; RAM 18,616 B of 20 KB.
+- EEPROM: dmk stores Vial keymaps in two slots from `0x08080600` (≤ 0xA00 bytes), overlapping stock A2.49's
+  shortcut-layer area `0x08080700 + mode·0x200` (`0x0801b1e0` reads it, `0x0801b690` writes it). After dmk `dev`
+  had saved a VIA edit and its settings, reinstalling stock left `0x0600`–`0x0FFF` and `0x1500`+ all zero, so a
+  stock install clears them. Check this after every return to stock until it's understood.

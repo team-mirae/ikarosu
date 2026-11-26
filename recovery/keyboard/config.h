@@ -91,7 +91,11 @@
 #define MATRIX_COLS 15
 #define MATRIX_REPORT_BATCH
 #define QUEUE_DEF_SIZE 48
+#ifdef VIAL
+#define KEYBOARD_REPORT_QUEUE_LENGTH 12 /* ikarosu main: RAM for Vial */
+#else
 #define KEYBOARD_REPORT_QUEUE_LENGTH 16
+#endif
 // Keep numeric for the VIA JSON generator, which reads these defines directly.
 #define NUM_COLS 15
 #if MATRIX_ROWS != NUM_ROWS || MATRIX_COLS != NUM_COLS

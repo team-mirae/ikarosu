@@ -49,12 +49,14 @@ diff -ruN a/dmk_core/drivers/usb_descriptors.c b/dmk_core/drivers/usb_descriptor
 diff -ruN a/platforms/stm32l072/include/tusb_config.h b/platforms/stm32l072/include/tusb_config.h
 --- a/platforms/stm32l072/include/tusb_config.h	2026-11-26 20:58:01
 +++ b/platforms/stm32l072/include/tusb_config.h	2026-11-26 20:58:01
-@@ -12,7 +12,9 @@
+@@ -12,7 +12,11 @@
  #define CFG_TUD_ENDPOINT0_SIZE 64
  #define CFG_TUD_ENDPPOINT_MAX 8
  
 -#if defined(DEBUG_CONSOLE_ENABLE) && defined(VIAL)
-+#if defined(IKAROSU_USB)
++#if defined(IKAROSU_USB) && defined(VIAL)
++#define CFG_TUD_HID 4 /* ikarosu main: stock keyboard, Multi-Media, vendor + Vial interfaces */
++#elif defined(IKAROSU_USB)
 +#define CFG_TUD_HID 3 /* ikarosu: stock keyboard, Multi-Media and vendor interfaces */
 +#elif defined(DEBUG_CONSOLE_ENABLE) && defined(VIAL)
  #define CFG_TUD_HID 3

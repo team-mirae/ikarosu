@@ -14,18 +14,23 @@
 
 #include "config.h"
 
-#define DIAG_KEYS 128 /* col*8+row, as stock's tables */
+#define DIAG_KEYS 128 /* protocol index col*8+row, as stock's tables */
+#define SLOTS (MATRIX_COLS * MATRIX_ROWS) /* RAM: col*MATRIX_ROWS+row */
+static inline int slot(unsigned idx) {
+    unsigned col = idx >> 3, row = idx & 7;
+    return (col < MATRIX_COLS && row < MATRIX_ROWS) ? (int)(col * MATRIX_ROWS + row) : -1;
+}
 #define EEPROM_BASE 0x08080000UL
 #define EEPROM_SIZE 0x1800U
 
-static volatile uint16_t s_last[DIAG_KEYS], s_min[DIAG_KEYS], s_max[DIAG_KEYS];
+static volatile uint16_t s_last[SLOTS], s_min[SLOTS], s_max[SLOTS];
 static volatile uint8_t s_reset = 1;
 
 void ikarosu_diag_sample(uint8_t col, uint8_t row, uint16_t val) {
-    unsigned i = (unsigned)col * 8U + row;
-    if (i >= DIAG_KEYS) return;
+    if (col >= MATRIX_COLS || row >= MATRIX_ROWS) return;
+    unsigned i = (unsigned)col * MATRIX_ROWS + row;
     if (s_reset) { /* lazily clear, from the scan task only */
-        for (unsigned k = 0; k < DIAG_KEYS; k++) {
+        for (unsigned k = 0; k < SLOTS; k++) {
             s_min[k] = 0xFFFF;
             s_max[k] = 0;
         }
@@ -61,7 +66,8 @@ int ikarosu_diag_handle(const uint8_t *req, uint8_t *reply) {
         const volatile uint16_t *src = kind == 0 ? s_last : kind == 1 ? s_min : kind == 2 ? s_max : 0;
         if ((src || kind == 3 || kind == 4) && cnt <= 29 && (unsigned)start + cnt <= DIAG_KEYS) {
             for (uint8_t k = 0; k < cnt; k++) {
-                uint16_t v = src ? src[start + k] : ikarosu_calib_value((uint8_t)(kind - 3), (uint8_t)(start + k));
+                int s = slot(start + k);
+                uint16_t v = src ? (s < 0 ? 0 : src[s]) : ikarosu_calib_value((uint8_t)(kind - 3), (uint8_t)(start + k));
                 out[2 * k] = (uint8_t)v;
                 out[2 * k + 1] = (uint8_t)(v >> 8);
             }
