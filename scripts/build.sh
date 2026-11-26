@@ -6,7 +6,7 @@ OUT="$ROOT/build"
 SRC="$OUT/dmk"
 
 mkdir -p "$OUT"
-rm -f "$OUT"/ikarosu-recovery*-bank2.* "$OUT"/ikarosu-recovery*-jis.hfb
+rm -f "$OUT"/ikarosu-*-bank2.* "$OUT"/ikarosu-*-jis.hfb
 rsync -a --delete --exclude build --exclude .venv --exclude .git "$ROOT/third_party/dmk/" "$SRC/"
 for p in "$ROOT"/patches/*.patch; do
   [[ -e "$p" ]] || continue
@@ -39,8 +39,17 @@ open(sys.argv[2], "w").write(
 print(f'unit: {u["type_number"]} rev {u["revision"]} serial {u["serial"]}')
 PY
 
+# Variant: recovery (default, stock-faithful USB) or main (feature firmware: NKRO report).
+VARIANT="${IKAROSU_VARIANT:-recovery}"
+case "$VARIANT" in
+  recovery) ;;
+  main) printf '#define IKAROSU_MAIN 1\n#define IKAROSU_NKRO_REPORT2 1\n' >> "$KBD/ikarosu_unit.h"; echo "variant: main (NKRO)";;
+  *) echo "IKAROSU_VARIANT must be recovery or main" >&2; exit 1;;
+esac
+
 # Non-default: present another USB identity (docs/usb-identity.md). Unset = stock PFU identity.
 SUFFIX=""
+NAME="ikarosu-$VARIANT"
 if [[ -n "${IKAROSU_HID_VID:-}${IKAROSU_HID_PID:-}" ]]; then
   python3 - "$KBD/ikarosu_unit.h" <<'PY'
 import os, re, sys
@@ -70,7 +79,7 @@ if e not in ids:
     ids.append(e)
 json.dump(ids, open(f, "w"), indent=2)
 PY
-  SUFFIX="-hid-$(echo "${IKAROSU_HID_VID}-${IKAROSU_HID_PID}" | tr 'A-F' 'a-f')"
+  SUFFIX="${SUFFIX}-hid-$(echo "${IKAROSU_HID_VID}-${IKAROSU_HID_PID}" | tr 'A-F' 'a-f')"
 fi
 
 docker run --rm -v "$ROOT":/src -w /src ikarosu-toolchain bash -c '
@@ -86,19 +95,19 @@ docker run --rm -v "$ROOT":/src -w /src ikarosu-toolchain bash -c '
   cp "$ELF" /src/build/ikarosu-recovery-bank2.elf
   arm-none-eabi-size "$ELF"
 '
-if [[ -n "$SUFFIX" ]]; then  # keep override builds apart from the default image
-  mv "$OUT/ikarosu-recovery-bank2.bin" "$OUT/ikarosu-recovery${SUFFIX}-bank2.bin"
-  mv "$OUT/ikarosu-recovery-bank2.elf" "$OUT/ikarosu-recovery${SUFFIX}-bank2.elf"
+if [[ "$NAME$SUFFIX" != ikarosu-recovery ]]; then  # keep variants and override builds apart from the default image
+  mv "$OUT/ikarosu-recovery-bank2.bin" "$OUT/${NAME}${SUFFIX}-bank2.bin"
+  mv "$OUT/ikarosu-recovery-bank2.elf" "$OUT/${NAME}${SUFFIX}-bank2.elf"
 fi
-ls -l "$OUT/ikarosu-recovery${SUFFIX}-bank2.bin"
+ls -l "$OUT/${NAME}${SUFFIX}-bank2.bin"
 
 # Pack into an installable container: our Bank 2 + the official A2.49 nRF section (local only, never committed).
 VENDOR_HFB="$ROOT/vendor/HHKB820_FW_JP_A249.hfb"
 if [[ -f "$VENDOR_HFB" ]]; then
-  rm -f "$OUT/ikarosu-recovery${SUFFIX}-jis.hfb"
+  rm -f "$OUT/${NAME}${SUFFIX}-jis.hfb"
   python3 "$ROOT/third_party/dmk/tools/hhkb/patch_hybrid_hfb.py" --layout jis \
-    "$OUT/ikarosu-recovery${SUFFIX}-bank2.bin" "$VENDOR_HFB" "$OUT/ikarosu-recovery${SUFFIX}-jis.hfb"
-  ls -l "$OUT/ikarosu-recovery${SUFFIX}-jis.hfb"
+    "$OUT/${NAME}${SUFFIX}-bank2.bin" "$VENDOR_HFB" "$OUT/${NAME}${SUFFIX}-jis.hfb"
+  ls -l "$OUT/${NAME}${SUFFIX}-jis.hfb"
 else
   echo "vendor/HHKB820_FW_JP_A249.hfb not found: skipping .hfb packing"
 fi

@@ -32,6 +32,8 @@ pub fn sha256_hex(data: &[u8]) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Manifest {
     pub identity_override: bool,
+    /// The report descriptor differs from stock (main build: report 2 is an NKRO bitmap).
+    pub nkro_descriptor: bool,
     pub vid: u16,
     pub pid: u16,
     pub country: u8,
@@ -56,6 +58,7 @@ pub fn find_manifest(stm32: &[u8]) -> Option<Manifest> {
     }
     Some(Manifest {
         identity_override: m[17] & 1 != 0,
+        nkro_descriptor: m[17] & 2 != 0,
         vid: u16::from_le_bytes([m[18], m[19]]),
         pid: u16::from_le_bytes([m[20], m[21]]),
         country: m[22],
@@ -149,6 +152,13 @@ pub fn check(h: &[u8], official: Option<&[u8]>) -> Checked {
 won't see the keyboard; the way back is SW6 (docs/usb-identity.md)",
             m.vid, m.pid, m.country
         )),
+        _ => {}
+    }
+    match &kind {
+        Kind::Ikarosu(m) if m.nkro_descriptor => warnings.push(
+            "this build's HID report descriptor differs from stock (report 2 is an NKRO bitmap): the keyboard \
+no longer looks byte-identical to stock A2.49 on USB; the official tool still sees it".into(),
+        ),
         Kind::Unknown => warnings.push("not the official A2.49 and not an ikarosu build: contents unknown".into()),
         _ => {}
     }

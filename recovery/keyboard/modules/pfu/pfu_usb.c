@@ -50,15 +50,21 @@ static const pfu_identity_t s_identity = {
 /* ---- build manifest ---------------------------------------------------------------------
  * Read by the ikarosu CLI from the .hfb before installing: which keyboard this build is bound to,
  * and whether it presents a non-stock USB identity. Layout (packed, little-endian):
- *   0  magic "IKAROSU-MANIFEST" (16)   16 format version (1)   17 flags (bit 0: USB identity override)
+ *   0  magic "IKAROSU-MANIFEST" (16)   16 format version (1)   17 flags (bit 0: USB identity override,
+ *      bit 1: NKRO report descriptor, not stock)
  *   18 VID (2)   20 PID (2)   22 keyboard country code   23 type number (20)   43 revision (4)   47 serial (16) */
+#ifdef IKAROSU_NKRO_REPORT2
+#define IKAROSU_MF_NKRO 0x02 /* report descriptor differs from stock: report 2 is a bitmap */
+#else
+#define IKAROSU_MF_NKRO 0x00
+#endif
 #ifdef IKAROSU_HID_OVERRIDE
-#define IKAROSU_MF_FLAGS 0x01
+#define IKAROSU_MF_FLAGS (0x01 | IKAROSU_MF_NKRO)
 #define IKAROSU_MF_VID IKAROSU_HID_VID
 #define IKAROSU_MF_PID IKAROSU_HID_PID
 #define IKAROSU_MF_COUNTRY IKAROSU_HID_COUNTRY
 #else
-#define IKAROSU_MF_FLAGS 0x00
+#define IKAROSU_MF_FLAGS (0x00 | IKAROSU_MF_NKRO)
 #define IKAROSU_MF_VID 0x04FE
 #define IKAROSU_MF_PID 0x0022
 #define IKAROSU_MF_COUNTRY 15
@@ -154,8 +160,26 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
 }
 #endif
 
+#ifdef IKAROSU_NKRO_REPORT2
+/* Main build: stock declares report 2 as Input (Data,Array) with 232 one-bit fields, which hosts can't use
+ * (each set bit reads as usage 0x01). Changing that one item to Input (Data,Var) makes it the bitmap NKRO
+ * report it was evidently meant to be. Everything else stays stock. */
+static uint8_t s_report1_nkro[sizeof(hid_report1)];
+static const uint8_t *report1(void) {
+    static const uint8_t pat[] = {0x29, 0xE7, 0x81, 0x00}; /* Usage Maximum 0xE7, Input (Data,Array) */
+    if (!s_report1_nkro[0]) {
+        memcpy(s_report1_nkro, hid_report1, sizeof(hid_report1));
+        for (unsigned i = 0; i + sizeof(pat) <= sizeof(hid_report1); i++)
+            if (!memcmp(&hid_report1[i], pat, sizeof(pat))) s_report1_nkro[i + 3] = 0x02; /* Data,Var */
+    }
+    return s_report1_nkro;
+}
+#else
+static const uint8_t *report1(void) { return hid_report1; }
+#endif
+
 uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
-    return instance == 0 ? hid_report0 : instance == 1 ? hid_report1 : hid_report2;
+    return instance == 0 ? hid_report0 : instance == 1 ? report1() : hid_report2;
 }
 
 uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {

@@ -150,4 +150,13 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   held, J evicts A, K evicts S, and so on. Report 2 on interface 1 never carried keys (raw capture of interface 1
   showed only consumer report 1: `01 40` Vol−, `01 00` release). So stock has no USB NKRO on macOS.
 - Recovery image: dmk's 6 slots now keep press order and evict the oldest on a 7th key (`patches/0003`), like stock.
-  Factory actuation points kept (69/69). Flashed with the CLI. User check: pending.
+  Factory actuation points kept (69/69). Flashed with the CLI. User check: **rollover matches stock** (J evicts A,
+  K evicts S, L evicts D; log `keyboard-health-check-20261127-035737.txt`), ¥ normal. Passes.
+
+## 2026-11-27: main build, step 1: real NKRO
+
+- `IKAROSU_VARIANT=main ./scripts/build.sh` → `build/ikarosu-main-jis.hfb`. Same as the recovery image (factory
+  actuation points, stock rollover on the boot report) plus: report 2's Input item changed from Data,Array (`81 00`)
+  to Data,Var (`81 02`) at runtime, and in report protocol every key goes out as that bitmap. Manifest flag bit 1;
+  `ikarosu flash` warns that the report descriptor isn't stock.
+- Flashed with the CLI; ioreg shows `29 e7 81 02` for interface 1. User check: pending.
