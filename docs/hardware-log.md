@@ -82,3 +82,16 @@ our image's E0 handoff (second time).
 - User confirmed typing is back (6KRO). State at this point: recovery image + diagnostics + factory actuation
   points, 6KRO. Next: stock's NKRO format, then VIA. Keyboard returned to stock A2.49 for the case-open
   EEPROM/flash backup.
+
+## 2026-11-27: ROM DFU backup #1 (original)
+
+- Case open, batteries out. On this board **R85 is an empty footprint** (two tinned pads). A thin copper strand
+  between **R6's right pad** (trace to the MCU's BOOT0 corner) and **R85's right pad** while plugging in USB gives
+  the STM32 ROM bootloader (`0483:df11`, "STM32 BOOTLOADER"). First try: bad contact, booted normally; second
+  try with the strand scraped clean and pressed flat: DFU. No meter needed.
+- `scripts/backup.sh <test-serial>-original` → `dumps/20261127-025909-<test-serial>-original/` (read-only, gitignored):
+  Bank 2 == official A2.49, factory marker `0xAAAA`, Bank 2 boot flag 1, **RDP level 0** (no read protection), so
+  ROM DFU can also restore the chip. SHA-256: flash `fd86f904…b4c3`, EEPROM `eb3cd74c…226b`, option bytes `3ef6dddc…00a9`.
+- The ROM bootloader advertises 1536 × 128 B (192 KB) of flash, but reading `0x08020000` returns nothing: the chip
+  has 128 KB, as the RBT6 marking says.
+- Next for dmk (aroum/dmk#21 follow-up): change every key on every layer in the official tool, then backup #2.
