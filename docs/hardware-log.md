@@ -24,3 +24,17 @@ Unit: see [test-keyboard.md](test-keyboard.md). USB only, batteries out, DIP SW1
 
 Skipped decision on the flash backup: the image writes EEPROM only on E0 (stock's three words) and SW6, and
 Bank 1 is never written. The open risk is a crash before the SW6 check combined with RDP level 1.
+
+## 2026-11-27: back to stock through the official tool (goal 1 done)
+
+- The tool first refused A2.49: "Current firmware version: A2.50 … old version". It had not re-read the keyboard
+  after our install and showed the version stamped in our `.hfb` container (dmk's packer writes A2.50). After
+  quitting and reopening the tool it read A2.00 from our image and accepted A2.49.
+  **Procedure: always restart the tool after an install before loading the next file.**
+- Tool log: `02` AppVersion A2.00 → `E0` ok (00:37:35) → `E1` ok (00:37:48, 13 s for the handoff into Bank 1) →
+  `E3` ok (00:40:31).
+- After: `kbid.py --check` OK, app **A2.49**, boot B2.26, same serial. Our E0 handoff (stock's three EEPROM words +
+  reset) works on hardware.
+- **¥ key back to normal on stock**, so the deep actuation was our image's thresholds (dmk on Hybrid: fixed baseline
+  800, typical travel 2370, actuation at 75 %), not the disassembly. Kept as is for the recovery image; next step
+  is reading the factory calibration the way stock does (see `docs/calibration.md`).
