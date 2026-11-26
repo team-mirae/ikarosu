@@ -140,6 +140,9 @@ pub fn check(h: &[u8], official: Option<&[u8]>) -> Checked {
             ),
         }
     }
+    if !matches!(kind, Kind::OfficialA249) {
+        warnings.push("not PFU's official firmware (SHA-256 differs from HHKB820_FW_JP_A249.hfb)".into());
+    }
     match &kind {
         Kind::Ikarosu(m) if m.identity_override => warnings.push(format!(
             "this build presents another USB identity ({:04x}:{:04x}, country {}). The official HHKB Keymap Tool \

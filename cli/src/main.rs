@@ -1,5 +1,5 @@
-//! ikarosu: install ikarosu builds and return to stock firmware on the HHKB Professional HYBRID
-//! Type-S JIS, without the official tool.
+//! ikarosu: install firmware on the HHKB Professional HYBRID Type-S JIS without the official tool:
+//! ikarosu builds, or your own copy of PFU's official firmware to return to stock.
 //!
 //! Every command that writes needs `--target <serial>`: the PFU serial the keyboard reports in its
 //! 0x02 reply (`ikarosu list`). Several keyboards may be connected; only the target is touched.
@@ -27,23 +27,14 @@ struct Cli {
 enum Cmd {
     /// List connected HHKB Hybrids (read-only: sends only 0x02)
     List,
-    /// Reinstall PFU's official A2.49
-    Recover {
-        /// PFU serial of the keyboard to write to (see `ikarosu list`)
-        #[arg(long)]
-        target: String,
-        /// The official HHKB820_FW_JP_A249.hfb (default: vendor/ in the repository)
-        #[arg(long)]
-        official: Option<PathBuf>,
-    },
-    /// Install a .hfb (an ikarosu build, or the official firmware)
+    /// Install a .hfb: PFU's official firmware (your own copy) or an ikarosu build
     Flash {
         file: PathBuf,
         /// PFU serial of the keyboard to write to (see `ikarosu list`)
         #[arg(long)]
         target: String,
-        /// Install despite warnings (e.g. a build presenting another USB identity). Errors can't be ignored.
-        #[arg(long)]
+        /// Accept the warnings without asking (for scripts). Errors can't be ignored.
+        #[arg(long, visible_alias = "yes")]
         ignore_warnings: bool,
         /// The official A2.49, to compare the nRF section against (default: vendor/ in the repository)
         #[arg(long)]
@@ -132,11 +123,6 @@ fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Recover { target, official } => {
-            let p = official_path(official).context("no --official given and not inside the repository")?;
-            let img = read_official(&p)?;
-            install(&mut api, &extra, &target, &img, "official A2.49")
-        }
         Cmd::Flash { file, target, ignore_warnings, official } => {
             let img = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
             let off = official_path(official).and_then(|p| read_official(&p).ok());
@@ -174,8 +160,8 @@ fn run(cli: Cli) -> Result<()> {
             if !errors.is_empty() {
                 bail!("refusing to install ({} error(s))", errors.len());
             }
-            if !c.warnings.is_empty() && !ignore_warnings {
-                bail!("refusing to install: {} warning(s); re-run with --ignore-warnings to accept them", c.warnings.len());
+            if !c.warnings.is_empty() && !ignore_warnings && !confirm(c.warnings.len())? {
+                bail!("not installed");
             }
             install(&mut api, &extra, &target, &img, &label)
         }
@@ -197,6 +183,19 @@ fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// Ask on a terminal; refuse when there's no one to ask (use --yes / --ignore-warnings there).
+fn confirm(n: usize) -> Result<bool> {
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() {
+        bail!("{n} warning(s) and no terminal to ask; pass --yes (or --ignore-warnings) to accept them");
+    }
+    eprint!("{n} warning(s). Install anyway? Type 'yes' to continue: ");
+    std::io::stderr().flush()?;
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line.trim() == "yes")
 }
 
 /// E0 (unless PFU's updater is already running), then E1–E3, then wait for the keyboard to restart.

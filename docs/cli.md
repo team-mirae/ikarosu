@@ -1,7 +1,7 @@
 # ikarosu CLI
 
-Installs ikarosu builds and reinstalls stock firmware on the HHKB Professional HYBRID Type-S JIS, without the
-official HHKB Keymap Tool. Remapping is done through VIA, not here.
+Installs firmware on the HHKB Professional HYBRID Type-S JIS without the official HHKB Keymap Tool: ikarosu
+builds, or your own copy of PFU's official `.hfb` to return to stock. Remapping is done through VIA, not here.
 
 ```sh
 cargo build --release --manifest-path cli/Cargo.toml     # -> cli/target/release/ikarosu
@@ -10,8 +10,7 @@ cargo build --release --manifest-path cli/Cargo.toml     # -> cli/target/release
 | Command | What it does |
 |---|---|
 | `ikarosu list` | Lists connected HHKB Hybrids: type, revision, **serial**, versions, application/updater. Read-only (sends only `0x02`). |
-| `ikarosu recover --target <serial> [--official <file>]` | Reinstalls PFU's official A2.49. The file must match its SHA-256 (`vendor/HHKB820_FW_JP_A249.hfb` by default). |
-| `ikarosu flash <file> --target <serial> [--ignore-warnings] [--official <file>]` | Installs a `.hfb`: an ikarosu build or the official firmware. |
+| `ikarosu flash <file> --target <serial> [--yes \| --ignore-warnings] [--official <file>]` | Installs a `.hfb`. Back to stock = flash your copy of PFU's `HHKB820_FW_JP_A249.hfb`. |
 | `ikarosu reset-keymap --target <serial>` | Resets the VIA-stored keymap (VIA command `0x06`). Refuses on firmware without VIA (stock, the recovery image). |
 
 ## Targeting
@@ -33,11 +32,15 @@ identity-override build recorded in `local/identities.json`, so a keyboard runni
 - an ikarosu build bound to another serial, or to another type/revision than the target;
 - the target isn't a `PD-KB820*`.
 
-**Warnings** (need `--ignore-warnings`):
+**Warnings:** the tool lists them and asks you to type `yes`. `--yes` (same as `--ignore-warnings`) accepts them
+without asking, for scripts; without a terminal and without the flag it refuses.
+- the file is not PFU's official firmware (SHA-256 differs from `HHKB820_FW_JP_A249.hfb`): every ikarosu build;
 - the build presents another USB identity (manifest flag; [usb-identity.md](usb-identity.md)): the official
   tool won't see the keyboard and the way back is SW6;
 - neither the official A2.49 nor an ikarosu build;
-- the official file isn't available to compare the nRF section.
+- the official file isn't available to compare the nRF section (`--official`, default `vendor/HHKB820_FW_JP_A249.hfb`).
+
+PFU's official file installs without questions.
 
 ikarosu builds carry a manifest in Bank 2 (`ikarosu_manifest` in `pfu_usb.c`: bound type, revision, serial,
 presented VID:PID, country code, override flag), which is what these checks read.
