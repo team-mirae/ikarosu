@@ -10,7 +10,7 @@ See [`hardware/`](hardware/README.md): STM32L072RBT6 main MCU + Kaga FEI EC2832 
 
 ## Goals
 
-1. [Recovery image](docs/recovery-image.md): no features, reports an old version so the official tool reinstalls stock firmware.
+1. [Recovery image](docs/recovery-image.md): no features, reports an old version so the official tool reinstalls stock firmware. Default keymap: [docs/keymap.md](docs/keymap.md).
 
 ## Context
 
