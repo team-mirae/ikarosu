@@ -49,4 +49,4 @@ code. Our image also never writes the data EEPROM (keymap and settings are proba
 3. Confirm recovery works: BOOT0 high gives the ROM DFU (`dfu-util -l`), and an SWD reflash of the dump works.
    Only after that is the tool path tried on hardware.
 
-Vendor images and dumps stay out of git (`firmware/`, ignored).
+Vendor images and dumps stay out of git (`vendor/`, `dumps/`, ignored).
