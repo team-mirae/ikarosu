@@ -26,6 +26,20 @@ Per-key tables are 128 signed 16-bit values, indexed like the matrix table (`col
 - Open: where T0 comes from on a normal boot (not loaded from EEPROM: measured at power-up?), the reading's
   scale versus dmk's ADC reading, and what T2 is for.
 
+## Measured on the test keyboard (2026-11-27, step 1 build)
+
+Data: `data/2026-11-27-factory-tables.txt`, `data/2026-11-27-dmk-readings-bottom-out.txt`.
+
+- EEPROM `0x08081000` (T0): 210–538. `0x08081100` (T1): 1388–2063. `0x08081200` (T2): all 0 except Ctrl = 1.
+  `0x08081310` = `0xAAAA` (valid). `0x08081338` = B2.26, `0x08081340` = A2.49.
+- dmk's readings: rest about 0–350, bottom-out **2645–3094** (¥ lowest, 2645), full travel 2565–3006.
+- T0 tracks dmk's rest level (correlation 0.73) about +170 higher: T0 looks like the factory-measured rest level
+  on a slightly offset scale. T1 is then the factory actuation point above rest.
+- **Why ¥ felt deep:** dmk's fixed threshold is 800 + 0.75 × 2370 = **2578**, which is 97 % of ¥'s bottom-out
+  reading (2645). Other keys reach 2750–3100, so they actuate at 83–93 %, deep but less noticeably.
+- Stock's rule on these numbers puts actuation around **63–73 %** of each key's range (¥: T1 = 1667, or
+  rest + T1 ≈ 1804, against 2645).
+
 ## Plan (one step per flash, see the workflow in hardware-log.md)
 
 1. **Diagnostic build, no behaviour change:** our vendor channel gets a read-only command that returns the

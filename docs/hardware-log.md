@@ -51,3 +51,11 @@ Batteries out, DIP SW1+SW5 ON, SW6 OFF. `ikarosu list` → `PD-KB820WS rev A8 se
 
 Confirms on hardware: the CLI's E0–E3 framing, re-acquiring the keyboard by serial after E0 and after E3, and
 our image's E0 handoff (second time).
+
+## 2026-11-27: calibration step 1, diagnostics build
+
+- Flashed with the CLI (recovery image + read-only command 0xF0). Key health check: **every key registered**;
+  every key's maximum reading reached 2645–3094, so each was pressed to the bottom.
+- **Both Fn keys light the LED while held.** That's dmk's `indicators_system` LED mode (layer 1 indicator), not
+  stock behaviour. To remove in its own step.
+- Factory tables and dmk readings saved in `docs/data/2026-11-27-*.txt`; analysis in `calibration.md`.
