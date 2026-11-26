@@ -172,3 +172,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   shortcut-layer area `0x08080700 + mode·0x200` (`0x0801b1e0` reads it, `0x0801b690` writes it). After dmk `dev`
   had saved a VIA edit and its settings, reinstalling stock left `0x0600`–`0x0FFF` and `0x1500`+ all zero, so a
   stock install clears them. Check this after every return to stock until it's understood.
+- First flash: the Vial interface answered exactly 50 % of requests. Cause: its OUT endpoint was 32 B, so each
+  32 B request was a full packet and TinyUSB's 64 B OUT transfer only completed every second request. With a
+  64 B OUT endpoint (as dmk does) and OUT on its own endpoint number (6): **200/200 answered**. Protocol 12,
+  layers 2, Esc = 0x29. Rollback image: `build/rollback-main-nkro-12b1112.hfb`. User check (vial.rocks): pending.

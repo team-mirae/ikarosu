@@ -135,7 +135,7 @@ static uint16_t s_desc_str[32];
  *   IKAROSU_HID_OVERRIDE (docs/usb-identity.md): other device IDs, keyboard country code and strings. The
  *     official tool can't see a keyboard with these IDs: the way back is SW6.
  *   VIAL (main build): a fourth HID interface for Vial/VIA (raw HID 0xFF60/0x61, 32 bytes, EP 0x85 IN /
- *     0x05 OUT) and the serial string "vial:f64c2b3c" Vial uses to find keyboards. The PFU IDs and the vendor
+ *     0x06 OUT) and the serial string "vial:f64c2b3c" Vial uses to find keyboards. The PFU IDs and the vendor
  *     channel stay, so the official tool and the ikarosu CLI still see the keyboard. */
 #ifdef VIAL
 #define VIAL_ITF 3
@@ -149,7 +149,8 @@ static const uint8_t desc_vial_itf[CFG_EXTRA] = {
     9, 4, VIAL_ITF, 0, 2, 3, 0, 0, 0,                                          /* interface 3, HID, 2 EPs */
     9, 0x21, 0x11, 0x01, 0, 1, 0x22, sizeof(desc_vial_report), 0,              /* HID 1.11 */
     7, 5, 0x85, 3, 32, 0, 1,                                                   /* EP 5 IN, interrupt, 1 ms */
-    7, 5, 0x05, 3, 32, 0, 1};                                                  /* EP 5 OUT */
+    7, 5, 0x06, 3, 64, 0, 1}; /* EP 6 OUT, 64 B so a 32 B request is a short packet that completes TinyUSB's
+                                 64 B transfer (as dmk does); 32 B here answers only every second request */
 #else
 #define CFG_EXTRA 0
 #endif
