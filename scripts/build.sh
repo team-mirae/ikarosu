@@ -6,7 +6,7 @@ OUT="$ROOT/build"
 SRC="$OUT/dmk"
 
 mkdir -p "$OUT"
-rm -f "$OUT"/ikarosu-recovery-bank2.*
+rm -f "$OUT"/ikarosu-recovery*-bank2.* "$OUT"/ikarosu-recovery*-jis.hfb
 rsync -a --delete --exclude build --exclude .venv --exclude .git "$ROOT/third_party/dmk/" "$SRC/"
 for p in "$ROOT"/patches/*.patch; do
   [[ -e "$p" ]] || continue
@@ -39,6 +39,30 @@ open(sys.argv[2], "w").write(
 print(f'unit: {u["type_number"]} rev {u["revision"]} serial {u["serial"]}')
 PY
 
+# Non-default: present another USB identity (docs/usb-identity.md). Unset = stock PFU identity.
+SUFFIX=""
+if [[ -n "${IKAROSU_HID_VID:-}${IKAROSU_HID_PID:-}" ]]; then
+  python3 - "$KBD/ikarosu_unit.h" <<'PY'
+import os, re, sys
+e = os.environ
+vid, pid = int(e["IKAROSU_HID_VID"], 16), int(e["IKAROSU_HID_PID"], 16)
+bcd = int(e.get("IKAROSU_HID_BCD", "0001"), 16)
+country = int(e.get("IKAROSU_HID_COUNTRY", "15"))
+man, prod = e.get("IKAROSU_HID_MANUFACTURER", "PFU Limited"), e.get("IKAROSU_HID_PRODUCT", "HHKB-Hybrid")
+assert vid <= 0xFFFF and pid <= 0xFFFF and bcd <= 0xFFFF and 0 <= country <= 35
+for s in (man, prod):
+    assert re.fullmatch(r"[ -~]{1,31}", s) and '"' not in s and "\\" not in s, s
+open(sys.argv[1], "a").write(
+    "#define IKAROSU_HID_OVERRIDE 1\n"
+    f"#define IKAROSU_HID_VID 0x{vid:04X}\n#define IKAROSU_HID_PID 0x{pid:04X}\n#define IKAROSU_HID_BCD 0x{bcd:04X}\n"
+    f"#define IKAROSU_HID_COUNTRY {country}\n"
+    f'#define IKAROSU_HID_MANUFACTURER "{man}"\n#define IKAROSU_HID_PRODUCT "{prod}"\n')
+print(f"WARNING: USB identity override {vid:04x}:{pid:04x} country {country} '{man}' / '{prod}'.")
+print("         The official HHKB Keymap Tool will NOT see this keyboard. The way back is SW6.")
+PY
+  SUFFIX="-hid-$(echo "${IKAROSU_HID_VID}-${IKAROSU_HID_PID}" | tr 'A-F' 'a-f')"
+fi
+
 docker run --rm -v "$ROOT":/src -w /src ikarosu-toolchain bash -c '
   set -euo pipefail
   B=/src/build/cmake
@@ -52,15 +76,19 @@ docker run --rm -v "$ROOT":/src -w /src ikarosu-toolchain bash -c '
   cp "$ELF" /src/build/ikarosu-recovery-bank2.elf
   arm-none-eabi-size "$ELF"
 '
-ls -l "$OUT/ikarosu-recovery-bank2.bin"
+if [[ -n "$SUFFIX" ]]; then  # keep override builds apart from the default image
+  mv "$OUT/ikarosu-recovery-bank2.bin" "$OUT/ikarosu-recovery${SUFFIX}-bank2.bin"
+  mv "$OUT/ikarosu-recovery-bank2.elf" "$OUT/ikarosu-recovery${SUFFIX}-bank2.elf"
+fi
+ls -l "$OUT/ikarosu-recovery${SUFFIX}-bank2.bin"
 
 # Pack into an installable container: our Bank 2 + the official A2.49 nRF section (local only, never committed).
 VENDOR_HFB="$ROOT/vendor/HHKB820_FW_JP_A249.hfb"
 if [[ -f "$VENDOR_HFB" ]]; then
-  rm -f "$OUT/ikarosu-recovery-jis.hfb"
+  rm -f "$OUT/ikarosu-recovery${SUFFIX}-jis.hfb"
   python3 "$ROOT/third_party/dmk/tools/hhkb/patch_hybrid_hfb.py" --layout jis \
-    "$OUT/ikarosu-recovery-bank2.bin" "$VENDOR_HFB" "$OUT/ikarosu-recovery-jis.hfb"
-  ls -l "$OUT/ikarosu-recovery-jis.hfb"
+    "$OUT/ikarosu-recovery${SUFFIX}-bank2.bin" "$VENDOR_HFB" "$OUT/ikarosu-recovery${SUFFIX}-jis.hfb"
+  ls -l "$OUT/ikarosu-recovery${SUFFIX}-jis.hfb"
 else
   echo "vendor/HHKB820_FW_JP_A249.hfb not found: skipping .hfb packing"
 fi

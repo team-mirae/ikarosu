@@ -79,15 +79,45 @@ static const uint8_t hid_report2[34] = {
 
 /* 0: language, 1: manufacturer, 2: product, 5/6: interface names (iInterface 5 and 6 on the real
  * keyboard, per ioreg). No serial string (iSerialNumber 0, stock). */
+#ifdef IKAROSU_HID_OVERRIDE
+static const char *const s_strings[] = {NULL, IKAROSU_HID_MANUFACTURER, IKAROSU_HID_PRODUCT, NULL, NULL, "keyboard", "Multi-Media"};
+#else
 static const char *const s_strings[] = {NULL, "PFU Limited", "HHKB-Hybrid", NULL, NULL, "keyboard", "Multi-Media"};
+#endif
 static uint16_t s_desc_str[32];
 
+#ifdef IKAROSU_HID_OVERRIDE
+/* Non-default build option (docs/usb-identity.md): present another USB identity. Only the device IDs,
+ * the keyboard interface's country code and the strings change; interfaces and reports stay stock.
+ * The official tool can't see a keyboard with these IDs: the way back is SW6. */
+static uint8_t s_dev_override[sizeof(desc_device)];
+static uint8_t s_cfg_override[sizeof(desc_configuration)];
+
+uint8_t const *tud_descriptor_device_cb(void) {
+    memcpy(s_dev_override, desc_device, sizeof(desc_device));
+    s_dev_override[8] = (uint8_t)(IKAROSU_HID_VID & 0xFF);
+    s_dev_override[9] = (uint8_t)(IKAROSU_HID_VID >> 8);
+    s_dev_override[10] = (uint8_t)(IKAROSU_HID_PID & 0xFF);
+    s_dev_override[11] = (uint8_t)(IKAROSU_HID_PID >> 8);
+    s_dev_override[12] = (uint8_t)(IKAROSU_HID_BCD & 0xFF);
+    s_dev_override[13] = (uint8_t)(IKAROSU_HID_BCD >> 8);
+    return s_dev_override;
+}
+
+uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
+    (void)index;
+    memcpy(s_cfg_override, desc_configuration, sizeof(desc_configuration));
+    s_cfg_override[22] = IKAROSU_HID_COUNTRY; /* interface 0 HID descriptor, bCountryCode */
+    return s_cfg_override;
+}
+#else
 uint8_t const *tud_descriptor_device_cb(void) { return desc_device; }
 
 uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
     (void)index;
     return desc_configuration;
 }
+#endif
 
 uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
     return instance == 0 ? hid_report0 : instance == 1 ? hid_report1 : hid_report2;

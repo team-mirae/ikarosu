@@ -236,6 +236,9 @@ def test_unit():
           f"0x02 equals the unit's ({u['type_number']} rev {u['revision']} serial {u['serial']}) except app version")
     if BANK2.exists():
         check(u["serial"].encode() in BANK2.read_bytes(), "built image carries the test keyboard's serial")
+        hdr = (BUILD / "keyboard/ikarosu_unit.h").read_text()
+        check("IKAROSU_HID_OVERRIDE" not in hdr and b"HHKB-Hybrid" in BANK2.read_bytes(),
+              "default build keeps the stock PFU identity (no USB identity override)")
 
 
 def main():
