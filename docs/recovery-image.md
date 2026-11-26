@@ -1,52 +1,62 @@
 # Goal 1: recovery image
 
-A minimal firmware for the STM32L072 application slot. It adds no features. It enumerates as a normal HHKB-Hybrid
-and answers the keymap tool well enough to connect. It reports an application version older than any release, so
-the official HHKB Keymap Tool offers the stock firmware as an update and reinstalls it through the normal path.
+A minimal firmware for Bank 2 of the STM32L072. It adds no features. It types the default keymap
+([keymap.md](keymap.md)), looks like a stock HHKB-Hybrid to the official HHKB Keymap Tool, and reports an
+application version older than A2.49. The tool therefore offers the stock update and reinstalls it through PFU's
+own Bank 1 updater.
 
-Success means a keyboard running our image goes back to bit-exact stock firmware using only the official tool.
+Success means a keyboard running our image goes back to bit-exact stock A2.49 Bank 2 using only the official tool.
 
-## What already exists (openhhkb, CC0)
+## Base: aroum/dmk
 
-- The config protocol (`AA AA` / `55 55` framing, commands `01 02 05 06 07 09 86 87 04`, `E0`–`E3`), host-tested
-  against captures from the official tool and `happy-hacking-gnu`.
-- The `.hfb` CRC-16 (poly `0x8408`, init `0xFFFF`, over `file[2:]`). The official tool is verified to accept a
-  custom image when this CRC is correct.
-- A USB HID descriptor set that matches the scanned device (3 interfaces, VID:PID `04fe:0022`).
-- Version encoding: GetKeyboardInformation bytes 46..50, printed `%X%x.%x%x` (`0A 02 04 08` = A2.48). Reporting
-  A2.48 already makes the tool offer A2.49.
-- A Cortex-M0 build and a Unicorn emulator of the stock app. **Both target STM32F0, which is wrong**: the board
-  is an STM32L072RBT6 (see `../hardware/README.md`). Port both to L0 (clocks, USB, flash/EEPROM, memory map).
+Built on [dmk](https://github.com/aroum/dmk) (MIT), which already runs in Bank 2 of the Hybrid's STM32L072 and is
+hardware-verified on ANSI. See [prior-art-dmk.md](prior-art-dmk.md). From dmk we take, unchanged where possible:
 
-## Design principle: never touch the stock bootloader
+| From dmk | Used for |
+|---|---|
+| `platforms/stm32l072` (startup, clocks, USB, Bank 2 linker for L072**RB**, FreeRTOS port) | the whole platform layer |
+| `keyboards/hhkb/modules/ec` | EC matrix scanning with the **factory thresholds read from EEPROM** |
+| `keyboards/hhkb/modules/hybrid` | nRF52832 SPI link and power (parity with stock Bluetooth, not a new feature) |
+| `keyboards/hhkb/modules/dip_switch` | SW6 → Bank 1 recovery, kept as the fallback path |
+| `tools/hhkb/patch_hybrid_hfb.py` | packing our Bank 2 image into the official `HHKB820_FW_JP_A249.hfb` (SHA-256 `4978c459…34e`, matches our local copy) |
 
-Flash: `0x08000000`–`0x0800FFFF` is the bootloader (inferred), and the app lives at `0x08010000`. The recovery image
-replaces only the app. On `E0` (FirmupModeChange) it hands off to the stock bootloader exactly as the stock app
-does. If the bootloader receives `E1`–`E3`, our image never writes flash at all, and the reinstall runs on stock
-code. Our image also never writes the data EEPROM (keymap and settings are probably stored there).
+## What ikarosu adds (the recovery module)
 
-## Open questions, in order
+1. **Stock USB identity**: `04fe:0022`, PFU strings, and the three stock interfaces with byte-exact report
+   descriptors (openhhkb scan). This replaces dmk's VIA/Vial identity.
+2. **PFU vendor protocol on interface 2**, from openhhkb's host-tested core (`AA AA`/`55 55` framing):
+   - `02` GetKeyboardInformation: the stock type number, and an application version **below A2.49** (start with
+     A2.00).
+   - `05` DIP info, `06` keyboard mode, `09` sleep setting, and `87` GetKeymap (returns the built-in keymap in PFU
+     encoding).
+   - `86` SetKeymap and `04` ConfirmKeymap are acked and discarded (the keymap is fixed).
+3. **`E0` handoff**: ack, then do what dmk's SW6 path does: clear the boot flag `0x08080360`, erase Bank 2's first
+   page, `NVIC_SystemReset()`. Bank 1 starts as the updater, and the tool continues with `E1`–`E3`.
+4. **Fixed keymap** in dmk format, generated from `docs/keymap.md`: the JIS base layer with our bottom row and the
+   stock Mac Fn layer. DIP switches are ignored except SW6.
 
-1. **Who receives `E1`–`E3`?** It could be the bootloader (no USB re-enumeration was seen, but only on a *virtual*
-   device) or the app (self-flashing). This decides whether the image needs a flasher. Answer: static RE of the
-   A2.49 app's command dispatch. Only an SWD dump settles it fully, because the bootloader is not in the `.hfb`.
-2. **The `E0` handoff mechanism**: a RAM/EEPROM/RTC-backup flag plus a reset, or a direct jump. We must reproduce
-   it exactly. Answer: run the stock app's `E0` path in the emulator (once ported to L0) and log every write
-   before the reset.
-3. **`.hfb` layout**: about 282 KB, far more than the 64 KB app. Where is the split between the STM32 app and the
-   nRF52832 firmware (probably forwarded over `TX1/RX1`)? Is there a footer (`AHJX01` + version) the bootloader
-   checks? Is a downgrade allowed? Needed so we can pack *our* image into an installable `.hfb`.
-4. **Minimum reply set**: which commands the tool needs answered (and with what) to connect, show the version and
-   offer the update. GetKeyboardInformation `RunningFirmwareState` (byte 62) is a candidate gate.
-5. **nRF side**: does the stock app have to talk to MD1 for the tool to be satisfied, or can our image leave it
-   alone?
+Switched off: VIA/Vial, rapid trigger, user calibration, scan-rate and LED options, gamepad/mouse/macros. The only
+EEPROM write left is the boot flag on `E0`/SW6.
 
-## Hardware gate before any write to a real keyboard
+## How we carry dmk
 
-1. Locate SWD (PA13/PA14), NRST and BOOT0 on the board. Bring out a debug header.
-2. Read the option bytes (RDP level). If RDP0, dump all 128 KB of flash and the 6 KB EEPROM, then verify the
-   dump's app region against the A2.49 `.hfb`.
-3. Confirm recovery works: BOOT0 high gives the ROM DFU (`dfu-util -l`), and an SWD reflash of the dump works.
-   Only after that is the tool path tried on hardware.
+dmk is a git submodule at `third_party/dmk`, pinned to a commit (`4a83f9d`, 2026-11-24). Our code lives in
+`recovery/` as an out-of-tree dmk module (`-DDMK_MODULES`, `hooks.h`). If the USB identity or keymap needs core
+changes, they go in `patches/` and are applied at build time. We switch to a private mirror only if `patches/`
+gets unwieldy. dmk's MIT notices stay with any copied code.
 
-Vendor images and dumps stay out of git (`vendor/`, `dumps/`, ignored).
+## Risks specific to our board
+
+- **dmk's JIS Hybrid build is untested on hardware.** Matrix mapping, EEPROM threshold layout and pins must be
+  checked against the stock A2.49 JIS app before flashing (plan step 3).
+- **dmk's docs describe a different MCU (L072CZ) and radio (Taiyo Yuden).** The linker already targets L072RB,
+  and the radio is nRF52832 either way. Check that the SPI pins and handshake lines match.
+- **The tool must survive re-enumeration after `E0`.** That's unverified until the first hardware run. Fallbacks:
+  SW6, then ROM DFU restore from our own backup.
+
+## Hardware gate (before the first flash)
+
+1. Locate R6/R85 (ROM DFU) on our board, and the SWD pads.
+2. Take a ROM DFU backup: 128 KB flash, 6 KB EEPROM, option bytes. Keep it in `dumps/` (ignored) and store a copy
+   off the machine.
+3. Check that the dump's Bank 2 equals the A2.49 `.hfb` payload, and check the EEPROM flag `0x08080360`.
