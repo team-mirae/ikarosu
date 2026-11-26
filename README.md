@@ -18,9 +18,16 @@ See [`hardware/`](hardware/README.md): STM32L072RBT6 main MCU + Kaga FEI EC2832 
 - [`openhhkb`](https://github.com/team-mirae/openhhkb) — open-source hardware remapper and reverse-engineering notes for the configuration protocol.
 - [`aroum/dmk`](https://github.com/aroum/dmk): open firmware already running on the Hybrid's STM32L072. See [docs/prior-art-dmk.md](docs/prior-art-dmk.md).
 
+## Credits
+
+The firmware is built on [**dmk**](https://github.com/aroum/dmk) by aroum (MIT). dmk's HHKB work (Bank 2 on the
+stock updater, SW6 recovery, the EC matrix driver, the Hybrid module and the `.hfb` patcher) made the recovery
+image possible. Full credits and the libraries in the image: [CREDITS.md](CREDITS.md).
+
 ## License
 
-Copyright (c) 2026 Mirae Research. All Rights Reserved. See [LICENSE](LICENSE).
+Copyright (c) 2026 Mirae Research. All Rights Reserved. See [LICENSE](LICENSE). Third-party code keeps its own
+license (see [CREDITS.md](CREDITS.md)).
 
 ## Build and test
 
