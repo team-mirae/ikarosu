@@ -159,4 +159,4 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   actuation points, stock rollover on the boot report) plus: report 2's Input item changed from Data,Array (`81 00`)
   to Data,Var (`81 02`) at runtime, and in report protocol every key goes out as that bitmap. Manifest flag bit 1;
   `ikarosu flash` warns that the report descriptor isn't stock.
-- Flashed with the CLI; ioreg shows `29 e7 81 02` for interface 1. User check: pending.
+- Flashed with the CLI; ioreg shows `29 e7 81 02` for interface 1. User check: types normally, NKRO works. Passes.
