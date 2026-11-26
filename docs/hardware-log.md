@@ -117,3 +117,14 @@ our image's E0 handoff (second time).
 - SW6 back OFF, then `ikarosu flash vendor/HHKB820_FW_JP_A249.hfb --target <test-serial>`: E0 skipped (updater already
   running), E1–E3 ok → **application A2.49**.
 - All three ways back are now proven on this keyboard: E0 from our image (tool or CLI), SW6, and ROM DFU (R6/R85).
+
+## 2026-11-27: dmk `dev` on the test keyboard (for the maintainer's scan-timing logs)
+
+- dmk `origin/dev` `40e28db2` (worktree `build/dmk-dev`, our submodule pin unchanged), built in our toolchain with
+  `HHKB_HYBRID,HHKB_JIS` (scan diagnostics on by default; Bank 2 image 64,344 B), packed with dmk's
+  `patch_hybrid_hfb.py --layout jis` over the official A2.49 → `A2.50`.
+- Installed with `ikarosu flash … --yes` (warnings: not PFU's, unknown firmware). It enumerates as dmk's
+  `cafe:4014` "HHKB Professional", so the CLI's final wait timed out as expected.
+- Bottom row set over VIA on base layers 0 and 2 (`tools/via_bottom_row.py`, read back): Fn 半角/全角 LOpt LCmd
+  英数 Space かな カタカナ ROpt Fn ← ↓ →. dmk's defaults there were ◇/Alt swapped, 無変換 (0x8B), 変換 (0x8A).
+- Way back: SW6 ON + official file (proven), or ROM DFU.
