@@ -4,6 +4,11 @@ Custom driver for the **HHKB Professional HYBRID Type-S (JIS layout)**.
 
 Internal Mirae Research project. Not for public release.
 
+> [!WARNING]
+> **Do not use ikarosu in games with kernel-level anti-cheat.** The firmware is non-stock, can present
+> another vendor's USB identity, and its behaviour differs from what the keyboard reports as itself. Anti-cheat
+> drivers may flag that, and an account ban is not reversible. Switch back to stock firmware first.
+
 ## Hardware
 
 See [`hardware/`](hardware/README.md): STM32L072RBT6 main MCU + Kaga FEI EC2832 (nRF52832) BLE module.
