@@ -67,3 +67,11 @@ our image's E0 handoff (second time).
 - Flashed with the CLI. All **69/69** keys got a factory threshold (`docs/data/2026-11-27-step2-thresholds.txt`).
   ¥: rest 180, T 1847 (its bottom-out reading was 2645, so about 68 % of travel instead of 97 %).
 - User check: typed for a while, **everything feels normal** (same as stock). Every key registers. Step 2 passes.
+
+## 2026-11-27: NKRO
+
+- The recovery image only sent the 6-key boot report, so more than 6 simultaneous keys were dropped (stock has
+  NKRO). Build: dmk's report builder keeps a full key bitmap beside its 6 slots (`patches/0003`); in report
+  protocol our USB layer sends it as stock's NKRO report (report 2, interface 1); in boot protocol (BIOS) the
+  boot report on interface 0. Each queued report carries its own snapshot, so fast taps aren't merged.
+- Flashed with the CLI; factory thresholds still on all 69 keys. User check: pending.

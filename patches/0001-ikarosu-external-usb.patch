@@ -6,10 +6,10 @@ diff -ruN a/dmk_core/drivers/app_usb_tinyusb.c b/dmk_core/drivers/app_usb_tinyus
      if (!s_keyboard_queue || !tud_mounted() || tud_suspended() || !tud_hid_ready() ||
          xQueuePeek(s_keyboard_queue, &report, 0) != pdTRUE) return;
 +#ifdef IKAROSU_USB
-+    extern bool ikarosu_usb_send_keyboard(uint8_t modifier, const uint8_t keycodes[6]);
++    extern bool ikarosu_usb_send_keyboard(const USB_HID_KeyboardReport_TypeDef *report);
 +    extern bool ikarosu_usb_send_consumer(uint16_t usage);
      bool sent = report.report_id == 1
-+        ? ikarosu_usb_send_keyboard(report.keyboard.Modifier, report.keyboard.Keycodes)
++        ? ikarosu_usb_send_keyboard(&report.keyboard)
 +        : ikarosu_usb_send_consumer(report.consumer);
 +#else
 +    bool sent = report.report_id == 1

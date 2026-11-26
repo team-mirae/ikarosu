@@ -18,6 +18,7 @@
 
 #include "config.h"
 #include "dip_switch.h"
+#include "app_usb_hid.h"
 #include "hooks.h"
 #include "keymap_generated.h"
 #include "led.h"
@@ -177,10 +178,22 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
 
 volatile bool usb_mounted = false;
 
-bool ikarosu_usb_send_keyboard(uint8_t modifier, const uint8_t keycodes[6]) {
-    uint8_t r[8] = {modifier, 0};
-    memcpy(r + 2, keycodes, 6);
-    return tud_hid_n_report(0, 0, r, sizeof(r));
+/* Keyboard reports, as stock's descriptors offer them:
+ *   boot protocol (BIOS, pre-OS): the 6-key boot report on interface 0;
+ *   report protocol (normal):     NKRO, report 2 on interface 1: 1 reserved byte + 232 bits for usages
+ *                                 0x00-0xE7 (bit n = usage n, modifiers are 0xE0-0xE7 = byte 28).
+ * dmk keeps the full bitmap next to its 6 slots (patches/0003), one snapshot per queued report. */
+bool ikarosu_usb_send_keyboard(const USB_HID_KeyboardReport_TypeDef *r) {
+    if (tud_hid_n_get_protocol(0) == HID_PROTOCOL_BOOT) {
+        uint8_t b[8] = {r->Modifier, 0};
+        memcpy(b + 2, r->Keycodes, 6);
+        return tud_hid_n_report(0, 0, b, sizeof(b));
+    }
+    uint8_t n[1 + sizeof(r->Nkro)];
+    n[0] = 0;
+    memcpy(n + 1, r->Nkro, sizeof(r->Nkro));
+    n[1 + (0xE0 >> 3)] |= r->Modifier;
+    return tud_hid_n_report(1, 2, n, sizeof(n));
 }
 
 /* Interface 1 consumer reports, as in the stock descriptor (one usage at a time; 0 = release):

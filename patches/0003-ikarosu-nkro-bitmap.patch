@@ -1,0 +1,67 @@
+diff -ruN a/dmk_core/drivers/app_usb_hid.h b/dmk_core/drivers/app_usb_hid.h
+--- a/dmk_core/drivers/app_usb_hid.h	2026-11-27 02:15:56
++++ b/dmk_core/drivers/app_usb_hid.h	2026-11-27 02:15:56
+@@ -22,6 +22,7 @@
+     uint8_t Modifier;    /* Modifier keys bitmask */
+     uint8_t Reserved;    /* Reserved byte, must be 0 */
+     uint8_t Keycodes[6]; /* Up to 6 concurrent keycodes */
++    uint8_t Nkro[29];    /* ikarosu: every pressed usage 0x00-0xE7, bit n = usage n (modifiers excluded) */
+ } USB_HID_KeyboardReport_TypeDef;
+ #pragma pack(pop)
+ 
+diff -ruN a/dmk_core/drivers/usb.c b/dmk_core/drivers/usb.c
+--- a/dmk_core/drivers/usb.c	2026-11-27 02:15:56
++++ b/dmk_core/drivers/usb.c	2026-11-27 02:15:56
+@@ -64,11 +64,22 @@
+     return false;
+ }
+ 
++/* ikarosu: the NKRO bitmap tracks every key, also beyond the 6 boot-report slots. */
++static bool nkro_set(uint8_t keycode, bool on) {
++    if (keycode >= 0xE0) return false;
++    uint8_t *b = &current_report.Nkro[keycode >> 3];
++    uint8_t m = (uint8_t)(1U << (keycode & 7));
++    bool was = (*b & m) != 0;
++    if (on) *b |= m; else *b &= (uint8_t)~m;
++    return was != on;
++}
++
+ static bool add_key_to_report(uint8_t keycode) {
++    bool nkro_changed = nkro_set(keycode, true);
+     int empty_idx = -1;
+     for (int i = 0; i < KEY_REPORT_SIZE; i++) {
+         if (current_report.Keycodes[i] == keycode) {
+-            return false;
++            return nkro_changed;
+         }
+         if (empty_idx < 0 && current_report.Keycodes[i] == 0) {
+             empty_idx = i;
+@@ -78,17 +89,18 @@
+         current_report.Keycodes[empty_idx] = keycode;
+         return true;
+     }
+-    return false;
++    return nkro_changed;
+ }
+ 
+ static bool del_key_from_report(uint8_t keycode) {
++    bool nkro_changed = nkro_set(keycode, false);
+     for (int i = 0; i < KEY_REPORT_SIZE; i++) {
+         if (current_report.Keycodes[i] == keycode) {
+             current_report.Keycodes[i] = 0;
+             return true;
+         }
+     }
+-    return false;
++    return nkro_changed;
+ }
+ 
+ /**
+@@ -105,6 +117,7 @@
+     for (int i = 0; i < KEY_REPORT_SIZE; i++) {
+         current_report.Keycodes[i] = 0;
+     }
++    for (unsigned i = 0; i < sizeof(current_report.Nkro); i++) current_report.Nkro[i] = 0;
+ }
+ 
+ /**
