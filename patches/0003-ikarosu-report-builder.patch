@@ -1,6 +1,6 @@
 diff -ruN a/dmk_core/drivers/app_usb_hid.h b/dmk_core/drivers/app_usb_hid.h
---- a/dmk_core/drivers/app_usb_hid.h	2026-11-27 02:15:56
-+++ b/dmk_core/drivers/app_usb_hid.h	2026-11-27 02:15:56
+--- a/dmk_core/drivers/app_usb_hid.h	2026-11-27 03:53:43
++++ b/dmk_core/drivers/app_usb_hid.h	2026-11-27 03:53:43
 @@ -22,6 +22,7 @@
      uint8_t Modifier;    /* Modifier keys bitmask */
      uint8_t Reserved;    /* Reserved byte, must be 0 */
@@ -10,9 +10,9 @@ diff -ruN a/dmk_core/drivers/app_usb_hid.h b/dmk_core/drivers/app_usb_hid.h
  #pragma pack(pop)
  
 diff -ruN a/dmk_core/drivers/usb.c b/dmk_core/drivers/usb.c
---- a/dmk_core/drivers/usb.c	2026-11-27 02:15:56
-+++ b/dmk_core/drivers/usb.c	2026-11-27 02:15:56
-@@ -64,11 +64,22 @@
+--- a/dmk_core/drivers/usb.c	2026-11-27 03:53:43
++++ b/dmk_core/drivers/usb.c	2026-11-27 03:53:43
+@@ -64,31 +64,43 @@
      return false;
  }
  
@@ -26,29 +26,42 @@ diff -ruN a/dmk_core/drivers/usb.c b/dmk_core/drivers/usb.c
 +    return was != on;
 +}
 +
++/* ikarosu: the 6 slots behave like stock A2.49: kept in press order, and a 7th key evicts the oldest
++ * (newest key wins) instead of being ignored. An evicted key that is still held is not reported again. */
  static bool add_key_to_report(uint8_t keycode) {
+-    int empty_idx = -1;
 +    bool nkro_changed = nkro_set(keycode, true);
-     int empty_idx = -1;
++    int n = 0;
      for (int i = 0; i < KEY_REPORT_SIZE; i++) {
-         if (current_report.Keycodes[i] == keycode) {
+-        if (current_report.Keycodes[i] == keycode) {
 -            return false;
-+            return nkro_changed;
-         }
-         if (empty_idx < 0 && current_report.Keycodes[i] == 0) {
-             empty_idx = i;
-@@ -78,17 +89,18 @@
-         current_report.Keycodes[empty_idx] = keycode;
-         return true;
+-        }
+-        if (empty_idx < 0 && current_report.Keycodes[i] == 0) {
+-            empty_idx = i;
+-        }
++        if (current_report.Keycodes[i] == keycode) return nkro_changed;
++        if (current_report.Keycodes[i] != 0) n++;
+     }
+-    if (empty_idx >= 0) {
+-        current_report.Keycodes[empty_idx] = keycode;
+-        return true;
++    if (n == KEY_REPORT_SIZE) { /* full: drop the oldest (slot 0) */
++        for (int i = 1; i < KEY_REPORT_SIZE; i++) current_report.Keycodes[i - 1] = current_report.Keycodes[i];
++        n = KEY_REPORT_SIZE - 1;
      }
 -    return false;
-+    return nkro_changed;
++    current_report.Keycodes[n] = keycode;
++    return true;
  }
  
  static bool del_key_from_report(uint8_t keycode) {
 +    bool nkro_changed = nkro_set(keycode, false);
      for (int i = 0; i < KEY_REPORT_SIZE; i++) {
-         if (current_report.Keycodes[i] == keycode) {
-             current_report.Keycodes[i] = 0;
+-        if (current_report.Keycodes[i] == keycode) {
+-            current_report.Keycodes[i] = 0;
++        if (current_report.Keycodes[i] == keycode) { /* close the gap to keep press order */
++            for (int j = i + 1; j < KEY_REPORT_SIZE; j++) current_report.Keycodes[j - 1] = current_report.Keycodes[j];
++            current_report.Keycodes[KEY_REPORT_SIZE - 1] = 0;
              return true;
          }
      }
