@@ -108,3 +108,12 @@ our image's E0 handoff (second time).
     keymap of profile m at `0x08080000 + m·0x100`, Fn layer at `+0x80`, one byte per PFU position (index 0–127).
   - `0x080803D0` and `0x080803E0`: 5 bytes each went from zeros to `04 00 01 02 03`, the same record already at
     `0x080803C0`. Written by the tool's apply sequence (probably per-profile settings); meaning not yet known.
+
+## 2026-11-27: SW6 recovery verified on this unit
+
+- Installed the recovery build (A2.00) with the CLI. Batteries out, USB unplugged, SW6 ON, plugged in: our image
+  wiped its vector page and reset into PFU's updater. `ikarosu list` → `… app A2.49 … updater` (running state ≠ 0;
+  the updater reports the version stored at `0x08081340`), same serial.
+- SW6 back OFF, then `ikarosu flash vendor/HHKB820_FW_JP_A249.hfb --target <test-serial>`: E0 skipped (updater already
+  running), E1–E3 ok → **application A2.49**.
+- All three ways back are now proven on this keyboard: E0 from our image (tool or CLI), SW6, and ROM DFU (R6/R85).
