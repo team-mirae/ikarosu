@@ -15,7 +15,16 @@ See [`hardware/`](hardware/README.md): STM32L072RBT6 main MCU + Kaga FEI EC2832 
 
 ## Goals
 
-1. [Recovery image](docs/recovery-image.md): no features, reports an old version so the official tool reinstalls stock firmware. Default keymap: [docs/keymap.md](docs/keymap.md).
+1. **Recovery image — done (2026-11-27).** [docs/recovery-image.md](docs/recovery-image.md). Stock USB identity,
+   reports A2.00 so stock A2.49 can be reinstalled with the official tool or `ikarosu flash`. Default keymap:
+   [docs/keymap.md](docs/keymap.md). Factory actuation points ([docs/calibration.md](docs/calibration.md)) and
+   stock-style 6-key rollover. Ways back proven on the test keyboard: E0 handoff, SW6, ROM DFU.
+2. **Main build (feature firmware), in progress.** `IKAROSU_VARIANT=main ./scripts/build.sh`: everything above plus
+   real NKRO and Vial (definitionless editing on vial.rocks, real HHKB JIS shape, saved keymaps). One feature per
+   flash ([docs/hardware-log.md](docs/hardware-log.md)).
+
+Experimental firmware goes to one keyboard only: [docs/test-keyboard.md](docs/test-keyboard.md).
+CLI (install / return to stock): [docs/cli.md](docs/cli.md).
 
 ## Context
 
