@@ -34,9 +34,11 @@ Bluetooth is fully supported.
 ## Limitations
 
 **Hardware-specific** - ikarosu is focused on supporting only one hardware model and its variants.
-It has only been tested on revisions `A7` and `A8`. See [`hardware/`](hardware/README.md). From the
-size-optimization build on, it is unsafe to install on any model other than the HHKB Professional HYBRID
-(see [CAUTION.md](CAUTION.md)).
+It has only been tested on revisions `A7` and `A8`. See [`hardware/`](hardware/README.md).
+
+> [!CAUTION]
+> **HHKB Professional HYBRID only.** From the size-optimization build on (`b299325`), ikarosu is unsafe to
+> install on any other model. See [CAUTION.md](CAUTION.md).
 
 ## Recovery image
 
