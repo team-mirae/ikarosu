@@ -53,6 +53,17 @@ You are free, and encouraged, to fork or clone this repository and use it howeve
 
 Tested on macOS only. Read [CAUTION.md](CAUTION.md) first: it lists the ways back to stock and the pitfalls.
 
+**With a coding agent** (Claude Code, Codex, Gemini CLI, …), paste this:
+
+```text
+Clone https://github.com/team-mirae/ikarosu if it isn't cloned yet, then follow docs/prompts/SETUP.md in it.
+```
+
+It checks your machine, proposes what to install, and prepares a stable or latest build for your keyboard
+([docs/prompts/SETUP.md](docs/prompts/SETUP.md)). It stops before installing firmware and asks first.
+
+**By hand:**
+
 **You need:** Docker, Rust (`cargo`), Python 3, git, and PFU's official firmware file for the JIS Hybrid,
 `HHKB820_FW_JP_A249.hfb`. The official file is used to pack the image, and it is your way back to stock. It is
 never committed: put your own copy in `vendor/`.
