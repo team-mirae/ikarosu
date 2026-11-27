@@ -1,3 +1,20 @@
+# Default keymaps
+
+## Main build
+
+Four Vial layers, from `recovery/keymap/main-keymap.json` (generated into `keymap_generated.h` by `gen_keymap.py`;
+Vial's definition by `gen_vial_json.py`). Editing in Vial changes the stored copy; `ikarosu reset-keymap` loads
+these defaults again.
+
+| Layer | What | Reached by |
+|---|---|---|
+| 0 | the recovery standard layer below (Mac bottom row) | always on |
+| 1 | stock Mac Fn layer below, plus Fn+Q = pair, Fn+Ctrl = layer 2, Fn+RShift = ANSI mode | either Fn |
+| 2 | Bluetooth: 1-4 select profiles 1-4, 0 = USB | Fn+Ctrl |
+| 3 | ANSI compatibility mode ([ansi-mode.md](ansi-mode.md)) | Fn+RShift; Esc, Fn, RShift or a language key leaves |
+
+dmk keeps four layers in EEPROM on the HHKB; there is no room for a fifth.
+
 # Recovery image default keymap
 
 Positions follow the keyboard's own numbering (openhhkb `factory-keymap.json`): 69 = Esc (top-left), numbers fall

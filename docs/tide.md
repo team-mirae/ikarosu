@@ -64,7 +64,7 @@ replies `55 55 <cmd> <status> <sub> <len> ...`, 64 bytes), command `0xF1`:
   before `hello` or after expiry: send `hello`); 3 bad value; 4 blocked (see the backstop below).
 - Key events: a language key or Caps Lock (HID usages `35` 半角/全角, `8B` 無変換, `8A` 変換, `88` カタカナ,
   `91` 英数, `90` かな, `39` Caps Lock) went down (`edge` 1) or up (0), as the keyboard sent it after the
-  keymap, mod-tap and combos (so remaps follow). `mods` is the report's modifier byte at that moment;
+  keymap (so remaps follow; ikarosu builds have no mod-tap or combos). `mods` is the report's modifier byte at that moment;
   `seq` counts from 0 after each `hello`; `time` is the keyboard's clock; `flags` bit 0 = events were
   dropped before this one. A 6-event RAM queue; when full the oldest is dropped. The queue is emptied by
   `hello` and when the lease ends. Events wait behind any reply in flight, so they never split one.

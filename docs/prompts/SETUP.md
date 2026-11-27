@@ -132,7 +132,8 @@ Read the files named here before you explain them, and keep the briefing short a
 - **Where to change things:** the default keymap in `recovery/keymap/` (`gen_keymap.py`, and `gen_vial_json.py`
   for Vial's definition), new behaviour as a module in `recovery/keyboard/modules/` or as a new numbered patch in
   `patches/`.
-- **Limits:** Bank 2 is 64 KB and nearly full: check the size line of every build. Never write Bank 1 (PFU's
+- **Limits:** Bank 2 is 64 KiB and RAM 20 KiB: check the `Bank 2:` budget line of every build
+  ([docs/optimization.md](../optimization.md)). ikarosu is HHKB Professional HYBRID only. Never write Bank 1 (PFU's
   updater), option bytes or read protection.
 - **Testing:** host tests with `python3 recovery/tests/run_tests.py` (after a recovery build); on hardware, one
   feature per install, only on a designated test keyboard ([docs/test-keyboard.md](../test-keyboard.md):

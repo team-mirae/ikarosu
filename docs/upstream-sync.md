@@ -43,3 +43,19 @@ Upstream's fix also makes dmk's CMake derive the embedded Vial definition from t
 has only `vial.json`. **When the dmk pin is bumped past `b209eb96`, the HHKB branch of
 `dmk_core/CMakeLists.txt` must be patched back to embed `vial.json` directly** (a new patch in `patches/`);
 don't add a `via.json` to make the error go away, and don't switch to dmk's `keyboards/hhkb/via.json`.
+
+## Found in dmk while working on ikarosu (not reported yet)
+
+For the maintainer to report upstream if wanted (we never post on others' repositories).
+
+- **`from_via_mods` (`dmk_core/features/vial.c`)** tests `via_mod & 0x11`, `0x12`, `0x14`, `0x18` for the
+  right-hand modifiers, which also match the left-hand bits: LSFT(kc) set in Vial is stored with both Shifts
+  and reads back as RSFT(kc). Fix: test bit 4 (`0x10`) and then the mod bits.
+- **No handler for VIA `0x06`** (dynamic keymap reset): it falls to the default and never answers.
+  `0x0A` (EEPROM reset) does the job. `ikarosu reset-keymap` uses `0x0A`.
+- **Dead heap user:** `ec/matrix.c` creates the matrix queue with `xQueueCreate` if `main()` hasn't, but
+  `main()` always creates it statically, so the FreeRTOS heap is reserved for nothing (1-2 KiB of RAM).
+  ikarosu drops the fallback (`patches/0011`).
+- **`debug_console_printf` strings** are compiled in even when there is no console.
+- **"System 2" layer** (`indicators_system.c`) takes layer 2 for itself; a keymap that uses layer 2 for
+  something else gets it pinned on by the Sys 2 key. ikarosu turns the selector off (`patches/0011`).

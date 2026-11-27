@@ -312,7 +312,7 @@ static bool ikarosu_process_key(uint32_t key, bool pressed) {
     return key == IKAROSU_K_NOP;
 }
 #ifdef IKAROSU_TIDE
-/* Every key the keyboard sends (after the keymap, mod-tap and combos): language keys become tide events
+/* Every key the keyboard sends (after the keymap; no mod-tap or combos in ikarosu builds): language keys become tide events
  * while a lease holds. The key itself is sent as usual. */
 static void ikarosu_key_sent(uint16_t key, bool pressed) {
     extern uint8_t usb_current_mods(void);
