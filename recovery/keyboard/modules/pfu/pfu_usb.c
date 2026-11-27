@@ -237,6 +237,11 @@ volatile bool usb_mounted = false;
  *   report protocol (normal):     NKRO, report 2 on interface 1: 1 reserved byte + 232 bits for usages
  *                                 0x00-0xE7 (bit n = usage n, modifiers are 0xE0-0xE7 = byte 28).
  * dmk keeps the full bitmap next to its 6 slots (patches/0003), one snapshot per queued report. */
+#ifdef IKAROSU_TIDE
+#include "ikarosu_tide.h"
+static uint32_t tide_now(void) { return (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS); }
+#endif
+
 bool ikarosu_usb_send_keyboard(const USB_HID_KeyboardReport_TypeDef *r) {
 #ifndef IKAROSU_NKRO_REPORT2
     /* Report 2 is declared as an array (Input Data,Array, 232 x 1 bit, logical 0-1), so a host reads every
@@ -248,12 +253,21 @@ bool ikarosu_usb_send_keyboard(const USB_HID_KeyboardReport_TypeDef *r) {
 #endif
         uint8_t b[8] = {r->Modifier, 0};
         memcpy(b + 2, r->Keycodes, 6);
+#ifdef IKAROSU_TIDE
+        for (int i = 2; i < 8; i++) /* keys a tide harness takes reach it only as events */
+            if (b[i] && ikarosu_tide_taken(b[i], tide_now())) b[i] = 0;
+#endif
         return tud_hid_n_report(0, 0, b, sizeof(b));
     }
     uint8_t n[1 + sizeof(r->Nkro)];
     n[0] = 0;
     memcpy(n + 1, r->Nkro, sizeof(r->Nkro));
     n[1 + (0xE0 >> 3)] |= r->Modifier;
+#ifdef IKAROSU_TIDE
+    static const uint8_t lang[7] = {0x35, 0x8B, 0x8A, 0x88, 0x91, 0x90, 0x39};
+    for (int i = 0; i < 7; i++)
+        if (ikarosu_tide_taken(lang[i], tide_now())) n[1 + (lang[i] >> 3)] &= (uint8_t)~(1U << (lang[i] & 7));
+#endif
     return tud_hid_n_report(1, 2, n, sizeof(n));
 }
 
@@ -314,10 +328,6 @@ DMK_HOOK_SUBSCRIBER(ikarosu_hooks, .process_key = ikarosu_process_key);
 
 /* ---- vendor channel ------------------------------------------------------------------------ */
 
-#ifdef IKAROSU_TIDE
-#include "ikarosu_tide.h"
-static uint32_t tide_now(void) { return (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS); }
-#endif
 
 static uint8_t s_tx[PFU_MAX_REPLIES][PFU_REPORT_LEN];
 static volatile uint8_t s_tx_head, s_tx_count;

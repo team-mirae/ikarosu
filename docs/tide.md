@@ -52,8 +52,8 @@ replies `55 55 <cmd> <status> <sub> <len> ...`, 64 bytes), command `0xF1`:
 | Request | Meaning | Reply data |
 |---|---|---|
 | `AA AA F1 01 02 <major> <minor>` | hello: start or renew the lease | `<major> <minor> <features> <lease ms LE16> 00` |
-| `AA AA F1 02 03 <mode> <profile> <caps>` | state: the harness's full state; renews the lease | `<mode> <profile> <caps> <remaining ms LE16>` |
-| `AA AA F1 03 00` | status: read-only, does not renew | `<active> <remaining ms LE16> <mode> <profile> <caps>` |
+| `AA AA F1 02 04 <mode> <profile> <caps> <take>` | state: the harness's full state; renews the lease (len 3 = take nothing) | `<mode> <profile> <caps> <take> <remaining ms LE16>` |
+| `AA AA F1 03 00` | status: read-only, does not renew | `<active> <remaining ms LE16> <mode> <profile> <caps> <take>` |
 | (from the keyboard) `55 55 F1 00 10 09 ...` | key event, sent unasked while a lease holds | `<usage> <edge> <mods> <seq> <time ms LE32> <flags>` |
 
 - Status: 0 ok; 1 unsupported (another major in `hello`, an unknown sub-command); 2 no lease (`state`
@@ -64,19 +64,24 @@ replies `55 55 <cmd> <status> <sub> <len> ...`, 64 bytes), command `0xF1`:
   `seq` counts from 0 after each `hello`; `time` is the keyboard's clock; `flags` bit 0 = events were
   dropped before this one. A 6-event RAM queue; when full the oldest is dropped. The queue is emptied by
   `hello` and when the lease ends. Events wait behind any reply in flight, so they never split one.
-  The keys still reach the OS as usual (step 3 changes that).
+  A taken key still produces its events.
+- **Take.** `take` names the language keys the harness takes while the lease holds: bit 0 半角/全角, 1 無変換,
+  2 変換, 3 カタカナ, 4 英数, 5 かな, 6 Caps Lock (bit 7 must be 0). Taken keys are left out of the USB keyboard
+  reports, so the OS never sees them twice; they reach the harness only as events. It is part of every
+  `state`, so the harness restates it each second; when the lease ends (expiry, backstop, unplug) nothing is
+  taken and the keys go back to the OS. A key held across that moment reaches the OS with the next report.
 - **Backstop.** Any other vendor command (the HHKB Keymap Tool's, `ikarosu list`/`flash`) ends the lease
   at once, and `hello` answers 4 (blocked) until 10 s after the last such command. RAM only, like the rest.
 - `mode`: 0 muhenkan, 1 henkan. `profile`: index in the harness's cycle, `0xFF` none. `caps`: bit 0 on.
 - When the lease ends the stored state goes back to muhenkan / none / off.
 - `features` (v1.0): bit 0 `key` events, bit 1 keyboard-side tap/hold, bit 2 indicator, bit 3 layer.
-  Now: bit 0.
+  bit 4 take. Now: bits 0 and 4.
 
 ## Steps (one feature per flash)
 
 1. Lease, `hello`, `state`, `status`. Done.
 2. `key` events, and the backstop. Done.
-3. Language keys left out of the normal HID reports while a lease holds (back the moment it ends).
+3. `take`: language keys left out of the normal HID reports while a lease holds. Done.
 4. Later: indicator or layer, keyboard-side tap/hold.
 
 Code: `recovery/keyboard/modules/pfu/ikarosu_tide.c`; host tests: `recovery/tests/run_tests.py` [10];

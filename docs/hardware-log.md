@@ -264,3 +264,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   lease; lease expiry after the script stops. Both done: keys type normally (user); after the script had
   stopped there was no lease, and a fresh lease counted down 1990 → 988 → 86 ms and was gone at 3.1 s, after
   which state needed a new hello.
+- bada-tide step 3 (main): `take`. `state` carries a bitmask of the language keys the harness takes (len 3 =
+  none); taken keys are filtered out of the boot and NKRO reports while the lease holds and reach the harness
+  only as events; expiry, a new hello and the backstop release them. Features 0x11. Installed; lease check
+  passes; take=0x7F accepted and reported, cleared on expiry. Pending: user test (`tools/tide.py --events --take`).

@@ -300,12 +300,13 @@ def test_tide():
     _, r = t(1000, state(1, 0, 0))
     check(r[3] == 2, "state before hello: refused, no lease (status 2)")
     _, r = t(1000, hello)
-    check(r[:6] == bytes.fromhex("5555f1000106") and r[6:11] == bytes([1, 0, 1, 0xB8, 0x0B]),
-          "hello: v1.0, features: key events, lease 3000 ms")
+    check(r[:6] == bytes.fromhex("5555f1000106") and r[6:11] == bytes([1, 0, 0x11, 0xB8, 0x0B]),
+          "hello: v1.0, features: key events + take, lease 3000 ms")
     _, r = t(1000, "aaaaf101020200")
     check(r[3] == 1 and r[6] == 1, "hello with another major: refused, reply carries ours")
     _, r = t(1500, state(1, 2, 1))
-    check(r[3] == 0 and r[6:9] == bytes([1, 2, 1]) and r[9] | r[10] << 8 == 3000, "state: stored, lease renewed")
+    check(r[3] == 0 and r[6:10] == bytes([1, 2, 1, 0]) and r[10] | r[11] << 8 == 3000,
+          "state (len 3, takes nothing): stored, lease renewed")
     _, r = t(1500, state(2, 0, 0))
     check(r[3] == 3, "state with a bad mode: refused (status 3)")
     _, r = t(1500, hello)
@@ -365,6 +366,29 @@ def test_tide():
     check(r[3] == 4, "still blocked 1 ms before the 10 s are up")
     _, r = t(30010, hello)
     check(r[3] == 0, "hello accepted again after 10 s")
+    # step 3: take
+    taken = lambda now, u: cmd(f"t {now} {u:x}")[0] == "1"
+    take = lambda now, bits: t(now, f"aaaaf10204000000{bits:02x}")
+    t(40000, hello)
+    check(not any(taken(40000, u) for u in (0x35, 0x8B, 0x8A, 0x88, 0x91, 0x90, 0x39)), "after hello nothing is taken")
+    _, r = take(40001, 0x7F)
+    check(r[3] == 0 and r[9] == 0x7F, "state with take = all seven: accepted, echoed")
+    check(all(taken(40002, u) for u in (0x35, 0x8B, 0x8A, 0x88, 0x91, 0x90, 0x39)) and not taken(40002, 0x04),
+          "all language keys and Caps Lock taken; letters never")
+    take(40003, 0b0001000)  # カタカナ only
+    check(taken(40004, 0x88) and not taken(40004, 0x90), "take = カタカナ only")
+    key(40005, 0x88, 1)
+    check(ev(40005) is not None, "a taken key still produces its event")
+    _, r = take(40006, 0x80)
+    check(r[3] == 3 and taken(40006, 0x88), "take with bit 7 set: refused (status 3), previous take kept")
+    _, r = t(40007, status)
+    check(r[5] == 7 and r[12] == 0x08, "status reports take")
+    check(not taken(43004, 0x88), "lease expired: nothing taken (keys go back to the OS)")
+    t(43010, hello)
+    check(not taken(43010, 0x88), "a new hello starts with nothing taken")
+    take(43011, 0x7F)
+    cmd("o 43012")
+    check(not taken(43012, 0x88), "backstop: another vendor command releases every taken key at once")
     t(33100, status)  # the keyboard polls tide constantly (event flush); this is one such call after expiry
     _, r = t(33010 + 0x80000100, status)
     check(r[6] == 0, "an old lease doesn't come back when the clock's signed difference wraps (24.8 days)")

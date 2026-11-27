@@ -2,6 +2,7 @@
 """Hardware check of the keyboard side of bada-tide (docs/tide.md). Talks only tide (0xF1) on the vendor channel.
     uv run --no-project --with 'hidapi==0.14.0.post4' python tools/tide.py            lease check
     uv run --no-project --with 'hidapi==0.14.0.post4' python tools/tide.py --events   hold a lease, print key events
+    ... tools/tide.py --events --take   the same, taking all language keys (they don't reach the OS meanwhile)
 The lease check: hello, a few state renewals, then lets the lease expire and checks the keyboard forgot it."""
 import sys
 import time
@@ -46,11 +47,13 @@ if "--events" in sys.argv:
     st, r = q(0x01, 1, 0)
     if st == 4:
         sys.exit("blocked: another program used the vendor channel in the last 10 s; try again")
-    print(f"lease held (v{r[0]}.{r[1]}, features {r[2]:#04x}); press language keys for {secs} s, Ctrl-C to stop")
+    take = 0x7F if "--take" in sys.argv else 0
+    print(f"lease held (v{r[0]}.{r[1]}, features {r[2]:#04x}), taking {'all language keys' if take else 'nothing'}; "
+          f"press language keys for {secs} s, Ctrl-C to stop")
     end = time.time() + secs
     try:
         while time.time() < end:
-            q(0x02, 0, 0xFF, 0)  # renew; events print as they arrive
+            q(0x02, 0, 0xFF, 0, take)  # renew; events print as they arrive
             t = time.time() + 0.5
             while time.time() < t:
                 e = bytes(h.read(64, 50))
@@ -65,7 +68,7 @@ if "--events" in sys.argv:
 
 def status():
     st, r = q(0x03)
-    return {"active": r[0], "remaining_ms": r[1] | r[2] << 8, "mode": r[3], "profile": r[4], "caps": r[5]}
+    return {"active": r[0], "remaining_ms": r[1] | r[2] << 8, "mode": r[3], "profile": r[4], "caps": r[5], "take": r[6]}
 
 
 ok = True

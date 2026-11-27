@@ -2,7 +2,8 @@
  *   r <now> <request hex>          -> "<handled> <reply hex>"
  *   k <now> <usage> <edge> <mods>  -> "ok"       (a key the keyboard sent; numbers in hex)
  *   e <now>                        -> "<got> <event report hex>"
- *   o <now>                        -> "ok"       (another vendor command arrived) */
+ *   o <now>                        -> "ok"       (another vendor command arrived)
+ *   t <now> <usage>                -> "0" / "1"  (is this usage taken: left out of the USB reports?) */
 #include <stdio.h>
 #include <string.h>
 
@@ -33,6 +34,10 @@ int main(void) {
             int k = ikarosu_tide_next_event(rep, (uint32_t)now);
             printf("%d ", k);
             for (int j = 0; k && j < 64; j++) printf("%02x", rep[j]);
+        } else if (op == 't') {
+            unsigned u = 0;
+            sscanf(line, "%*c %*lu %x", &u);
+            printf("%d", ikarosu_tide_taken((uint16_t)u, (uint32_t)now));
         } else if (op == 'o') {
             ikarosu_tide_other_command((uint32_t)now);
             printf("ok");
