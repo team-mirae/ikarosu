@@ -28,6 +28,15 @@ See [`hardware/`](hardware/README.md): STM32L072RBT6 main MCU + Kaga FEI EC2832 
 Experimental firmware goes to one keyboard only: [docs/test-keyboard.md](docs/test-keyboard.md).
 CLI (install / return to stock): [docs/cli.md](docs/cli.md).
 
+### Checking an install
+
+PFU's official HHKB Keymap Tool still sees a keyboard running ikarosu, but keymaps are edited in Vial, so the
+keyboard answers the tool's keymap read with a notice instead: the version on the number row (`A2.00`), then
+`IKAROSU`, `PLEASE USE` and `VIAL.ROCKS`, every other key blank. Seeing it means ikarosu is installed and
+answering on PFU's channel; the tool can still install PFU's official file to go back to stock.
+
+<p align="center"><img src="docs/images/official-tool-ikarosu.png" width="600" alt="PFU's HHKB Keymap Tool showing the keymap of a keyboard running ikarosu: the number row reads A 2 . 0 0, the Q row IKAROSU, the A row PLEASE USE, the Z row VIAL.ROCKS, and every other key is blank"></p>
+
 ## Context
 
 - [`hhkb-hardware`](https://github.com/team-mirae/hhkb-hardware) — hardware breakdown of the keyboard (`hhkb-professional-hybrid-type-s-jis`).

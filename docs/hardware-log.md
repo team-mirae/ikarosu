@@ -316,4 +316,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   from the test unit's image only in CRCs and the unit strings); `ikarosu flash`, batteries out. First ikarosu
   install on an A7: user reports every key registers and calibration is fine. bada's tide lease held; language
   keys work through bada. Seen: the first LED lights with Caps Lock and the second with Fn (dmk's default LED
-  modes, kept by ikarosu; stock doesn't light them that way).
+  modes, kept by ikarosu; stock doesn't light them that way). PFU's Keymap Tool on the production keyboard shows
+  ikarosu's notice keymap (A2.00 / IKAROSU / PLEASE USE / VIAL.ROCKS): `docs/images/official-tool-ikarosu.png`
+  (metadata stripped), also in the README as the check for a successful install.
