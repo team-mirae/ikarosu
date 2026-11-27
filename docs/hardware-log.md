@@ -258,3 +258,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   an expired lease/block clears its flag, so a 24.8-day-old lease can't look live. RAM 18,528 B.
   Installed; on the test keyboard: lease check passes (features 0x01), a 0x02 request ended a held lease,
   hello answered 4, and was accepted again 10 s later. Pending: user key-event test (`tools/tide.py --events`).
+- Step 2 user test (`tools/tide.py --events`): 半角/全角, 英数, かな, カタカナ and Caps Lock (Fn+Tab) each reported
+  down and up with the right usage; seq 0–23 with no gaps (nothing dropped); mods correct for ⇧/⌃/⌘/⌥ +
+  カタカナ and ⌥ + かな; no events for other keys. Pending: language keys still switch input in bada with no
+  lease; lease expiry after the script stops.
