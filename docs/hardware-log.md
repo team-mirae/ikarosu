@@ -267,4 +267,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - bada-tide step 3 (main): `take`. `state` carries a bitmask of the language keys the harness takes (len 3 =
   none); taken keys are filtered out of the boot and NKRO reports while the lease holds and reach the harness
   only as events; expiry, a new hello and the backstop release them. Features 0x11. Installed; lease check
-  passes; take=0x7F accepted and reported, cleared on expiry. Pending: user test (`tools/tide.py --events --take`).
+  passes; take=0x7F accepted and reported, cleared on expiry. User test (`tools/tide.py --events --take`): while it ran, the language keys and Caps
+  Lock did nothing in bada but printed their events; other keys typed normally; after it stopped they worked
+  in bada again.
