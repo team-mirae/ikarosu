@@ -139,6 +139,22 @@ Read the files named here before you explain them, and keep the briefing short a
   identified by its serial in `local/test-keyboard.json`), checking every key each time, logged in
   [docs/hardware-log.md](../hardware-log.md). A commit becomes stable only after that
   ([docs/stable.md](../stable.md)); keyboards marked `"stable_only"` refuse anything else.
+- **Testing without a keyboard:** [openhhkb](https://github.com/team-mirae/openhhkb)'s virtual keyboard tools
+  let PFU's keymap tool, or anything else that talks HID, meet a fake HHKB, so protocol work can be tried before
+  any real keyboard is touched:
+  - [`tools/vhhkb`](https://github.com/team-mirae/openhhkb/tree/main/tools/vhhkb): a virtual HID keyboard inside a
+    throwaway macOS VM (tart). Its setup turns SIP off **in the VM only**; never do that on the host Mac.
+  - [`tools/responder`](https://github.com/team-mirae/openhhkb/tree/main/tools/responder): drives `vhhkb` from the
+    host with a device profile and reply rules that reload while the tool is connected; logs every report.
+  - [`tools/passthrough`](https://github.com/team-mirae/openhhkb/tree/main/tools/passthrough): lets a tool in the
+    VM talk to the real keyboard on the host, logging everything, with writes and firmware installs blocked by
+    default.
+  - [`tools/hybrid-emu`](https://github.com/team-mirae/openhhkb/tree/main/tools/hybrid-emu): a full-system emulator
+    that runs PFU's own firmware on a dump of a keyboard's EEPROM, to see what stock does.
+  - ikarosu's own [`recovery/tests/vm/vm_tool_test.py`](../../recovery/tests/vm/vm_tool_test.py) uses `vhhkb` to
+    serve ikarosu's vendor-channel code (`build/proto_cli`) to PFU's keymap tool in the VM, with ikarosu's USB
+    descriptors.
+  Read each tool's README before setting it up, and tell the user what the VM setup changes.
 - **Upstream:** fixes from dmk are tracked in [docs/upstream-sync.md](../upstream-sync.md), including the ones
   ikarosu deliberately doesn't follow.
 - **Ways back:** [CAUTION.md](../../CAUTION.md), before their first experimental install.
