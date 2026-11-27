@@ -119,5 +119,8 @@ image possible. Full credits and the libraries in the image: [CREDITS.md](CREDIT
 
 ## License
 
-Copyright (c) 2026 Mirae Research. All Rights Reserved. See [LICENSE](LICENSE). Third-party code keeps its own
-license (see [CREDITS.md](CREDITS.md)).
+MIT, Copyright (c) 2026 Mirae Research. See [LICENSE](LICENSE). Third-party code keeps its own license (see
+[CREDITS.md](CREDITS.md)). PFU's firmware is not included and not covered.
+
+HHKB and Happy Hacking Keyboard are trademarks of PFU Limited. ikarosu is an independent project, not affiliated
+with or endorsed by PFU.

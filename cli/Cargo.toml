@@ -3,7 +3,7 @@ name = "ikarosu"
 version = "0.1.0"
 edition = "2021"
 description = "Install and recover ikarosu / stock firmware on the HHKB Professional HYBRID Type-S JIS"
-license-file = "../LICENSE"
+license = "MIT"
 publish = false
 
 [[bin]]
