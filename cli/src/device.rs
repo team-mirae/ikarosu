@@ -10,6 +10,9 @@ use std::ffi::CString;
 use std::time::{Duration, Instant};
 
 pub const PFU_VID: u16 = 0x04FE;
+/// dmk's own VID/PID: a dmk Hybrid image with HHKB_PFU_CHANNEL keeps the PFU vendor interface there, answers
+/// 0x02 with the keyboard's factory identity and hands over to Bank 1 on 0xE0 (team-mirae/dmk).
+pub const DMK_VID_PID: (u16, u16) = (0xCAFE, 0x4014);
 const VENDOR_USAGE_PAGE: u16 = 0xFF00;
 const VENDOR_USAGE: u16 = 0x01;
 
@@ -59,14 +62,14 @@ impl Found {
     }
 }
 
-/// Every PFU vendor interface on VID 0x04FE, plus any VID:PID an ikarosu override build recorded
-/// (`extra`), each identified with a 0x02 request (read-only).
+/// Every PFU vendor interface on VID 0x04FE or dmk's VID:PID, plus any VID:PID an ikarosu override build
+/// recorded (`extra`), each identified with a 0x02 request (read-only).
 pub fn discover(api: &mut HidApi, extra: &[(u16, u16)]) -> Result<Vec<Found>> {
     api.refresh_devices()?;
     let mut out = Vec::new();
     for d in api.device_list() {
         let (vid, pid) = (d.vendor_id(), d.product_id());
-        if vid != PFU_VID && !extra.contains(&(vid, pid)) {
+        if vid != PFU_VID && (vid, pid) != DMK_VID_PID && !extra.contains(&(vid, pid)) {
             continue;
         }
         if d.usage_page() != VENDOR_USAGE_PAGE || d.usage() != VENDOR_USAGE {
