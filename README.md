@@ -40,6 +40,15 @@ compatible image.
 
 Most features are disabled in recovery mode. For normal use, use the main build.
 
+## Scope
+
+ikarosu started as an internal project of [Mirae Research](https://teammirae.com/) and is now open source. It is
+developed for our own goals, so we don't accept feature additions or changes from outside contributors unless
+they align with them.
+
+You are free, and encouraged, to fork or clone this repository and use it however you like under the
+[MIT license](LICENSE).
+
 ## How to build and install
 
 Tested on macOS only. Read [CAUTION.md](CAUTION.md) first: it lists the ways back to stock and the pitfalls.
