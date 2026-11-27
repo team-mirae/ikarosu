@@ -18,6 +18,32 @@ its translator will describe. Main build only (`IKAROSU_TIDE`); the recovery ima
 - **Tide reaches nothing else.** It cannot update firmware, write the keymap or change settings; those
   stay on their own paths (E0 handoff, Vial).
 
+## Conflicts: checks before the link
+
+Some programs use the same channel, and a harness must not take a lease while one of them runs. The spec
+will carry this as a list of **conflicts** in each translator: checks a harness runs **before every
+`hello`**, and again while it holds a lease (on app launch where the platform tells it, otherwise at
+least every few seconds). If one matches, the harness doesn't send `hello`, or stops renewing; the lease
+runs out within 3 s and the keyboard is plain again (nothing to undo). It publishes the reason under
+`harness.tide` and tries again once the program has quit.
+
+| id | Program | Why | macOS | Windows | Linux |
+|---|---|---|---|---|---|
+| `pfu-hhkb-keymap-tool` | HHKB Keymap Tool (PFU) | Uses this vendor channel; tide's unsolicited reports would reach it | bundle id `jp.co.pfu.hhkb-keymap-tool` (2.0.1, executable `hhkb-keymap-tool`) | to be confirmed on a Windows machine | no Linux version |
+
+Translator draft:
+
+```json
+"conflicts": [
+  {"id": "pfu-hhkb-keymap-tool", "name": "HHKB Keymap Tool",
+   "reason": "uses the same vendor channel",
+   "match": {"macos": {"bundle_id": ["jp.co.pfu.hhkb-keymap-tool"]},
+             "windows": {"process": []}}}
+]
+```
+
+A check only reads the list of running programs; it never touches the other program.
+
 ## Wire format
 
 On the PFU vendor interface, framed like the keymap tool's commands (`AA AA <cmd> <sub> <len> ...`,
