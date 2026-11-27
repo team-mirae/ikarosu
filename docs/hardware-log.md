@@ -221,3 +221,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 
   RT on is ~50 Hz faster than RT off (unexpected); SOF lock costs ~10 Hz. `miss`, `q_full` 0; `raw` and
   `work_max` read 0 µs throughout (diagnostic counters look broken).
+- 2026-11-27 17:5x: main build with USB wake (`58ad8f2`) installed on the test keyboard (from dmk's VIA
+  "return to Bank 1", no SW6). Back as `04fe:0022` A2.00, Vial serial string, VIA protocol 9, factory thresholds
+  in use. Pending: key health check, then the overnight wake test.
