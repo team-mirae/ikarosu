@@ -40,8 +40,9 @@ case "$VARIANT" in
 esac
 
 # Bind this build to the one keyboard allowed to receive it (tools/kbid.py, local/test-keyboard.json).
-UNIT="$ROOT/local/test-keyboard.json"
-[ -f "$UNIT" ] || { echo "local/test-keyboard.json missing: scan the test keyboard with tools/kbid.py first" >&2; exit 1; }
+# IKAROSU_UNIT: another unit file (same fields); its builds carry the serial in their file names (`ikarosu build`).
+UNIT="${IKAROSU_UNIT:-$ROOT/local/test-keyboard.json}"
+[ -f "$UNIT" ] || { echo "$UNIT missing: scan the keyboard with tools/kbid.py first" >&2; exit 1; }
 python3 - "$UNIT" "$KBD/ikarosu_unit.h" <<'PY'
 import json, re, sys
 u = json.load(open(sys.argv[1]))
@@ -62,6 +63,9 @@ fi
 
 # Non-default: present another USB identity (docs/usb-identity.md). Unset = stock PFU identity.
 SUFFIX=""
+if [[ -n "${IKAROSU_UNIT:-}" ]]; then
+  SUFFIX="-$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["serial"])' "$UNIT")"
+fi
 NAME="ikarosu-$VARIANT"
 if [[ -n "${IKAROSU_HID_VID:-}${IKAROSU_HID_PID:-}" ]]; then
   python3 - "$KBD/ikarosu_unit.h" <<'PY'

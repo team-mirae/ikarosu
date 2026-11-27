@@ -11,7 +11,26 @@ cargo build --release --manifest-path cli/Cargo.toml     # -> cli/target/release
 |---|---|
 | `ikarosu list` | Lists connected HHKB Hybrids: type, revision, **serial**, versions, application/updater. Read-only (sends only `0x02`). |
 | `ikarosu flash <file> --target <serial> [--yes \| --ignore-warnings] [--official <file>]` | Installs a `.hfb`. Back to stock = flash your copy of PFU's `HHKB820_FW_JP_A249.hfb`. |
+| `ikarosu build --target <serial> [--version <commit\|tag\|number>] [--variant main\|recovery]` | Builds ikarosu for one keyboard (below). Sends nothing to a keyboard, except `0x02` when the serial isn't in `local/`. |
 | `ikarosu reset-keymap --target <serial>` | Resets the VIA-stored keymap (VIA command `0x06`). Refuses on firmware without VIA (stock, the recovery image). |
+
+## `build`
+
+Builds one version for one keyboard and leaves `build/ikarosu-<variant>-<commit>-<serial>-jis.hfb`, then prints
+the `flash` command for it.
+
+- **Keyboard:** the unit file in `local/*.json` with that `serial` (`type_number`, `revision`, `serial`, as in
+  `local/test-keyboard.json`). If none has it, the connected keyboard with that serial is asked (`0x02`).
+- **Version:** a commit, a tag, or a version number (tried as given, then as the tag `v<number>`). Omitted: the
+  working tree as it is; the file name then says `<commit>-dirty` if tracked files have changes.
+- **How:** the working tree builds in place (`scripts/build.sh` with `IKAROSU_UNIT`). Another version is cloned
+  locally into `build/worktrees/<commit>` (objects hardlinked) with dmk and its submodules at that version's pins
+  from the local submodule stores, then built by that version's own `scripts/build.sh` and removed. A version
+  builds byte-for-byte the same as that commit built in place (dmk stamps the ikarosu commit, `yy.mm.dd-<hash>`,
+  into the image; a `git worktree` couldn't, inside Docker).
+- **Checked:** the image must carry the target's serial, type and revision (versions from before builds were
+  bound to a keyboard are refused), and pass `flash`'s container checks against the official file.
+- `--variant` defaults to `main`. Needs Docker (`ikarosu-toolchain`) and `vendor/HHKB820_FW_JP_A249.hfb`.
 
 ## Targeting
 

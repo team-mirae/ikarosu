@@ -4,6 +4,7 @@
 //! Every command that writes needs `--target <serial>`: the PFU serial the keyboard reports in its
 //! 0x02 reply (`ikarosu list`). Several keyboards may be connected; only the target is touched.
 
+mod build;
 mod device;
 mod hfb;
 mod via;
@@ -39,6 +40,18 @@ enum Cmd {
         /// The official A2.49, to compare the nRF section against (default: vendor/ in the repository)
         #[arg(long)]
         official: Option<PathBuf>,
+    },
+    /// Build a version of ikarosu for one keyboard (no version: the working tree as it is)
+    Build {
+        /// PFU serial of the keyboard to build for: found in local/*.json, or asked of the connected keyboard (0x02)
+        #[arg(long)]
+        target: String,
+        /// Commit, tag or version number (v<number> tag). Omitted: the working tree as it is
+        #[arg(long)]
+        version: Option<String>,
+        /// main (the feature firmware) or recovery (stock-faithful, no VIA)
+        #[arg(long, default_value = "main", value_parser = ["main", "recovery"])]
+        variant: String,
     },
     /// Reset the keymap stored by VIA to the build's default
     ResetKeymap {
@@ -109,10 +122,46 @@ fn describe(f: &Found) -> String {
     }
 }
 
+fn build_cmd(target: &str, version: Option<&str>, variant: &str) -> Result<()> {
+    let root = repo_root().context("run this inside the ikarosu repository")?;
+    let path = build::unit_file(&root, target);
+    let unit = match &path {
+        Some(p) => {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p)?)?;
+            println!("unit: {} ({})", target, p.strip_prefix(&root).unwrap_or(p).display());
+            build::Unit {
+                type_number: v["type_number"].as_str().unwrap_or_default().to_string(),
+                revision: v["revision"].as_str().unwrap_or_default().to_string(),
+                serial: target.to_string(),
+            }
+        }
+        None => {
+            // Not in local/: ask the keyboard itself (0x02, read-only).
+            let mut api = HidApi::new()?;
+            let f = device::find_target(&mut api, &extra_ids(), target)
+                .context("the serial isn't in local/*.json and no connected keyboard has it")?;
+            let i = f.info.clone().unwrap_or_default();
+            println!("unit: {} (from the connected keyboard: {} rev {})", target, i.type_number, i.revision);
+            build::Unit { type_number: i.type_number, revision: i.revision, serial: target.to_string() }
+        }
+    };
+    if !unit.type_number.starts_with("PD-KB820") {
+        bail!("{target} is a {:?}, not an HHKB Hybrid Type-S JIS (PD-KB820*)", unit.type_number);
+    }
+    let out = build::build(&root, &unit, path.as_deref(), version, variant)?;
+    println!("built: {}", out.strip_prefix(&root).unwrap_or(&out).display());
+    println!("install: ikarosu flash {} --target {target}", out.strip_prefix(&root).unwrap_or(&out).display());
+    Ok(())
+}
+
 fn run(cli: Cli) -> Result<()> {
+    if let Cmd::Build { target, version, variant } = &cli.cmd {
+        return build_cmd(target, version.as_deref(), variant);
+    }
     let mut api = HidApi::new()?;
     let extra = extra_ids();
     match cli.cmd {
+        Cmd::Build { .. } => unreachable!(),
         Cmd::List => {
             let all = device::discover(&mut api, &extra)?;
             if all.is_empty() {
