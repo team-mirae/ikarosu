@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="ikarosu">
+  <title>ikarosu</title>
+  <style>.t{fill:#e04a4a}.l{fill:#fff}.r{fill:#a59f9f}.h{stroke:#ff9a9a;opacity:.7}</style>
+  <path class="l" d="M28 44 L60 60 V103 Q60 105 58 104 L20 86 Q18 85 18.3 83 Z"/>
+  <path class="r" d="M92 44 L60 60 V103 Q60 105 62 104 L100 86 Q102 85 101.7 83 Z"/>
+  <path class="t" d="M28 44 Q28 42 30 41 L58 29 Q60 28 62 29 L90 41 Q92 42 92 44 L93.5 50
+     C93 53 90 54 88 57 C86 61 86 70 82 70 C78 70 79 62 75 62 C71 62 71 78 66 79 C62 80 63 69 60 69
+     C56 70 57 88 52 89 C47 90 48 70 43 69 C39 68 39 75 35 75 C31 75 31 60 28 57 C27 55 26.5 53 26.5 50 Z"/>
+  <path class="t" d="M52 92 C54 95 55 97 55 99 A3 3 0 0 1 49 99 C49 97 50 95 52 92 Z"/>
+  <path class="h" d="M36 44 Q60 55 84 44" fill="none" stroke-width="2" stroke-linecap="round"/>
+</svg>

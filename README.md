@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo/ikarosu-icon.svg" width="96" alt="ikarosu"></p>
+
 # ikarosu
 
 Custom driver for the **HHKB Professional HYBRID Type-S (JIS layout)**.
