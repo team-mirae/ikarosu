@@ -11,6 +11,7 @@ keyboards marked `"stable_only": true` in `local/`.
 
 | Commit | Variant | Date | What | Evidence |
 |---|---|---|---|---|
+| `526aec1` | main | 2026-11-28 | ANSI compatibility mode (Fn+RShift, layer 3; patches 0009, 0010) on top of `667d968` | hardware-log 2026-11-28 "ANSI compatibility mode": every key alone and with LShift, the exit keys and the LED on Windows (Korean 2-set); the committed build's code is byte-identical to the tested image (only the version stamp differs). Promoted by the owner before the tide-refusal check on hardware (host-tested only) |
 | `667d968` | main | 2026-11-28 | Remote wakeup from upstream dmk (patch 0008) on top of everything before it: Vial, NKRO, USB wake, Bluetooth keys, bada-tide, no automatic sleep | hardware-log 2026-11-28: keys, ¥ depth, wake after 1 and 30 min on a MacBook, recovery wake, Vial and tide after return |
 
 The history was rewritten on 2026-11-28 to remove a keyboard serial, so commits changed hashes: `667d968` was

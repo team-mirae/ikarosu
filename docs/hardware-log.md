@@ -340,3 +340,5 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   matched the design key for key, and `^ @ :` were fixed.
 - On Windows with the Korean 2-set layout (US-ANSI symbols), user: **everything works**: every key alone and
   with LShift, the exit keys, the LED.
+- 2026-11-28: `526aec1` main promoted to stable by the owner (docs/stable.md); tide refusal is host-tested only so
+  far. Installed on the production keyboard (A7) from `ikarosu build --version 526aec1`.

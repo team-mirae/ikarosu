@@ -2,6 +2,11 @@
   "note": "Stable builds (docs/stable.md). Production keyboards (local/*.json with \"stable_only\": true) get only these.",
   "stable": [
     {
+      "commit": "526aec140fb415a6d16c259a6c79c47b5823bce3",
+      "variant": "main",
+      "date": "2026-11-28"
+    },
+    {
       "commit": "667d968ce67e4aeeabbe2ad6464ae6a4990b7903",
       "variant": "main",
       "date": "2026-11-28"
