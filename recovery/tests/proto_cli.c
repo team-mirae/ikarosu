@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../keyboard/keymap_generated.h"
 #include "../keyboard/modules/pfu/pfu_proto.h"
 
 int main(void) {
@@ -13,7 +12,6 @@ int main(void) {
         .type_number = t ? t : "PD-KB820BS", .revision = r ? r : "A7", .serial = s ? s : "",
         .app_version = {0x0A, 0x02, 0x00, 0x00}, .boot_version = {0x0B, 0x02, 0x02, 0x06},
         .keyboard_mode = 0x01, .sleep_setting = 0x3C,
-        .standard = ikarosu_pfu_standard, .fn = ikarosu_pfu_fn,
     };
     char line[512];
     while (fgets(line, sizeof line, stdin)) {

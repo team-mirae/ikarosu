@@ -19,6 +19,38 @@ static uint8_t *reply(uint8_t *replies, int i, uint8_t cmd, uint8_t status, uint
     return r + 6;
 }
 
+/* HID keyboard usage for a banner character: a-z, 0-9, '.', '_' (JIS: the ろ key); anything else blank. */
+static uint8_t usage_of(char c) {
+    if (c >= 'a' && c <= 'z') return (uint8_t)(0x04 + (c - 'a'));
+    if (c >= '1' && c <= '9') return (uint8_t)(0x1E + (c - '1'));
+    if (c == '0') return 0x27;
+    if (c == '.') return 0x37;
+    if (c == '_') return 0x87;
+    return 0x00;
+}
+
+/* Writes `s` from PFU position `first` downwards (positions fall left to right along a row). */
+static void put_row(uint8_t km[128], int first, const char *s) {
+    for (int i = 0; s[i]; i++) km[first - i] = usage_of(s[i]);
+}
+
+/* What GetKeymap reports for every profile and layer: a notice, not a keymap (keymaps are edited in Vial).
+ *   number row from 1:   the version, e.g. "a2.00"
+ *   Q row from Q:        "ikarosu"
+ *   A row from A:        "please_use"
+ *   Z row ending at ろ:  "vial.rocks"
+ * PFU positions (69 = Esc ... 1 = Right): 1 = 68, Q = 53, A = 39, ろ = 16. Every other key is 0x00 (blank). */
+void pfu_banner(const uint8_t app_version[4], uint8_t km[128]) {
+    static const char hex[] = "0123456789abcdef";
+    char ver[6] = {hex[app_version[0] & 15], hex[app_version[1] & 15], '.', hex[app_version[2] & 15],
+                   hex[app_version[3] & 15], 0};
+    memset(km, 0, 128);
+    put_row(km, 68, ver);
+    put_row(km, 53, "ikarosu");
+    put_row(km, 39, "please_use");
+    put_row(km, 16 + 9, "vial.rocks");
+}
+
 static void put_str(uint8_t *dst, const char *s, size_t n) {
     size_t i = 0;
     for (; s && s[i] && i < n; i++) dst[i] = (uint8_t)s[i];
@@ -32,11 +64,13 @@ int pfu_handle_report(const pfu_identity_t *id, uint8_t dipsw, const uint8_t *re
 
     switch (cmd) {
     case 0x01: /* NotifyApplicationState */
-    case 0x04: /* ConfirmKeymap: nothing is stored */
+        reply(replies, 0, cmd, 0, 0, 0);
+        return 1;
+    case 0x04: /* ConfirmKeymap */
     case 0x07: /* keyboard mode / DIP reset */
     case 0x08: /* SetSleepSetting */
-    case 0x86: /* SetKeymap: acknowledged, discarded (the keymap is fixed) */
-        reply(replies, 0, cmd, 0, 0, 0);
+    case 0x86: /* SetKeymap: ikarosu takes no settings over this channel, only firmware updates (E0) */
+        reply(replies, 0, cmd, 1, 0, 0);
         return 1;
 
     case 0x02: { /* GetKeyboardInformation */
@@ -62,10 +96,9 @@ int pfu_handle_report(const pfu_identity_t *id, uint8_t dipsw, const uint8_t *re
         reply(replies, 0, cmd, 0, 0, 1)[0] = id->sleep_setting;
         return 1;
 
-    case 0x87: { /* GetKeymap: AA AA 87 00 02 <mode> <fn> -> 3 chunks of 58 + 58 + 12 bytes */
-        static const uint8_t zero[128];
-        const uint8_t mode = len >= 2 ? req[5] : 0, fn = len >= 2 ? req[6] : 0;
-        const uint8_t *km = (mode & 0x10) ? zero : (fn ? id->fn : id->standard);
+    case 0x87: { /* GetKeymap: AA AA 87 00 02 <mode> <fn> -> 3 chunks of 58 + 58 + 12 bytes; the banner for all */
+        uint8_t km[128];
+        pfu_banner(id->app_version, km);
         static const struct { uint8_t marker, off, len; } parts[3] = {{0x41, 0, 58}, {0x82, 58, 58}, {0xC3, 116, 12}};
         for (int i = 0; i < 3; i++)
             memcpy(reply(replies, i, cmd, 0, parts[i].marker, parts[i].len), km + parts[i].off, parts[i].len);

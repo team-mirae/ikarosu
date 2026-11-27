@@ -241,3 +241,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   generated into `keymap_generated.h`; recovery keymap unchanged). At the read, the Fn layer's bottom row was
   back to the old defaults and Fn+P was Play/Pause (changed on the keyboard since the earlier VIA writes);
   saved as read. Built, not yet installed (same layer count, so installing keeps the stored keymap anyway).
+- PFU keymap-tool channel (both variants): only firmware updates are accepted. SetKeymap (0x86), ConfirmKeymap
+  (0x04), DIP reset (0x07) and sleep setting (0x08) are refused (status 1); 0x01/0x02/0x05/0x06/0x09 and E0
+  unchanged. GetKeymap (0x87) reports a notice for every profile and layer: number row from 1 = the version
+  (`a2.00`), Q row = `ikarosu`, A row = `please_use`, Z row ending at ろ = `vial.rocks`, all else blank.
+  Installed on the test keyboard (main); read back over 0x87, writes refused, Vial unaffected.

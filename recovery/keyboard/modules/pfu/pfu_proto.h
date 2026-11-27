@@ -23,8 +23,6 @@ typedef struct {
     uint8_t boot_version[4];   /* 0B 02 02 06 = "B2.26" */
     uint8_t keyboard_mode;     /* 0x06 GetKeyboardMode: active keymap profile (1 = Mac) */
     uint8_t sleep_setting;     /* 0x09 */
-    const uint8_t *standard;   /* 128-byte PFU keymap layers reported by 0x87 */
-    const uint8_t *fn;
 } pfu_identity_t;
 
 typedef enum {
@@ -35,9 +33,12 @@ typedef enum {
 /*
  * Handle one output report. `dipsw` is the DIP switch state, bit i = SW(i+1) ON.
  * Fills up to PFU_MAX_REPLIES reports into `replies` (PFU_MAX_REPLIES * 64 bytes) and returns
- * how many to send. Keymap and settings writes are acknowledged and discarded.
+ * how many to send. Keymap and settings writes are refused (status 1); GetKeymap reports pfu_banner().
  */
 int pfu_handle_report(const pfu_identity_t *id, uint8_t dipsw, const uint8_t *req, size_t req_len,
                       uint8_t *replies, pfu_action_t *action);
+
+/* The 128-byte keymap GetKeymap reports: version, "ikarosu", "please_use", "vial.rocks" (see pfu_proto.c). */
+void pfu_banner(const uint8_t app_version[4], uint8_t km[128]);
 
 #endif

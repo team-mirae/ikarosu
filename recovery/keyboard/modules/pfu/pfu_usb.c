@@ -43,8 +43,6 @@ static const pfu_identity_t s_identity = {
     .boot_version = {0x0B, 0x02, 0x02, 0x06}, /* B2.26 */
     .keyboard_mode = 0x01,                    /* Mac profile */
     .sleep_setting = 0x3C,
-    .standard = ikarosu_pfu_standard,
-    .fn = ikarosu_pfu_fn,
 };
 
 /* ---- build manifest ---------------------------------------------------------------------

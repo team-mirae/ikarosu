@@ -78,6 +78,9 @@ def arr(text, name):
     return bytes(int(x, 0) for x in re.findall(r"0x[0-9A-Fa-f]+|\b\d+\b", body))
 
 
+WRITES = (0x04, 0x07, 0x08, 0x86)
+
+
 def test_replay(core):
     print("[1] replay of captured keymap-tool traffic")
     n = bad = 0
@@ -89,6 +92,8 @@ def test_replay(core):
             n += 1
             exp = [r[:6] for r in reps]
             got = [r[:6] for r in ours]
+            if req[2] in WRITES:  # ikarosu refuses settings writes: same header, status 1
+                exp = [e[:3] + b"\x01" + bytes(2) for e in exp]
             if req[2] == 0x02:  # info length: virtual device sent 0x38, real one 0x39
                 exp = [e[:5] for e in exp]
                 got = [g[:5] for g in got]
@@ -104,7 +109,7 @@ def test_real(core):
     ev = dict(captures())["20261117-015018-passthrough.jsonl"]
     for req, reps in pairs(ev):
         cmd = req[2]
-        if cmd not in (0x01, 0x02, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x86):
+        if cmd not in (0x01, 0x02, 0x05, 0x06, 0x09):
             continue
         _, ours = core.req(req.hex(), dip=0x11)  # SW1 + SW5 ON, as on the captured keyboard
         real, mine = reps[0], ours[0]
@@ -133,15 +138,22 @@ def test_update(core):
 
 
 def test_fixed_keymap(core, std):
-    print("[4] keymap writes are discarded")
-    payload = "aaaa86413b0100" + "04" * 57
-    core.req(payload)
-    core.req("aaaa86823b" + "04" * 59)
-    core.req("aaaa86c30c" + "04" * 12)
-    core.req("aaaa0400")
-    _, reps = core.req("aaaa8700020100")
-    got = b"".join(r[6:6 + r[5]] for r in reps)
-    check(got == std, "GetKeymap still returns the built-in standard layer after SetKeymap/Confirm")
+    print("[4] keymap tool: writes refused, GetKeymap reports the banner")
+    for req in ("aaaa86413b0100" + "04" * 57, "aaaa0400", "aaaa070001" + "01", "aaaa080001" + "3c"):
+        _, (r,) = core.req(req)
+        check(r[:4] == bytes.fromhex("5555") + bytes([int(req[4:6], 16), 1]), f"0x{req[4:6]} refused (status 1)")
+    _, (r,) = core.req("aaaa01000101")
+    check(r[:4] == bytes.fromhex("55550100"), "0x01 NotifyApplicationState still acknowledged")
+    u = lambda t: [0x87 if c == "_" else 0x37 if c == "." else 0x27 if c == "0" else
+                   0x1E + int(c) - 1 if c.isdigit() else 0x04 + ord(c) - 97 for c in t]
+    want = bytearray(128)
+    for first, text in ((68, "a2.00"), (53, "ikarosu"), (39, "please_use"), (25, "vial.rocks")):
+        for i, v in enumerate(u(text)):
+            want[first - i] = v
+    for mode, fn in ((1, 0), (1, 1), (2, 0), (0x11, 0)):
+        _, reps = core.req(f"aaaa870002{mode:02x}{fn:02x}")
+        got = b"".join(r[6:6 + r[5]] for r in reps)
+        check(got == bytes(want), f"GetKeymap mode {mode:#x} fn {fn}: the banner (1: a2.00, Q: ikarosu, A: please_use, ...ろ: vial.rocks)")
 
 
 def test_keymap(std, fn):
