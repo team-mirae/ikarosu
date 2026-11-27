@@ -31,6 +31,7 @@ case "$VARIANT" in
     # Vial: dmk's settings/keymap storage module and its Vial definition (embedded in the image).
     rsync -a "$SRC/keyboards/hhkb/modules/via_settings" "$KBD/modules/"
     # vial.json: ours (recovery/keyboard, real HHKB JIS shape, recovery/keymap/gen_vial_json.py), not dmk's.
+    # Departs from upstream b209eb96 (dmk derives Vial from via.json): docs/upstream-sync.md.
     # USB wake: no power saving on USB power, so a keypress wakes a sleeping host (patches/0005).
     # Bluetooth keys: stock Fn+Q and Fn+Ctrl+1-4/0 (layer 2, recovery/keymap/gen_keymap.py).
     # bada-tide: RAM-only lease on the vendor channel, 0xF1 (docs/tide.md).

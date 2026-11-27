@@ -33,6 +33,7 @@ stock and the pitfalls already hit on real hardware. Tested on macOS only.
 | `tools/` | Python helpers (`kbid.py`, `tide.py`, `calib.py`, …) |
 | `tide/ikarosu.json` | bada-tide translator for this firmware ([docs/tide.md](docs/tide.md)) |
 | `docs/` | design notes, hardware log, calibration, USB identity |
+| `docs/upstream-sync.md` | upstream dmk fixes we ported or departed from (read before bumping the dmk pin) |
 
 Build and test (the tests need the recovery build to be the most recent one):
 

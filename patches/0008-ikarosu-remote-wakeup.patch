@@ -1,0 +1,54 @@
+--- a/dmk_core/drivers/app_usb_tinyusb.c	2026-11-28 02:12:30
++++ b/dmk_core/drivers/app_usb_tinyusb.c	2026-11-28 02:12:30
+@@ -1,4 +1,5 @@
+ #include "app_usb_hid.h"
++#include "usb.h"
+ #include "config.h"
+ #include "keyboard.h"
+ #include "led.h"
+@@ -86,9 +87,8 @@
+ 
+ static bool usb_enqueue_key_report(const queued_key_report_t *report) {
+     if (tud_suspended()) {
+-        // If Power Saving is NOT enabled (or disabled via DIP switch/config),
+-        // issue USB Remote Wakeup on keypress!
+-        if (!keyboard_power_saving_enabled()) {
++        // Issue USB Remote Wakeup when power saving is off or the host armed remote wakeup.
++        if (!keyboard_power_saving_enabled() || usb_remote_wakeup_enabled()) {
+             tud_remote_wakeup();
+         }
+     }
+--- a/dmk_core/drivers/usb.h	2026-11-28 02:12:30
++++ b/dmk_core/drivers/usb.h	2026-11-28 02:12:30
+@@ -45,6 +45,8 @@
+  */
+ void usb_process_key_with_modifiers(uint8_t mod_mask, uint8_t keycode, bool pressed);
+ 
++bool usb_remote_wakeup_enabled(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+--- a/keyboards/hhkb/modules/ec/matrix.c	2026-11-28 02:12:30
++++ b/keyboards/hhkb/modules/ec/matrix.c	2026-11-28 02:12:30
+@@ -5,6 +5,7 @@
+ #include "task.h"
+ #include "config.h"
+ #include "tusb.h"
++#include "usb.h"
+ #ifdef HHKB_HYBRID
+ #include "hybrid.h"
+ #endif
+@@ -339,9 +340,10 @@
+         }
+         hhkb_hybrid_service();
+ #endif
+-        // Check power saving condition: host disconnected (not mounted) or USB suspended
++        // Check power saving condition: host disconnected (not mounted) or USB suspended without remote wakeup
++        bool remote_wake_suspend = tud_mounted() && tud_suspended() && usb_remote_wakeup_enabled();
+         bool usb_power_saving = !battery && keyboard_power_saving_enabled() &&
+-                                (!tud_mounted() || tud_suspended());
++                                (!tud_mounted() || (tud_suspended() && !remote_wake_suspend));
+ #ifdef HHKB_HYBRID
+         usb_power_saving = usb_power_saving && !hhkb_hybrid_output_bluetooth();
+ #endif

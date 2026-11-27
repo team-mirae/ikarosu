@@ -4,6 +4,9 @@
 Geometry: keyboard-troubleshooting hhkb/key-legends/hhkb-jis.html (x, y, w, h per key, 69 keys).
 Matrix:   dmk keyboards/hhkb/config.h JIS LAYOUT ({row, col} per physical key, verified against stock A2.49).
 Output:   ../keyboard/vial.json (JIS only, no ANSI option), embedded into the firmware by dmk's build.
+
+Departs from upstream dmk: ikarosu does not use dmk's via.json or its generate_vial.py (upstream b209eb96, which
+also makes dmk's CMake require a via.json). This file is the source of truth. See docs/upstream-sync.md.
 """
 import json
 import pathlib
