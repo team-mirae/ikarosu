@@ -79,7 +79,8 @@ PFU's updater (Bank 1) is never written by ikarosu. Never erase or write it, and
 - **Actuation differs from stock** unless the build reads the factory calibration. An early image used dmk's
   default thresholds and the ¥ key actuated much deeper than on stock. ikarosu builds use the factory values.
 - **NKRO**: stock's NKRO report descriptor is declared as an array. Sending a bitmap through it makes the host
-  drop every key (an image that typed nothing). ikarosu builds send 6-key reports.
+  drop every key (an image that typed nothing). The recovery image sends 6-key reports through stock's
+  descriptor; the main build sends its NKRO bitmap through its own, corrected descriptor.
 - **FileVault unlock screen** treats the HHKB as an ANSI keyboard, so JIS symbols type wrong in the password field.
 
 ## Test discipline
