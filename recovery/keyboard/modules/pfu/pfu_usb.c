@@ -337,7 +337,7 @@ static TickType_t s_handoff_at;
 static void vendor_flush(void) {
     while (s_tx_count && tud_hid_n_ready(2)) {
         if (!tud_hid_n_report(2, 0, s_tx[s_tx_head], PFU_REPORT_LEN)) break;
-        s_tx_head = (uint8_t)((s_tx_head + 1) % PFU_MAX_REPLIES);
+        s_tx_head = (uint8_t)((s_tx_head + 1u) % PFU_MAX_REPLIES); /* unsigned: no __divsi3 */
         s_tx_count--;
     }
 }

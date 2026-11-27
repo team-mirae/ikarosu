@@ -1,0 +1,189 @@
+diff -ruN a/dmk_core/config/FreeRTOSConfig.h b/dmk_core/config/FreeRTOSConfig.h
+--- a/dmk_core/config/FreeRTOSConfig.h	2026-11-28 08:05:37
++++ b/dmk_core/config/FreeRTOSConfig.h	2026-11-28 08:07:25
+@@ -121,7 +121,7 @@
+ // STM32F072 has 16 KiB SRAM; static task & queue allocation used across all core modules
+ #define configTOTAL_HEAP_SIZE (1536)
+ #elif defined(MCU_stm32l072) && defined(VIAL)
+-// ikarosu main build: only the matrix event queue lives on the heap (~0.5 KiB); Vial needs the RAM
++// ikarosu: nothing allocates from the heap since patches/0011 (the linker drops it); size kept for heap_4.c
+ #define configTOTAL_HEAP_SIZE (1024)
+ #elif defined(MCU_stm32l072)
+ // STM32L072 has 20 KiB SRAM; static allocation covers all core tasks & queues
+diff -ruN a/dmk_core/drivers/usb_descriptors.h b/dmk_core/drivers/usb_descriptors.h
+--- a/dmk_core/drivers/usb_descriptors.h	2026-11-28 08:05:37
++++ b/dmk_core/drivers/usb_descriptors.h	2026-11-28 08:07:25
+@@ -21,6 +21,11 @@
+ // Debug console output
+ void debug_console_write(const char *buf, size_t len);
+ void debug_console_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++#ifdef IKAROSU_TRIM
++/* ikarosu: there is no debug console (modules/pfu's debug_console_printf is empty): drop the calls and their
++ * format strings at compile time. */
++#define debug_console_printf(...) ((void)0)
++#endif
+ void debug_console_flush(void);
+ 
+ #endif // USB_DESCRIPTORS_H_
+diff -ruN a/dmk_core/features/vial.c b/dmk_core/features/vial.c
+--- a/dmk_core/features/vial.c	2026-11-28 08:05:37
++++ b/dmk_core/features/vial.c	2026-11-28 08:07:10
+@@ -370,6 +370,7 @@
+             dynamic_keymap[l][k] = keymap[l][k];
+         }
+     }
++#if !defined(IKAROSU_TRIM) || (defined(ENCODER_PINS_A) && defined(ENCODER_PINS_B))
+     for (size_t l = 0; l < DYNAMIC_KEYMAP_MAX_LAYERS; l++) {
+         for (size_t e = 0; e < 4; e++) {
+             for (size_t d = 0; d < 2; d++) {
+@@ -382,6 +383,7 @@
+             }
+         }
+     }
++#endif
+ }
+ 
+ #if defined(MCU_milandr) || defined(MCU_rp2040) || defined(MCU_rp2350) || defined(MCU_baikal) || defined(MCU_nrf52840) || defined(MCU_stm32f072)
+diff -ruN a/dmk_core/features/vial.h b/dmk_core/features/vial.h
+--- a/dmk_core/features/vial.h	2026-11-28 08:05:37
++++ b/dmk_core/features/vial.h	2026-11-28 08:07:10
+@@ -35,7 +35,9 @@
+ typedef struct {
+     uint32_t magic;
+     uint32_t keymap[DYNAMIC_KEYMAP_MAX_LAYERS][NUM_KEYS];
++#if !defined(IKAROSU_TRIM) || (defined(ENCODER_PINS_A) && defined(ENCODER_PINS_B))
+     uint32_t encoder_keymap[DYNAMIC_KEYMAP_MAX_LAYERS][4][2];
++#endif /* ikarosu: no encoders on the HHKB (128 B of RAM) */
+     uint8_t rgb_cfg[8];
+     uint8_t macro_buffer[DYNAMIC_KEYMAP_MACRO_BUFFER_SIZE];
+     vial_combo_entry_t combos[VIAL_COMBO_ENTRIES];
+@@ -53,7 +55,9 @@
+ 
+ typedef union {
+     vial_storage_data_t data;
++#ifndef IKAROSU_TRIM /* ikarosu: page padding is for flash storage (rp2040 etc.); the HHKB stores slots in EEPROM */
+     uint8_t padding[((sizeof(vial_storage_data_t) + 255) / 256) * 256];
++#endif
+ } vial_storage_t;
+ 
+ extern vial_storage_t vial_storage;
+diff -ruN a/keyboards/hhkb/modules/ec/matrix.c b/keyboards/hhkb/modules/ec/matrix.c
+--- a/keyboards/hhkb/modules/ec/matrix.c	2026-11-28 08:05:37
++++ b/keyboards/hhkb/modules/ec/matrix.c	2026-11-28 08:07:25
+@@ -149,9 +149,11 @@
+ void matrix_task(void *pvParameters) {
+     (void)pvParameters;
+ 
++#ifndef IKAROSU_TRIM
+     if (!matrix_queue) {
+         matrix_queue = xQueueCreate(QUEUE_DEF_SIZE, sizeof(matrix_event_t));
+     }
++#endif /* ikarosu: main() creates it statically; this fallback was the heap's only user (FreeRTOS heap removed) */
+ 
+ #if defined(HHKB_SCAN_DIAGNOSTICS) || defined(HHKB_SCAN_1KHZ)
+     // The platform sets APB1 to HCLK with no prescaling.
+diff -ruN a/keyboards/hhkb/modules/indicators_system/indicators_system.c b/keyboards/hhkb/modules/indicators_system/indicators_system.c
+--- a/keyboards/hhkb/modules/indicators_system/indicators_system.c	2026-11-28 08:05:37
++++ b/keyboards/hhkb/modules/indicators_system/indicators_system.c	2026-11-28 08:07:10
+@@ -28,9 +28,15 @@
+ #endif
+ 
+ static void update_system_layer(void) {
++#ifdef IKAROSU_TRIM
++    /* ikarosu: no "system 2" layer. ikarosu's layer 2 is the Bluetooth layer (Fn+Ctrl); system 2 would have
++     * left it on for good. Layer 0 only. */
++    layers_set_state(layers_get_state() | 1U);
++#else
+     uint16_t state = layers_get_state() & (uint16_t)~(1U << 2);
+     if (hhkb_get_system()) state |= 1U << 2;
+     layers_set_state(state | 1U);
++#endif
+ }
+ 
+ void keyboard_platform_init(void) { update_system_layer(); }
+@@ -92,6 +98,10 @@
+ 
+ static bool hhkb_process_key(uint32_t key, bool pressed) {
+     if (key != HHKB_SYSTEM_1 && key != HHKB_SYSTEM_2) return false;
++#ifdef IKAROSU_TRIM
++    (void)pressed;
++    return true; /* ikarosu: Sys 1 / Sys 2 keys do nothing */
++#endif
+     if (pressed) {
+         hhkb_set_system(key == HHKB_SYSTEM_2);
+         update_system_layer();
+diff -ruN a/keyboards/hhkb/modules/via_settings/hhkb_keymap_storage.c b/keyboards/hhkb/modules/via_settings/hhkb_keymap_storage.c
+--- a/keyboards/hhkb/modules/via_settings/hhkb_keymap_storage.c	2026-11-28 08:05:37
++++ b/keyboards/hhkb/modules/via_settings/hhkb_keymap_storage.c	2026-11-28 08:07:10
+@@ -33,7 +33,28 @@
+ _Static_assert(DYNAMIC_KEYMAP_MAX_LAYERS == 4 && (NUM_KEYS == 60 || NUM_KEYS == 69), "HHKB EEPROM layout requires four layers and a supported matrix");
+ _Static_assert(2 * SLOT_WORDS * 4 <= 0xa00, "keymap slots overlap factory sensor data");
+ 
++#ifndef IKAROSU_TRIM
+ static uint32_t snapshot[PAYLOAD_WORDS];
++#else
++/* ikarosu: no RAM snapshot (1248 B). Payload words are read from the live keymap, combos and macros while
++ * they're written; before the commit word the payload in EEPROM is hashed again, and if Vial changed anything
++ * meanwhile the slot stays uncommitted and the save starts over. The EEPROM format is unchanged. */
++static uint32_t payload_word(unsigned i) {
++    if (i < KEYMAP_WORDS) return (&dynamic_keymap[0][0])[i];
++    uint32_t w = 0;
++    const uint8_t *src;
++    size_t n, off;
++    if (i < KEYMAP_WORDS + COMBO_WORDS) {
++        src = (const uint8_t *)vial_storage.data.combos; n = sizeof(vial_storage.data.combos);
++        off = (size_t)(i - KEYMAP_WORDS) * 4U;
++    } else {
++        src = vial_storage.data.macro_buffer; n = sizeof(vial_storage.data.macro_buffer);
++        off = (size_t)(i - KEYMAP_WORDS - COMBO_WORDS) * 4U;
++    }
++    for (unsigned k = 0; k < 4 && off + k < n; k++) w |= (uint32_t)src[off + k] << (8U * k);
++    return w;
++}
++#endif
+ static uint32_t generation, checksum;
+ static int active_slot = -1, target_slot = -1;
+ static unsigned stage;
+@@ -159,13 +180,19 @@
+             if (active_slot >= 0 || !writable(1)) return;
+             candidate = 1;
+         }
++#ifndef IKAROSU_TRIM
+         memset(snapshot, 0, sizeof(snapshot));
+         memcpy(&snapshot[0], dynamic_keymap, sizeof(dynamic_keymap));
+         memcpy(&snapshot[KEYMAP_WORDS], vial_storage.data.combos, sizeof(vial_storage.data.combos));
+         memcpy(&snapshot[KEYMAP_WORDS + COMBO_WORDS], vial_storage.data.macro_buffer, sizeof(vial_storage.data.macro_buffer));
++#endif
+         generation++;
+         checksum = hash_word(2166136261U, generation);
++#ifndef IKAROSU_TRIM
+         for (unsigned i = 0; i < PAYLOAD_WORDS; i++) checksum = hash_word(checksum, snapshot[i]);
++#else
++        for (unsigned i = 0; i < PAYLOAD_WORDS; i++) checksum = hash_word(checksum, payload_word(i));
++#endif
+         target_slot = candidate;
+         stage = 0;
+     }
+@@ -175,8 +202,21 @@
+     else if (stage == 1) { offset = 0; value = SLOT_MAGIC; }
+     else if (stage == 2) { offset = 1; value = generation; }
+     else if (stage == 3) { offset = 2; value = checksum; }
++#ifndef IKAROSU_TRIM
+     else if (stage < 4 + PAYLOAD_WORDS) { offset = stage; value = snapshot[stage - 4]; }
+-    else { offset = 3; value = SLOT_COMMIT; }
++#else
++    else if (stage < 4 + PAYLOAD_WORDS) { offset = stage; value = payload_word(stage - 4); }
++#endif
++    else {
++#ifdef IKAROSU_TRIM
++        if (slot_hash(dst) != checksum) { /* changed while saving: leave it uncommitted, save again */
++            target_slot = -1;
++            pending = true;
++            return;
++        }
++#endif
++        offset = 3; value = SLOT_COMMIT;
++    }
+     if (!write_word(&dst[offset], value)) { target_slot = -1; return; }
+     if (++stage == 5 + PAYLOAD_WORDS) {
+         active_slot = target_slot;

@@ -347,3 +347,10 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   VIA `0x06`. The CLI now sends `0x0A` (dmk's reset of Vial storage to the build defaults); reset done.
 - 2026-11-28: A7 after the reset, user: ANSI compatibility mode types as designed. **Tide refusal (bada loses the
   lease while the mode is on): unverified on hardware** (host-tested only).
+
+## 2026-11-28: size optimization step 1 (`IKAROSU_TRIM`, patches/0011)
+
+- Main build: Bank 2 58,952 B (was 60,732), RAM .bss 13,916 B (was 16,492; about 2.6 KiB free instead of 64 B).
+  Installed on the test keyboard with `ikarosu flash` (tide paused). docs/optimization.md.
+- User: everything works so far, including Bluetooth (profile selected over USB power). Not marked stable yet;
+  the Vial keymap save path (live payload, re-hash before commit) has no explicit persistence test logged yet.

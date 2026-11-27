@@ -168,11 +168,11 @@ int ikarosu_tide_taken(uint16_t usage, uint32_t now) {
 void ikarosu_tide_key(uint16_t usage, int pressed, uint8_t mods, uint32_t now) {
     if (!ikarosu_tide_active(now) || !is_language_key(usage)) return;
     if (s_q_count == TIDE_QUEUE) { /* full: drop the oldest, flag the next one sent */
-        s_q_head = (uint8_t)((s_q_head + 1) % TIDE_QUEUE);
+        s_q_head = (uint8_t)((s_q_head + 1u) % TIDE_QUEUE); /* unsigned: no signed division (__divsi3) */
         s_q_count--;
         s_dropped = 1;
     }
-    tide_event_t *e = &s_q[(s_q_head + s_q_count) % TIDE_QUEUE];
+    tide_event_t *e = &s_q[(unsigned)(s_q_head + s_q_count) % TIDE_QUEUE];
     e->usage = (uint8_t)usage;
     e->edge = pressed ? 1 : 0;
     e->mods = mods;
@@ -203,7 +203,7 @@ int ikarosu_tide_next_event(uint8_t *report, uint32_t now) {
     report[13] = (uint8_t)(e->time >> 24);
     report[14] = s_dropped;
     s_dropped = 0;
-    s_q_head = (uint8_t)((s_q_head + 1) % TIDE_QUEUE);
+    s_q_head = (uint8_t)((s_q_head + 1u) % TIDE_QUEUE); /* unsigned: no signed division (__divsi3) */
     s_q_count--;
     return 1;
 }

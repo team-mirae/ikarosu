@@ -20,7 +20,9 @@ done
 # Variant: recovery (default: stock-faithful USB, no VIA) or main (feature firmware: NKRO, Vial).
 VARIANT="${IKAROSU_VARIANT:-recovery}"
 # No automatic sleep in any ikarosu build (patches/0007): a sleeping keyboard on USB looked dead.
-DEFINES="HHKB_HYBRID,HHKB_JIS,IKAROSU_NO_SLEEP"
+# IKAROSU_TRIM (patches/0011): no FreeRTOS heap, no debug-print strings, compact Vial storage without a RAM
+# snapshot, no Sys 1/2 layer selector. HHKB Professional HYBRID only (docs/optimization.md).
+DEFINES="HHKB_HYBRID,HHKB_JIS,IKAROSU_NO_SLEEP,IKAROSU_TRIM"
 case "$VARIANT" in
   recovery)
     # VIA/Vial off: keep only via_settings' header-only storage guard on the include path.
