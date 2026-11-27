@@ -268,6 +268,54 @@ def test_unit():
               "default build keeps the stock PFU identity (no USB identity override)")
 
 
+def test_tide():
+    print("[10] bada-tide lease (keyboard side, fake clock)")
+    cli = BUILD / "tide_cli"
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-o", str(cli), str(HERE / "tide_cli.c"),
+                    str(ROOT / "recovery/keyboard/modules/pfu/ikarosu_tide.c")], check=True)
+    p = subprocess.Popen([str(cli)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+
+    def t(now, hexstr):
+        p.stdin.write(f"{now} {hexstr}\n")
+        p.stdin.flush()
+        k, *rest = p.stdout.readline().split()
+        return int(k), bytes.fromhex(rest[0]) if rest else b""
+
+    hello, status = "aaaaf101020100", "aaaaf10300"
+    state = lambda m, pr, c: f"aaaaf10203{m:02x}{pr:02x}{c:02x}"
+    k, r = t(0, "aaaa020000")
+    check(k == 0, "other commands are not tide's")
+    _, r = t(1000, status)
+    check(r[3] == 0 and r[6] == 0, "no lease at boot")
+    _, r = t(1000, state(1, 0, 0))
+    check(r[3] == 2, "state before hello: refused, no lease (status 2)")
+    _, r = t(1000, hello)
+    check(r[:6] == bytes.fromhex("5555f1000106") and r[6:11] == bytes([1, 0, 0, 0xB8, 0x0B]),
+          "hello: v1.0, no features yet, lease 3000 ms")
+    _, r = t(1000, "aaaaf101020200")
+    check(r[3] == 1 and r[6] == 1, "hello with another major: refused, reply carries ours")
+    _, r = t(1500, state(1, 2, 1))
+    check(r[3] == 0 and r[6:9] == bytes([1, 2, 1]) and r[9] | r[10] << 8 == 3000, "state: stored, lease renewed")
+    _, r = t(1500, state(2, 0, 0))
+    check(r[3] == 3, "state with a bad mode: refused (status 3)")
+    _, r = t(1500, hello)
+    _, r2 = t(1500, hello)
+    check(r == r2, "hello twice: same reply (idempotent)")
+    _, r = t(4499, status)
+    check(r[6] == 1 and r[7] | r[8] << 8 == 1 and r[9:12] == bytes([1, 2, 1]), "1 ms before expiry: still held, state kept")
+    _, r = t(4500, status)
+    check(r[6] == 0 and r[9:12] == bytes([0, 0xFF, 0]), "lease expired: inactive, state back to muhenkan / none / off")
+    _, r = t(4600, state(1, 0, 0))
+    check(r[3] == 2, "after expiry a state message needs a new hello")
+    _, r = t(0xFFFFFC00, hello)  # 1024 ms before the wrap; status 2048 ms later
+    _, r = t(0x00000400, status)
+    check(r[6] == 1, "lease survives the 32-bit millisecond clock wrapping")
+    _, r = t(0, "aaaaf10900")
+    check(r[3] == 1, "unknown sub-command: status 1")
+    p.stdin.close()
+    p.wait()
+
+
 def main():
     core = Proto()
     text = KEYMAP_H.read_text()
@@ -281,6 +329,7 @@ def main():
     test_descriptors()
     test_hfb()
     test_unit()
+    test_tide()
     print()
     if fails:
         print(f"{len(fails)} FAILURE(S)")

@@ -246,3 +246,9 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   unchanged. GetKeymap (0x87) reports a notice for every profile and layer: number row from 1 = the version
   (`a2.00`, keypad digits and period), Q row = `ikarosu`, A row = `please use` (the `_` is a blank key), Z row ending at ろ = `vial.rocks`, all else blank.
   Installed on the test keyboard (main); read back over 0x87, writes refused, Vial unaffected.
+- bada-tide step 1 (main build, `IKAROSU_TIDE`, docs/tide.md): RAM-only lease on the vendor channel, command
+  0xF1 (hello / state / status). RAM was 8 B over; freed 150 B by no longer storing the per-key rest level
+  (diagnostics derive it as threshold − F1; behaviour unchanged). Installed; `tools/tide.py` on the test
+  keyboard: no lease at boot, hello v1.0 (no features, 3000 ms), four renewals held, expired and forgotten
+  3.3 s after the last one, state after expiry refused until a new hello. Calibration diagnostics read
+  back plausible rest levels (134–368).

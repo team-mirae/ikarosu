@@ -32,7 +32,8 @@ case "$VARIANT" in
     # vial.json: ours (recovery/keyboard, real HHKB JIS shape, recovery/keymap/gen_vial_json.py), not dmk's.
     # USB wake: no power saving on USB power, so a keypress wakes a sleeping host (patches/0005).
     # Bluetooth keys: stock Fn+Q and Fn+Ctrl+1-4/0 (layer 2, recovery/keymap/gen_keymap.py).
-    DEFINES="$DEFINES,VIAL,VIA_V3,IKAROSU_USB_WAKE,IKAROSU_BT_KEYS";;
+    # bada-tide: RAM-only lease on the vendor channel, 0xF1 (docs/tide.md).
+    DEFINES="$DEFINES,VIAL,VIA_V3,IKAROSU_USB_WAKE,IKAROSU_BT_KEYS,IKAROSU_TIDE";;
   *) echo "IKAROSU_VARIANT must be recovery or main" >&2; exit 1;;
 esac
 
@@ -54,7 +55,7 @@ PY
 
 if [[ "$VARIANT" == main ]]; then
   printf '#define IKAROSU_MAIN 1\n#define IKAROSU_NKRO_REPORT2 1\n' >> "$KBD/ikarosu_unit.h"
-  echo "variant: main (NKRO, Vial, USB wake, Bluetooth keys)"
+  echo "variant: main (NKRO, Vial, USB wake, Bluetooth keys, bada-tide)"
 fi
 
 # Non-default: present another USB identity (docs/usb-identity.md). Unset = stock PFU identity.

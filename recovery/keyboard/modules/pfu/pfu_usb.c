@@ -318,6 +318,15 @@ static void vendor_request(const uint8_t *buf, uint16_t len) {
     if (s_tx_count || s_handoff_pending) return; /* the tool waits for each reply */
     uint8_t replies[PFU_MAX_REPLIES * PFU_REPORT_LEN];
     extern int ikarosu_diag_handle(const uint8_t *req, uint8_t *reply);
+#ifdef IKAROSU_TIDE
+    extern int ikarosu_tide_handle(const uint8_t *req, uint8_t *reply, uint32_t now_ms);
+    if (len >= 5 && ikarosu_tide_handle(buf, s_tx[0], (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS))) {
+        s_tx_head = 0; /* bada-tide, 0xF1 (docs/tide.md): RAM-only lease, nothing stored */
+        s_tx_count = 1;
+        vendor_flush();
+        return;
+    }
+#endif
     if (len >= 5 && ikarosu_diag_handle(buf, s_tx[0])) { /* read-only diagnostics, 0xF0 */
         s_tx_head = 0;
         s_tx_count = 1;

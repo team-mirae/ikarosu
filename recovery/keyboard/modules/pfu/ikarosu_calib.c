@@ -7,6 +7,7 @@
  *   F1[k] = factory table at 0x08081100 (the factory actuation distance above rest).
  * A key falls back to dmk's own decision (threshold 0) if the factory tables aren't marked valid
  * (0xAAAA at 0x08081310), its factory value or rest level is out of range (e.g. held at power-up).
+ * Diagnostics read the rest level back as threshold - F1[k] (0 for keys without a factory threshold).
  * Nothing here writes flash or EEPROM.
  */
 #include <stdint.h>
@@ -24,7 +25,6 @@
 
 static uint16_t s_threshold[KEYS];
 static uint16_t s_rest_sum[KEYS];
-static uint16_t s_rest[KEYS];
 static uint8_t s_rest_n[KEYS];
 
 /* Called from the scan loop for every valid reading (patches/0002), before the key decision. */
@@ -35,7 +35,6 @@ void ikarosu_calib_sample(uint8_t col, uint8_t row, uint16_t val) {
     s_rest_sum[i] += val;
     if (++s_rest_n[i] < REST_SAMPLES) return;
     uint16_t rest = (uint16_t)(s_rest_sum[i] / REST_SAMPLES);
-    s_rest[i] = rest;
     int16_t f1 = FACTORY_F1[FACTORY_INDEX(col, row)];
     if (*FACTORY_VALID == 0xAAAA && rest <= REST_MAX && f1 >= F1_MIN && f1 <= F1_MAX)
         s_threshold[i] = (uint16_t)(rest + f1);
@@ -52,5 +51,7 @@ uint16_t ikarosu_calib_value(uint8_t kind, uint8_t idx) {
     uint8_t col = idx >> 3, row = idx & 7;
     if (col >= MATRIX_COLS || row >= MATRIX_ROWS) return 0;
     unsigned i = (unsigned)col * MATRIX_ROWS + row;
-    return kind == 0 ? s_threshold[i] : s_rest[i];
+    /* The rest level isn't kept (RAM): it is the threshold minus the factory distance, for keys that have one. */
+    uint16_t t = s_threshold[i];
+    return kind == 0 ? t : (t ? (uint16_t)(t - FACTORY_F1[FACTORY_INDEX(col, row)]) : 0);
 }
