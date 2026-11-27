@@ -189,6 +189,28 @@ fn run(cli: Cli) -> Result<()> {
             if !info.type_number.starts_with("PD-KB820") {
                 errors.push(format!("target is a {:?}, not an HHKB Hybrid Type-S JIS (PD-KB820*)", info.type_number));
             }
+            if let Some(root) = repo_root().filter(|r| build::stable_only(r, &target)) {
+                // A production keyboard: PFU's official file, or a stable build only (docs/stable.md).
+                match &c.kind {
+                    hfb::Kind::OfficialA249 => {}
+                    hfb::Kind::Ikarosu(m) => {
+                        let variant = if m.nkro_descriptor { "main" } else { "recovery" };
+                        let stable = build::stable_builds(&root)?;
+                        match hfb::build_commit(&img) {
+                            Some(h) if stable.iter().any(|(c, v)| c.starts_with(&h) && v == variant) => {}
+                            h => errors.push(format!(
+                                "{target} is a production keyboard (stable builds only), and this image ({variant}, commit {}) \
+isn't in docs/stable.md",
+                                h.as_deref().unwrap_or("unknown")
+                            )),
+                        }
+                        if m.identity_override {
+                            errors.push("no USB identity overrides on a production keyboard".into());
+                        }
+                    }
+                    hfb::Kind::Unknown => errors.push(format!("{target} is a production keyboard: unknown firmware refused")),
+                }
+            }
             if let hfb::Kind::Ikarosu(m) = &c.kind {
                 if m.serial != target {
                     errors.push(format!("this build is bound to serial {:?}, not the target {target:?}", m.serial));

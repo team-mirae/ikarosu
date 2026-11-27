@@ -24,6 +24,9 @@ resume. The pinned `matrix.c` never stops TIM2 during power saving (it only poll
 SOF lock. **If the pin is bumped past upstream's SOF-lock/power-down rework, drop patch 0008 and take
 upstream's version whole**, with the flag still supplied by `pfu_usb.c`.
 
+Verified on hardware (2026-11-28, docs/hardware-log.md): the recovery build woke a sleeping MacBook with one
+keypress; the main build still wakes it after 1 and 30 minutes.
+
 Effect: the recovery build (power saving on over USB, the default) can now wake a sleeping Mac with a
 keypress. The main build already never power-saves on USB power (`patches/0005`, `IKAROSU_USB_WAKE`), so there
 it only changes the battery-powered case with output on USB.

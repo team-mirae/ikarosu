@@ -55,6 +55,9 @@ PFU's updater (Bank 1) is never written by ikarosu. Never erase or write it, and
   tool. dmk's PFU channel and `ikarosu flash` can still reach a dmk build; for anything else, SW6 is the way back.
 - **Bank 2 is 64 KB and nearly full.** Adding features overflows it; check the size line of every build.
 - **Batteries out, USB only** while flashing and testing new builds.
+- **MacBooks ask to allow the keyboard again** after a build whose USB interfaces differ (recovery ↔ main,
+  or stock). Plugged in while the Mac is asleep or locked, it does nothing until you log in (with another
+  keyboard or the built-in one) and accept it. Approve it before sleep or wake tests.
 
 ### Keymaps and settings
 

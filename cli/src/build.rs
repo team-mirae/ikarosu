@@ -40,6 +40,26 @@ pub fn unit_file(root: &Path, serial: &str) -> Option<PathBuf> {
     found.into_iter().next()
 }
 
+/// The unit file's `stable_only`: a production keyboard that gets stable builds only (docs/stable.md).
+pub fn stable_only(root: &Path, serial: &str) -> bool {
+    unit_file(root, serial)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .is_some_and(|v| v["stable_only"] == true)
+}
+
+/// The stable builds (docs/stable.json): (full commit, variant).
+pub fn stable_builds(root: &Path) -> Result<Vec<(String, String)>> {
+    let p = root.join("docs/stable.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?)?;
+    Ok(v["stable"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| Some((e["commit"].as_str()?.to_string(), e["variant"].as_str()?.to_string())))
+        .collect())
+}
+
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let out = Command::new("git").arg("-C").arg(dir).args(args).output().context("running git")?;
     if !out.status.success() {
@@ -168,6 +188,18 @@ fn nested(repo: &Path, store: &Path, reference: &Path) -> Result<()> {
 pub fn build(root: &Path, unit: &Unit, unit_path: Option<&Path>, version: Option<&str>, variant: &str) -> Result<PathBuf> {
     if !valid_field(&unit.type_number, 20) || !valid_field(&unit.revision, 4) || !valid_field(&unit.serial, 16) {
         bail!("unit fields must be A-Z, 0-9 and '-' (type ≤ 20, revision ≤ 4, serial ≤ 16)");
+    }
+    if stable_only(root, &unit.serial) {
+        let Some(v) = version else {
+            bail!("{} is a production keyboard (stable builds only): pass --version with a commit from docs/stable.md", unit.serial);
+        };
+        let sha = resolve(root, v)?;
+        if !stable_builds(root)?.iter().any(|(c, var)| *c == sha && var == variant) {
+            bail!("{} {variant} is not a stable build (docs/stable.md); {} is a production keyboard", &sha[..12], unit.serial);
+        }
+        if std::env::var_os("IKAROSU_HID_VID").is_some() || std::env::var_os("IKAROSU_HID_PID").is_some() {
+            bail!("no USB identity overrides on a production keyboard");
+        }
     }
     let (built, label) = match version {
         None => {

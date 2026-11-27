@@ -1,0 +1,6 @@
+{
+  "note": "Stable builds (docs/stable.md). Production keyboards (local/*.json with \"stable_only\": true) get only these.",
+  "stable": [
+    {"commit": "6dbf5e31687c23d7397819211cc4f0fe4776f683", "variant": "main", "date": "2026-11-28"}
+  ]
+}

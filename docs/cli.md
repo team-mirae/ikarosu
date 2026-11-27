@@ -30,6 +30,11 @@ the `flash` command for it.
   into the image; a `git worktree` couldn't, inside Docker).
 - **Checked:** the image must carry the target's serial, type and revision (versions from before builds were
   bound to a keyboard are refused), and pass `flash`'s container checks against the official file.
+- **Production keyboards** (`"stable_only": true` in their unit file): `build` needs `--version` with a commit and
+  variant listed in `docs/stable.json`, and refuses USB identity overrides. `flash` to such a keyboard accepts
+  only PFU's official file or an image whose stamped commit and variant are in `docs/stable.json`
+  ([stable.md](stable.md)). An image built by hand from a dirty tree carries its HEAD's hash, so build production
+  images with `ikarosu build` only.
 - `--variant` defaults to `main`. Needs Docker (`ikarosu-toolchain`) and `vendor/HHKB820_FW_JP_A249.hfb`.
 
 ## Targeting

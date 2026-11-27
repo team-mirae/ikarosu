@@ -295,3 +295,19 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   30 min, plus sleep after a minute with the Bluetooth link down). All ikarosu builds now force the
   inactivity timeout to 0 (`patches/0007-ikarosu-no-sleep.patch`, `IKAROSU_NO_SLEEP`); the power button and a
   critical battery can still put it to sleep. Main build installed; bada's tide lease held again after.
+- 2026-11-28: remote wakeup port (dmk upstream 70b61f74, `patches/0008-ikarosu-remote-wakeup.patch`, commit
+  `6dbf5e3`). Main build installed (59,760 B, `ikarosu flash`); batteries out, USB only. User: every key
+  registers, ¥ actuates as before. Wake on a MacBook Neo (USB-C to C, on battery, lid open), Apple menu → Sleep:
+  after 1 min one HHKB keypress woke it, and after 30 min one keypress woke it; password and typing correct both
+  times. (Main already never power-saves on USB power, so this is the no-regression check; the recovery build is
+  where the fix changes behaviour.)
+- 2026-11-28: recovery build from `6dbf5e3` (`ikarosu build --version 6dbf5e3 --variant recovery`, byte-identical
+  to the in-place build) installed. User: keys good. Wake on the MacBook Neo (USB-C, on battery, lid open): one
+  HHKB keypress woke it after Apple menu → Sleep, and typing was correct after. This is the case the remote wakeup
+  port changes: recovery keeps power saving on over USB, and before the port it powered the sensors down while
+  suspended and never sent remote wakeup. Seen on the way: plugged into the MacBook while it slept, the keyboard
+  wasn't usable until the user logged in and allowed the accessory (macOS accessory security; the recovery build's
+  USB interfaces differ from main's, so macOS asks again).
+- 2026-11-28: back to main from `6dbf5e3` (byte-identical to the build tested above). User: Vial keymap intact,
+  every key works, bada's language keys work through tide (lease held; take now includes 無変換 for bada's new
+  NonConvert binding). **`6dbf5e3` main is the first stable build** (docs/stable.md).

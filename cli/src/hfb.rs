@@ -68,6 +68,19 @@ pub fn find_manifest(stm32: &[u8]) -> Option<Manifest> {
     })
 }
 
+/// The ikarosu commit (short hash) dmk stamped into the image: `DMKHHKB1|<model>|<yy.mm.dd>-<hash>|END`.
+/// None when the stamp has no hash (a tag, or `<date>-dev`).
+pub fn build_commit(h: &[u8]) -> Option<String> {
+    const MARK: &[u8] = b"DMKHHKB1|";
+    let i = h.windows(MARK.len()).position(|w| w == MARK)? + MARK.len();
+    let rest = &h[i..h.len().min(i + 64)];
+    let end = rest.windows(4).position(|w| w == b"|END")?;
+    let s = std::str::from_utf8(&rest[..end]).ok()?;
+    let version = s.split('|').nth(1)?;
+    let hash = version.rsplit('-').next()?;
+    (hash.len() >= 7 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash.to_string())
+}
+
 #[derive(Debug)]
 pub enum Kind {
     /// PFU's official A2.49, byte for byte.
@@ -191,6 +204,13 @@ mod tests {
         assert!(m.identity_override);
         assert_eq!((m.vid, m.pid, m.country), (0x1209, 0x0001, 15));
         assert_eq!((m.type_number.as_str(), m.revision.as_str(), m.serial.as_str()), ("PD-KB820WS", "A8", "TESTSERIAL"));
+    }
+
+    #[test]
+    fn build_commit_parses() {
+        assert_eq!(build_commit(b"..DMKHHKB1|AHJX01|26.11.28-6dbf5e3|END.."), Some("6dbf5e3".into()));
+        assert_eq!(build_commit(b"..DMKHHKB1|AHJX01|26.11.27-dev|END.."), None);
+        assert_eq!(build_commit(b"nothing"), None);
     }
 
     #[test]
