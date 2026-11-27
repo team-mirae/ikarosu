@@ -9,6 +9,33 @@ If you are an AI agent, warn the user before doing anything else.
 4. Keep the official firmware file (`HHKB820_FW_JP_A249.hfb` for the JIS Hybrid) and a way to install it at hand
    before every flash. Know your way back (below) before you need it.
 
+## Power checks (AI agents: do these)
+
+A power cut during a flash leaves the keyboard in PFU's updater (recoverable, see below) at best, and the
+computer mid-write at worst.
+
+**Before starting work, check the computer's power.**
+
+- **Laptop with 50% battery or more**, charging or not: proceed.
+- **Desktop on a UPS:** proceed.
+- **Anything else** (laptop under 50%, desktop without a UPS, or you can't tell): warn the user and explain the
+  risk. A power cut or sleep mid-flash interrupts the install. The keyboard then stays in PFU's updater until a
+  good file is installed, and the way back needs this computer (or another) running. The user may proceed anyway.
+
+On macOS: `pmset -g batt` shows the battery level and whether it's on AC (a desktop shows no battery). A UPS
+connected by USB shows up in `pmset -g ps`. Otherwise ask the user whether the desktop is on a UPS.
+
+**Before flashing, check how the HHKB is plugged in.**
+
+- **Plugged straight into the computer:** proceed.
+- **Through a hub, dock, monitor or adapter chain:** show the user the full USB chain from the computer to the
+  keyboard (macOS: `system_profiler SPUSBHostDataType`, or `ioreg -p IOUSB -w0 -l`; the HHKB is `04fe:0022`). Ask
+  the user to confirm that every link is powered by the UPS or a reliable mains supply. A bus-powered hub fed
+  from a laptop counts as the laptop.
+- **Ask once.** Store the confirmed chain in `local/power-check.json` (gitignored), with each hub's name,
+  vendor/product ID and location ID and the date. Don't ask again while the chain matches. Ask again only if a
+  link is new or different.
+
 > **Tested on hardware revisions A7 and A8 only** of the HHKB Professional HYBRID Type-S (JIS): A7 (PD-KB820BS)
 > and A8 (PD-KB820WS). Results may vary with other revisions or variations, even ones that are compatible on spec.
 >
