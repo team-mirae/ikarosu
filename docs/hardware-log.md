@@ -231,3 +231,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   active on USB power). Vial shows them by name (customKeycodes). Recovery keymap unchanged.
   Installed; VIA layer count 3. The layer count change reset the stored Vial keymap to defaults (user's
   bottom-row edits re-applied over VIA, verified). Pending: pairing and battery test.
+- Bluetooth pairing works on the main build (user, 2026-11-27 ~18:45): paired and connected on profile 2
+  (Fn+Ctrl+2, then Fn+Q). Profile 1 didn't pair (not investigated; it may still hold a stock-era bond).
+  Order on our build: select the profile first, then Fn+Q (selecting a profile after Fn+Q cancels pairing).
+  Pending: typing over Bluetooth on battery, sleep/wake on battery, overnight USB wake test.
