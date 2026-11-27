@@ -281,3 +281,12 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   holds the link in a helper process (`Bada --tide-helper`), stops renewing when the keyboard goes quiet
   for 2 s (the keys go back to macOS), and gives up on a keyboard that never answers hello. User: every
   language key works through tide. Killing the helper: bada restarted it within 2 s with a new lease.
+- SW6-free round trip with team-mirae/dmk `feat/hhkb-pfu-channel` (a1c4868a, Hybrid JIS, `HHKB_TIDE=1`,
+  65,344 B): (1) `ikarosu flash` installed dmk; it came back as `cafe:4014` and the CLI found it by serial
+  through dmk's PFU channel (0x02: PD-KB820WS A8, app A0.00). (2) bada's tide helper with bada's
+  `tide/dmk-hhkb-hybrid.json`: first `hello` answered blocked (the backstop: `ikarosu list` had just used
+  the channel), then lease held with keys + take. (3) User: the keys either side of Space and 半角/全角
+  switch bada's modes through tide on dmk. (4) openhhkb's corrected `firmware-flash` (99a3212) put
+  ikarosu back through dmk's channel: E0, updater found by serial, E1–E3, back as 04fe:0022 A2.00. No SW6
+  at any point. The Vial keymap matched the saved default afterwards (3 layers, 0 differences); bada's
+  ikarosu link is held again.
