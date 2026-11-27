@@ -13,7 +13,7 @@ import hid
 
 VID, PID = 0xCAFE, 0x4014
 SETTLE, RECORD = float(os.environ.get("SETTLE", 10)), float(os.environ.get("RECORD", 60))
-OUT = os.path.join(os.path.dirname(__file__), "..", "dumps", "dmk-scan")
+OUT = os.environ.get("OUT") or os.path.join(os.path.dirname(__file__), "..", "dumps", "dmk-scan")
 
 
 def open_iface(page, usage):

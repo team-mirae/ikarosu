@@ -199,3 +199,25 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   never gets a wakeup request, even though the configuration descriptor advertises remote wakeup (0xA0, as stock).
 - Stock A2.49 on USB wakes the Mac; to check before fixing. Fix candidates: send remote wakeup on keypress
   regardless of power saving on USB (keep scanning at a slow rate while suspended), or default power saving off.
+- Fix (main build, `patches/0005-ikarosu-usb-wake.patch`, define `IKAROSU_USB_WAKE`): `keyboard_power_saving_enabled()`
+  returns false while not on battery (`hhkb_hybrid_on_battery()`, PC13), so on USB the matrix keeps scanning
+  while suspended and a keypress sends remote wakeup. On battery dmk's VIA setting still applies; SW6 stays
+  recovery. Built (Bank 2 57,952 B); hardware check pending: overnight sleep via Ctrl+Cmd+Q, wake from the HHKB.
+
+### dmk `dev` scan timing, round 2 (2026-11-27)
+
+- dmk `dev` (code unchanged since round 1; newer commits are docs) reinstalled with `ikarosu flash --yes`. The
+  CLI reports "did not come back" afterwards because dmk enumerates as `cafe:4014`; the install itself worked.
+- Maintainer's suggestion: ignore the first seconds after a settings change. `SETTLE=20 RECORD=120`
+  `tools/dmk_scan_logs.py` (output dir via `OUT`), logs in the dmk-eeprom repo `dumps/dmk-scan-round2/`.
+  Rates are flat over 120 s, identical to round 1, so 913 Hz is not a settling artefact:
+
+  | SOF lock | Rapid Trigger | min / median / max Hz |
+  |---|---|---|
+  | on | off | 913 / 914 / 915 |
+  | on | on | 962 / 963 / 963 |
+  | off | off | 923 / 924 / 924 |
+  | off | on | 971 / 972 / 973 |
+
+  RT on is ~50 Hz faster than RT off (unexpected); SOF lock costs ~10 Hz. `miss`, `q_full` 0; `raw` and
+  `work_max` read 0 µs throughout (diagnostic counters look broken).
