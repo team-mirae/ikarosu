@@ -3,7 +3,8 @@
  *   k <now> <usage> <edge> <mods>  -> "ok"       (a key the keyboard sent; numbers in hex)
  *   e <now>                        -> "<got> <event report hex>"
  *   o <now>                        -> "ok"       (another vendor command arrived)
- *   t <now> <usage>                -> "0" / "1"  (is this usage taken: left out of the USB reports?) */
+ *   t <now> <usage>                -> "0" / "1"  (is this usage taken: left out of the USB reports?)
+ *   f <now> <on>                   -> "ok"       (refuse tide while on: ANSI compatibility mode) */
 #include <stdio.h>
 #include <string.h>
 
@@ -38,6 +39,11 @@ int main(void) {
             unsigned u = 0;
             sscanf(line, "%*c %*lu %x", &u);
             printf("%d", ikarosu_tide_taken((uint16_t)u, (uint32_t)now));
+        } else if (op == 'f') {
+            unsigned on = 0;
+            sscanf(line, "%*c %*lu %u", &on);
+            ikarosu_tide_refuse((int)on);
+            printf("ok");
         } else if (op == 'o') {
             ikarosu_tide_other_command((uint32_t)now);
             printf("ok");

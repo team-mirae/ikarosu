@@ -1,0 +1,36 @@
+diff -ruN a/dmk_core/drivers/usb.c b/dmk_core/drivers/usb.c
+--- a/dmk_core/drivers/usb.c	2026-11-28 07:14:26
++++ b/dmk_core/drivers/usb.c	2026-11-28 07:14:26
+@@ -186,11 +186,24 @@
+ #ifdef MATRIX_REPORT_BATCH
+     usb_flush_batched_keys();
+ #endif
++#ifdef IKAROSU_MK_MODS_FIRST
++    /* ikarosu: the modifier in a report of its own, before the key on press and after it on release. In one
++     * report macOS reads an NKRO bitmap in usage order, key before modifier (0xE0+), and types LSFT(6) as 6. */
+     if (pressed) {
+         s_weak_mods |= mod_mask;
++        if (sync_report_modifiers()) USB_HID_SendReport(&current_report);
++        if (keycode != 0 && add_key_to_report(keycode)) USB_HID_SendReport(&current_report);
+     } else {
++        if (keycode != 0 && del_key_from_report(keycode)) USB_HID_SendReport(&current_report);
+         s_weak_mods &= ~mod_mask;
++        if (sync_report_modifiers()) USB_HID_SendReport(&current_report);
+     }
++#else
++    if (pressed) {
++        s_weak_mods |= mod_mask;
++    } else {
++        s_weak_mods &= ~mod_mask;
++    }
+     bool mod_changed = sync_report_modifiers();
+     bool key_changed = false;
+     if (keycode != 0) {
+@@ -200,6 +213,7 @@
+     if (mod_changed || key_changed) {
+         USB_HID_SendReport(&current_report);
+     }
++#endif
+ }
+ 
+ #ifdef MIDI_USB

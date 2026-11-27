@@ -22,6 +22,8 @@
  *       from 0 after each hello; flags bit 0 = events were dropped before this one
  * Backstop: any other vendor command (the HHKB Keymap Tool's, ikarosu's CLI) ends the lease at once and
  * hello answers status 4 (blocked) for TIDE_BLOCK_MS after the last such command.
+ * Refusal: while the keyboard is in a mode where tide must not act (main build: ANSI compatibility mode),
+ * the lease ends at once and hello answers status 4 (blocked) until the mode ends.
  * mode: 0 = muhenkan, 1 = henkan. profile: index into the harness's cycle, 0xFF = none. caps: bit 0 = on.
  * take: the language keys the harness takes while the lease holds: they are left out of the USB keyboard
  * reports and reach the harness only as key events. Bit 0 半角/全角, 1 無変換, 2 変換, 3 カタカナ, 4 英数,
@@ -38,6 +40,7 @@ static uint8_t s_held;     /* a lease was granted since boot (s_until is meaning
 static uint8_t s_mode, s_profile = 0xFF, s_caps, s_take;
 static uint32_t s_block_until; /* backstop: hello is refused until then */
 static uint8_t s_blocked;
+static uint8_t s_refused; /* ikarosu_tide_refuse(): hello is refused while set */
 
 /* Key events waiting to be sent (RAM only, cleared by hello and when the lease ends). */
 typedef struct { uint8_t usage, edge, mods; uint32_t time; } tide_event_t;
@@ -68,6 +71,7 @@ void ikarosu_tide_state(uint32_t now_ms, uint8_t *mode, uint8_t *profile, uint8_
 }
 
 static int blocked(uint32_t now) {
+    if (s_refused) return 1;
     if (s_blocked && (int32_t)(s_block_until - now) > 0) return 1;
     s_blocked = 0;
     return 0;
@@ -213,4 +217,12 @@ void ikarosu_tide_other_command(uint32_t now) {
     clear_queue();
     s_block_until = now + TIDE_BLOCK_MS;
     s_blocked = 1;
+}
+
+void ikarosu_tide_refuse(int on) {
+    if (on && !s_refused) {
+        s_held = 0; /* the lease ends now; nothing is taken any more */
+        clear_queue();
+    }
+    s_refused = on ? 1 : 0;
 }

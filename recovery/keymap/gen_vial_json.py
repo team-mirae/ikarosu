@@ -70,8 +70,13 @@ def main():
         "vendorId": "0x04FE",
         "productId": "0x0022",
         "matrix": {"rows": 5, "cols": 15},
-        # dmk's HHKB keycodes from 0x7E00 (third_party/dmk/keyboards/hhkb/via.json order) + ikarosu's USB key.
-        "customKeycodes": dmk_custom_keycodes() + [{"name": "Output USB", "title": "Select USB output", "shortName": "USB"}],
+        # dmk's HHKB keycodes from 0x7E00 (third_party/dmk/keyboards/hhkb/via.json order) + ikarosu's keys
+        # (IKAROSU_K_USB 0x7E11, IKAROSU_K_ANSI 0x7E12).
+        "customKeycodes": dmk_custom_keycodes() + [
+            {"name": "Output USB", "title": "Select USB output", "shortName": "USB"},
+            {"name": "ANSI mode", "title": "ANSI compatibility mode (Esc, Fn, RShift or a language key returns)",
+             "shortName": "ANSI"},
+        ],
         "layouts": {"keymap": keymap},
     }
     OUT.write_text(json.dumps(definition, ensure_ascii=False, indent=1) + "\n")

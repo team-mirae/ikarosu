@@ -76,6 +76,9 @@ replies `55 55 <cmd> <status> <sub> <len> ...`, 64 bytes), command `0xF1`:
   taken and the keys go back to the OS. A key held across that moment reaches the OS with the next report.
 - **Backstop.** Any other vendor command (the HHKB Keymap Tool's, `ikarosu list`/`flash`) ends the lease
   at once, and `hello` answers 4 (blocked) until 10 s after the last such command. RAM only, like the rest.
+- **Refusal.** While the main build's ANSI compatibility mode is on ([ansi-mode.md](ansi-mode.md)), the lease
+  ends at once and `hello` answers 4 (blocked) until the mode ends. The harness retries as it does after the
+  backstop.
 - `mode`: 0 muhenkan, 1 henkan. `profile`: index in the harness's cycle, `0xFF` none. `caps`: bit 0 on.
 - When the lease ends the stored state goes back to muhenkan / none / off.
 - `features` (v1.0): bit 0 `key` events, bit 1 keyboard-side tap/hold, bit 2 indicator, bit 3 layer.

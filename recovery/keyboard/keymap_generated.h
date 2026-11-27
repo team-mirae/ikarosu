@@ -8,6 +8,8 @@
 /* Main build: switch output to USB (stock Fn+Ctrl+0). In dmk's custom range right after its BT keys, so
  * VIA/Vial can write it; handled by the ikarosu process_key hook. */
 #define IKAROSU_K_USB 0x7E11UL
+/* Main build: enter ANSI compatibility mode (Fn+RShift; docs/ansi-mode.md). Next in the same range. */
+#define IKAROSU_K_ANSI 0x7E12UL
 
 static const uint8_t ikarosu_pfu_standard[128] = {
     0x00, 0x4F, 0x51, 0x50, 0x01, 0xE6, 0xE7, 0x90, 0x2C, 0x91, 0xE3, 0xE2, 0x35, 0x02, 0xE5, 0x52,
@@ -36,7 +38,7 @@ static const uint8_t ikarosu_pfu_fn[128] = {
 #ifdef IKAROSU_BT_KEYS
 /* Main build: the keymap read from the test keyboard (recovery/keymap/main-keymap.json), including stock's
  * Bluetooth keys: Fn+Q pairs the selected profile; Fn+Ctrl turns on layer 2, where 1-4 select Bluetooth
- * profiles 1-4 and 0 selects USB. */
+ * profiles 1-4 and 0 selects USB. Layer 3: ANSI compatibility mode (Fn+RShift; docs/ansi-mode.md). */
 const uint32_t keymap[][NUM_KEYS] = {
     {
         0x29, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24,
@@ -56,7 +58,7 @@ const uint32_t keymap[][NUM_KEYS] = {
         0x47, K_MPLY, 0x52, K_TRNS, 0x58, MO(2), K_VOLD, K_VOLU,
         K_MUTE, K_EJCT, K_TRNS, 0x55, 0x54, 0x4A, 0x4B, 0x50,
         0x4F, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
-        0x57, 0x56, 0x4D, 0x4E, 0x51, K_TRNS, 0xE5, K_TRNS,
+        0x57, 0x56, 0x4D, 0x4E, 0x51, K_TRNS, 0xE5, IKAROSU_K_ANSI,
         MO(1), K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
         K_TRNS, MO(1), 0x4C, 0xE7, 0xE4
     },
@@ -68,6 +70,17 @@ const uint32_t keymap[][NUM_KEYS] = {
         K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
         K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
         K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS
+    },
+    {
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, MK(MOD_LSHIFT, 0x23), 0x31, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, MK(MOD_LSHIFT, 0x1F), 0x2F, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        MK(MOD_LSHIFT, 0x33), 0x30, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, 0x31, K_TRNS, K_TRNS,
         K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
         K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS
     },

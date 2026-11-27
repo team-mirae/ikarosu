@@ -23,6 +23,10 @@ until you physically release it.
 harness, which then receives the language keys (`無変換`, `変換`, `英数`, `かな`, `カタカナ`, `半角/全角`
 and Caps Lock) directly.
 
+**ANSI compatibility mode** - Fn+RShift makes every key type what its JIS keycap says on a host set to the
+US layout (`@` types `@`, Shift+`2` types `"`). The orange LED blinks while it's on; Esc, Fn, RShift or a
+language key returns. See [docs/ansi-mode.md](docs/ansi-mode.md).
+
 **Bluetooth support** - thanks to [dmk](https://github.com/aroum/dmk) (the base image, MIT),
 Bluetooth is fully supported.
 

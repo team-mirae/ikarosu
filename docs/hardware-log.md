@@ -324,3 +324,19 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   Installed images still carry the old hash in their dmk stamp (docs/stable.md).
 - 2026-11-28: history rewritten again before publishing (internal planning documents and experiment notes removed;
   backup bundle in `local/`). Hashes changed again; this log, `stable.md` and `stable.json` use the new ones.
+
+## 2026-11-28: ANSI compatibility mode (branch `ansi-compat`, main build)
+
+- Feature: Fn+RShift enters layer 3 (the JIS keycaps as US keycodes), keys translated by position while LShift is
+  held, orange LED blinks, tide refused; Esc, Fn, 半角, 英数/無変換, かな/変換, カタカナ and RShift leave the mode
+  (docs/ansi-mode.md). Bank 2: 60,716 B. Installed on the test keyboard with `ikarosu flash` (tide paused).
+- First test, on the Mac with a JIS input source: everything decoded as designed except the three `LSFT(kc)` keys
+  (`^ @ :` alone typed `6 2 ;`). Cause: Shift and the key in the same NKRO report; macOS reads the bitmap in usage
+  order, key (low usage) before modifier (0xE0+). Fix: `patches/0010-ikarosu-mk-mods-first.patch` (define
+  `IKAROSU_MK_MODS_FIRST`): the modifier goes in its own report before the key, and is released after it.
+- Fixed build (Bank 2 60,732 B, SHA-256 `81529154…e4848a32307`, dirty tree) installed on the test keyboard. On
+  the Mac with U.S./ABC input sources the output still looked JIS: macOS keeps the HHKB's keyboard type as JIS
+  (from its USB country code) and maps the key codes JIS-style under every input source. The firmware's output
+  matched the design key for key, and `^ @ :` were fixed.
+- On Windows with the Korean 2-set layout (US-ANSI symbols), user: **everything works**: every key alone and
+  with LShift, the exit keys, the LED.

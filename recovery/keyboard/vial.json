@@ -96,6 +96,11 @@
    "name": "Output USB",
    "title": "Select USB output",
    "shortName": "USB"
+  },
+  {
+   "name": "ANSI mode",
+   "title": "ANSI compatibility mode (Esc, Fn, RShift or a language key returns)",
+   "shortName": "ANSI"
   }
  ],
  "layouts": {

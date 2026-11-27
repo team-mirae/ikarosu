@@ -35,7 +35,10 @@ case "$VARIANT" in
     # USB wake: no power saving on USB power, so a keypress wakes a sleeping host (patches/0005).
     # Bluetooth keys: stock Fn+Q and Fn+Ctrl+1-4/0 (layer 2, recovery/keymap/gen_keymap.py).
     # bada-tide: RAM-only lease on the vendor channel, 0xF1 (docs/tide.md).
-    DEFINES="$DEFINES,VIAL,VIA_V3,IKAROSU_USB_WAKE,IKAROSU_BT_KEYS,IKAROSU_TIDE";;
+    # ANSI compatibility mode: Fn+RShift, layer 3, orange LED blinks, tide refused (docs/ansi-mode.md, patches/0009).
+    # Shift+key keycodes (LSFT(kc)) send the modifier in a report of its own first (patches/0010): macOS reads an
+    # NKRO report's key before its modifier.
+    DEFINES="$DEFINES,VIAL,VIA_V3,IKAROSU_USB_WAKE,IKAROSU_BT_KEYS,IKAROSU_TIDE,IKAROSU_ANSI,IKAROSU_MK_MODS_FIRST";;
   *) echo "IKAROSU_VARIANT must be recovery or main" >&2; exit 1;;
 esac
 

@@ -26,5 +26,7 @@ int ikarosu_tide_next_event(uint8_t *report, uint32_t now_ms);
 int ikarosu_tide_taken(uint16_t usage, uint32_t now_ms);
 /* Another vendor command arrived (keymap tool, CLI): end the lease and refuse hello for TIDE_BLOCK_MS. */
 void ikarosu_tide_other_command(uint32_t now_ms);
+/* While on (main build: ANSI compatibility mode): end the lease and refuse hello (status 4). */
+void ikarosu_tide_refuse(int on);
 
 #endif

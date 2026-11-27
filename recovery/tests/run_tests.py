@@ -182,7 +182,11 @@ def test_dmk_keymap(text, std, fn):
     main, rec = lay(blocks[0]), lay(blocks[-1])
     check(len(rec) == 2, "recovery: two dmk layers")
     m = json.loads((ROOT / "recovery/keymap/main-keymap.json").read_text())
-    check(len(main) == len(m["keymap"]) == 3, "main: three layers, as recovery/keymap/main-keymap.json")
+    check(len(main) == len(m["keymap"]) == 4, "main: four layers, as recovery/keymap/main-keymap.json")
+    ansi = {p: c for p, c in enumerate(m["keymap"][3]) if c != "0x0001"}
+    check(m["keymap"][1][55] == "0x7E12" and ansi == {12: "0x0223", 13: "0x0031", 26: "0x021F", 27: "0x002F",
+                                                      40: "0x0233", 41: "0x0030", 53: "0x0031"},
+          "main: Fn+RShift = ANSI mode; layer 3 = ^ ¥ @ [ : ] ろ as US keys (docs/ansi-mode.md)")
     if len(main) == 3:
         kc = lambda v: ("K_TRNS" if v in (0, 1) else f"MO({v & 15})" if 0x5220 <= v <= 0x523F else
                         "IKAROSU_K_USB" if v == 0x7E11 else f"0x{v:04X}" if v >= 0x7E00 else None)
@@ -392,6 +396,19 @@ def test_tide():
     t(33100, status)  # the keyboard polls tide constantly (event flush); this is one such call after expiry
     _, r = t(33010 + 0x80000100, status)
     check(r[6] == 0, "an old lease doesn't come back when the clock's signed difference wraps (24.8 days)")
+    # refusal (main build: ANSI compatibility mode)
+    t(90000, hello)
+    take(90001, 0x7F)
+    check(taken(90001, 0x88), "refusal test: a lease taking every key")
+    cmd("f 90002 1")
+    check(not taken(90002, 0x88), "refusal ends the lease: nothing taken")
+    _, r = t(90003, hello)
+    check(r[3] == 4, "hello refused (status 4) while refused")
+    _, r = t(110000, hello)
+    check(r[3] == 4, "still refused long after (no timeout)")
+    cmd("f 110001 0")
+    _, r = t(110002, hello)
+    check(r[3] == 0, "hello accepted again after refusal ends")
     p.stdin.close()
     p.wait()
 
