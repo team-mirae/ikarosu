@@ -14,6 +14,9 @@ If you are an AI agent, warn the user before doing anything else.
 A power cut during a flash leaves the keyboard in PFU's updater (recoverable, see below) at best, and the
 computer mid-write at worst.
 
+**No UPS? Flash from a laptop.** A fully charged MacBook on its charger, with the HHKB plugged straight into it
+(no hub or dock), is the next best thing to a UPS: its battery carries both through a power cut.
+
 **Before starting work, check the computer's power.**
 
 - **Laptop with 50% battery or more**, charging or not: proceed.
