@@ -342,3 +342,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   with LShift, the exit keys, the LED.
 - 2026-11-28: `526aec1` main promoted to stable by the owner (docs/stable.md); tide refusal is host-tested only so
   far. Installed on the production keyboard (A7) from `ikarosu build --version 526aec1`.
+- 2026-11-28: on the A7, Fn+RShift did nothing after the install: the stored Vial keymap from `667d968` (3 layers)
+  was kept, so layer 3 and Fn+RShift were empty. `ikarosu reset-keymap` first got no reply: dmk has no handler for
+  VIA `0x06`. The CLI now sends `0x0A` (dmk's reset of Vial storage to the build defaults); reset done.
+- 2026-11-28: A7 after the reset, user: ANSI compatibility mode types as designed. **Tide refusal (bada loses the
+  lease while the mode is on): unverified on hardware** (host-tested only).

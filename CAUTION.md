@@ -64,7 +64,9 @@ PFU's updater (Bank 1) is never written by ikarosu. Never erase or write it, and
 
 ### Keymaps and settings
 
-- **Changing the layer count resets the stored keymap** (Vial/VIA) to the build's defaults. Re-apply edits after.
+- **A build with more layers keeps the stored keymap** (Vial), so the new layers stay empty and their keys do
+  nothing (seen: Fn+RShift after the ANSI build). `ikarosu reset-keymap` loads the build's defaults; re-apply
+  your edits after.
 - **Only one configurator at a time.** VIA, Vial, the official tool and our scripts on the same keyboard at once
   produce errors.
 - **Karabiner-Elements can seize the keyboard** and lock out every tool. Set the device to ignored in Karabiner

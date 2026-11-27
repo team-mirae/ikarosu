@@ -12,7 +12,7 @@ cargo build --release --manifest-path cli/Cargo.toml     # -> cli/target/release
 | `ikarosu list` | Lists connected HHKB Hybrids: type, revision, **serial**, versions, application/updater. Read-only (sends only `0x02`). |
 | `ikarosu flash <file> --target <serial> [--yes \| --ignore-warnings] [--official <file>]` | Installs a `.hfb`. Back to stock = flash your copy of PFU's `HHKB820_FW_JP_A249.hfb`. |
 | `ikarosu build --target <serial> [--version <commit\|tag\|number>] [--variant main\|recovery]` | Builds ikarosu for one keyboard (below). Sends nothing to a keyboard, except `0x02` when the serial isn't in `local/`. |
-| `ikarosu reset-keymap --target <serial>` | Resets the VIA-stored keymap (VIA command `0x06`). Refuses on firmware without VIA (stock, the recovery image). |
+| `ikarosu reset-keymap --target <serial>` | Resets Vial's stored keymap, macros and combos to the build's defaults (VIA command `0x0A`; dmk has no `0x06`). Calibration is untouched. Refuses on firmware without VIA (stock, the recovery image). |
 
 ## `build`
 
