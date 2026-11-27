@@ -187,3 +187,15 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - Vial definition: ours now (`recovery/keymap/gen_vial_json.py` → `recovery/keyboard/vial.json`): the real HHKB
   JIS shape from keyboard-troubleshooting's `hhkb-jis.html` geometry (two-row Enter, 2.5u Space, 0.25u gaps after
   left Fn and before the arrows), JIS only, matrix from dmk's verified LAYOUT. vial.rocks shows it correctly.
+
+### Known issue: no wake from sleep (main build, 2026-11-27)
+
+- Observed (user): after an overnight sleep started with Ctrl+Cmd+Q (lock), the test keyboard on the main build
+  did not wake the Mac mini. Another keyboard was needed.
+- Cause (from the code, not yet confirmed on hardware): dmk's `usb_enqueue_key_report()` only calls
+  `tud_remote_wakeup()` when `keyboard_power_saving_enabled()` is false, and the matrix task stops scanning while
+  suspended when it is true. On HHKB, with `HHKB_SW6_REBOOT_TO_BANK1` (SW6 = recovery, our builds), power saving
+  is just dmk's VIA setting, which defaults to on (`ec_settings.c` `s_power_saving = true`). So a suspended host
+  never gets a wakeup request, even though the configuration descriptor advertises remote wakeup (0xA0, as stock).
+- Stock A2.49 on USB wakes the Mac; to check before fixing. Fix candidates: send remote wakeup on keypress
+  regardless of power saving on USB (keep scanning at a slow rate while suspended), or default power saving off.
