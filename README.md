@@ -137,6 +137,10 @@ The firmware is built on [**dmk**](https://github.com/aroum/dmk) by aroum (MIT).
 stock updater, SW6 recovery, the EC matrix driver, the Hybrid module and the `.hfb` patcher) made the recovery
 image possible. Full credits and the libraries in the image: [CREDITS.md](CREDITS.md).
 
+### Special thanks to
+
+- [@park-csu](https://github.com/park-csu) for introducing me to [aroum/dmk](https://github.com/aroum/dmk).
+
 ## License
 
 MIT, Copyright (c) 2026 Mirae Research. See [LICENSE](LICENSE). Third-party code keeps its own license (see
