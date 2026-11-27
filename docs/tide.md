@@ -54,18 +54,28 @@ replies `55 55 <cmd> <status> <sub> <len> ...`, 64 bytes), command `0xF1`:
 | `AA AA F1 01 02 <major> <minor>` | hello: start or renew the lease | `<major> <minor> <features> <lease ms LE16> 00` |
 | `AA AA F1 02 03 <mode> <profile> <caps>` | state: the harness's full state; renews the lease | `<mode> <profile> <caps> <remaining ms LE16>` |
 | `AA AA F1 03 00` | status: read-only, does not renew | `<active> <remaining ms LE16> <mode> <profile> <caps>` |
+| (from the keyboard) `55 55 F1 00 10 09 ...` | key event, sent unasked while a lease holds | `<usage> <edge> <mods> <seq> <time ms LE32> <flags>` |
 
 - Status: 0 ok; 1 unsupported (another major in `hello`, an unknown sub-command); 2 no lease (`state`
-  before `hello` or after expiry: send `hello`); 3 bad value.
+  before `hello` or after expiry: send `hello`); 3 bad value; 4 blocked (see the backstop below).
+- Key events: a language key or Caps Lock (HID usages `35` 半角/全角, `8B` 無変換, `8A` 変換, `88` カタカナ,
+  `91` 英数, `90` かな, `39` Caps Lock) went down (`edge` 1) or up (0), as the keyboard sent it after the
+  keymap, mod-tap and combos (so remaps follow). `mods` is the report's modifier byte at that moment;
+  `seq` counts from 0 after each `hello`; `time` is the keyboard's clock; `flags` bit 0 = events were
+  dropped before this one. A 6-event RAM queue; when full the oldest is dropped. The queue is emptied by
+  `hello` and when the lease ends. Events wait behind any reply in flight, so they never split one.
+  The keys still reach the OS as usual (step 3 changes that).
+- **Backstop.** Any other vendor command (the HHKB Keymap Tool's, `ikarosu list`/`flash`) ends the lease
+  at once, and `hello` answers 4 (blocked) until 10 s after the last such command. RAM only, like the rest.
 - `mode`: 0 muhenkan, 1 henkan. `profile`: index in the harness's cycle, `0xFF` none. `caps`: bit 0 on.
 - When the lease ends the stored state goes back to muhenkan / none / off.
 - `features` (v1.0): bit 0 `key` events, bit 1 keyboard-side tap/hold, bit 2 indicator, bit 3 layer.
-  Step 1 has none of them: it is the lease alone.
+  Now: bit 0.
 
 ## Steps (one feature per flash)
 
-1. Lease, `hello`, `state`, `status` (this).
-2. `key` events: language keys pushed as unsolicited reports while a lease holds.
+1. Lease, `hello`, `state`, `status`. Done.
+2. `key` events, and the backstop. Done.
 3. Language keys left out of the normal HID reports while a lease holds (back the moment it ends).
 4. Later: indicator or layer, keyboard-side tap/hold.
 

@@ -297,9 +297,27 @@ static bool ikarosu_process_key(uint32_t key, bool pressed) {
     (void)pressed;
     return key == IKAROSU_K_NOP;
 }
+#ifdef IKAROSU_TIDE
+/* Every key the keyboard sends (after the keymap, mod-tap and combos): language keys become tide events
+ * while a lease holds. The key itself is sent as usual. */
+static void ikarosu_key_sent(uint16_t key, bool pressed) {
+    extern uint8_t usb_current_mods(void);
+    extern void ikarosu_tide_key(uint16_t usage, int pressed, uint8_t mods, uint32_t now_ms);
+    taskENTER_CRITICAL();
+    ikarosu_tide_key(key, pressed, usb_current_mods(), (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS));
+    taskEXIT_CRITICAL();
+}
+DMK_HOOK_SUBSCRIBER(ikarosu_hooks, .process_key = ikarosu_process_key, .key_sent = ikarosu_key_sent);
+#else
 DMK_HOOK_SUBSCRIBER(ikarosu_hooks, .process_key = ikarosu_process_key);
+#endif
 
 /* ---- vendor channel ------------------------------------------------------------------------ */
+
+#ifdef IKAROSU_TIDE
+#include "ikarosu_tide.h"
+static uint32_t tide_now(void) { return (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS); }
+#endif
 
 static uint8_t s_tx[PFU_MAX_REPLIES][PFU_REPORT_LEN];
 static volatile uint8_t s_tx_head, s_tx_count;
@@ -314,17 +332,35 @@ static void vendor_flush(void) {
     }
 }
 
+#ifdef IKAROSU_TIDE
+/* Sends one queued key event when the vendor channel is idle (no reply waiting, no handoff). USB task only. */
+void tide_flush_events(void) {
+    if (s_tx_count || s_handoff_pending || !tud_mounted() || !tud_hid_n_ready(2)) return;
+    uint8_t report[PFU_REPORT_LEN];
+    int got;
+    taskENTER_CRITICAL();
+    got = ikarosu_tide_next_event(report, tide_now());
+    taskEXIT_CRITICAL();
+    if (got) tud_hid_n_report(2, 0, report, PFU_REPORT_LEN);
+}
+#endif
+
 static void vendor_request(const uint8_t *buf, uint16_t len) {
     if (s_tx_count || s_handoff_pending) return; /* the tool waits for each reply */
     uint8_t replies[PFU_MAX_REPLIES * PFU_REPORT_LEN];
     extern int ikarosu_diag_handle(const uint8_t *req, uint8_t *reply);
 #ifdef IKAROSU_TIDE
-    extern int ikarosu_tide_handle(const uint8_t *req, uint8_t *reply, uint32_t now_ms);
-    if (len >= 5 && ikarosu_tide_handle(buf, s_tx[0], (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS))) {
-        s_tx_head = 0; /* bada-tide, 0xF1 (docs/tide.md): RAM-only lease, nothing stored */
-        s_tx_count = 1;
-        vendor_flush();
-        return;
+    if (len >= 5) {
+        int tide;
+        taskENTER_CRITICAL();
+        tide = ikarosu_tide_handle(buf, s_tx[0], tide_now());
+        taskEXIT_CRITICAL();
+        if (tide) {
+            s_tx_head = 0; /* bada-tide, 0xF1 (docs/tide.md): RAM-only lease, nothing stored */
+            s_tx_count = 1;
+            vendor_flush();
+            return;
+        }
     }
 #endif
     if (len >= 5 && ikarosu_diag_handle(buf, s_tx[0])) { /* read-only diagnostics, 0xF0 */
@@ -333,6 +369,11 @@ static void vendor_request(const uint8_t *buf, uint16_t len) {
         vendor_flush();
         return;
     }
+#ifdef IKAROSU_TIDE
+    taskENTER_CRITICAL(); /* backstop: someone else uses the channel (keymap tool, CLI): end any lease */
+    ikarosu_tide_other_command(tide_now());
+    taskEXIT_CRITICAL();
+#endif
     pfu_action_t action;
     int n = pfu_handle_report(&s_identity, dip_switch_read(), buf, len, replies, &action);
     for (int i = 0; i < n; i++) memcpy(s_tx[i], replies + i * PFU_REPORT_LEN, PFU_REPORT_LEN);
@@ -411,6 +452,10 @@ static volatile bool s_vial_has_pending;
 void vial_flush_pending_report(void) {
     if (s_vial_has_pending && tud_hid_n_ready(VIAL_ITF) && tud_hid_n_report(VIAL_ITF, 0, s_vial_pending, 32))
         s_vial_has_pending = false;
+#ifdef IKAROSU_TIDE
+    extern void tide_flush_events(void);
+    tide_flush_events(); /* dmk's USB task calls this function in its loop */
+#endif
 }
 #endif
 

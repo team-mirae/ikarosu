@@ -252,3 +252,9 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   keyboard: no lease at boot, hello v1.0 (no features, 3000 ms), four renewals held, expired and forgotten
   3.3 s after the last one, state after expiry refused until a new hello. Calibration diagnostics read
   back plausible rest levels (134–368).
+- bada-tide step 2 (main): key events for the language keys and Caps Lock (dmk `key_sent` hook, so remaps,
+  mod-tap taps and combos count; modifier byte via `patches/0006`), 6-event RAM queue, seq reset by hello,
+  and the backstop (any other vendor command ends the lease; hello answers 4 for 10 s). Fixed a latent wrap:
+  an expired lease/block clears its flag, so a 24.8-day-old lease can't look live. RAM 18,528 B.
+  Installed; on the test keyboard: lease check passes (features 0x01), a 0x02 request ended a held lease,
+  hello answered 4, and was accepted again 10 s later. Pending: user key-event test (`tools/tide.py --events`).

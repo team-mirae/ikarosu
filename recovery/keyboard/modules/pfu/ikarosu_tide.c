@@ -8,12 +8,19 @@
  *
  *   AA AA F1 01 02 <major> <minor>          hello: start or renew the lease
  *       reply 55 55 F1 <st> 01 06 <major> <minor> <features> <lease ms LE16> <reserved 0>
- *       st 0 = ok; 1 = unsupported major (the reply still carries ours)
+ *       st 0 = ok; 1 = unsupported major (the reply still carries ours); 4 = blocked (another program
+ *       used the vendor channel in the last TIDE_BLOCK_MS)
  *   AA AA F1 02 03 <mode> <profile> <caps>  state: the harness's full current state; renews the lease
  *       reply 55 55 F1 <st> 02 05 <mode> <profile> <caps> <remaining ms LE16>
  *       st 0 = ok; 2 = no lease (send hello first); 3 = bad value
  *   AA AA F1 03 00                          status: read-only, does not renew
  *       reply 55 55 F1 00 03 06 <active> <remaining ms LE16> <mode> <profile> <caps>
+ *   55 55 F1 00 10 09 <usage> <edge> <mods> <seq> <time ms LE32> <flags>
+ *       key event, sent by the keyboard unasked while a lease holds: a language key (or Caps Lock) went down
+ *       (edge 1) or up (edge 0), as sent after the keymap; mods = the report's modifier byte; seq counts
+ *       from 0 after each hello; flags bit 0 = events were dropped before this one
+ * Backstop: any other vendor command (the HHKB Keymap Tool's, ikarosu's CLI) ends the lease at once and
+ * hello answers status 4 (blocked) for TIDE_BLOCK_MS after the last such command.
  * mode: 0 = muhenkan, 1 = henkan. profile: index into the harness's cycle, 0xFF = none. caps: bit 0 = on.
  * Any other sub-command: status 1. Replies are always 64 bytes.
  */
@@ -25,11 +32,26 @@
 static uint32_t s_until;   /* lease end, ms */
 static uint8_t s_held;     /* a lease was granted since boot (s_until is meaningful) */
 static uint8_t s_mode, s_profile = 0xFF, s_caps;
+static uint32_t s_block_until; /* backstop: hello is refused until then */
+static uint8_t s_blocked;
+
+/* Key events waiting to be sent (RAM only, cleared by hello and when the lease ends). */
+typedef struct { uint8_t usage, edge, mods; uint32_t time; } tide_event_t;
+static tide_event_t s_q[TIDE_QUEUE];
+static uint8_t s_q_head, s_q_count, s_seq, s_dropped;
+
+static void clear_queue(void) {
+    s_q_head = s_q_count = 0;
+    s_seq = 0;
+    s_dropped = 0;
+}
 
 static uint32_t remaining(uint32_t now) {
     if (!s_held) return 0;
     int32_t left = (int32_t)(s_until - now);
-    return left > 0 ? (uint32_t)left : 0;
+    if (left > 0) return (uint32_t)left;
+    s_held = 0; /* forget it, so the 32-bit clock can't make an old lease look live weeks later */
+    return 0;
 }
 
 int ikarosu_tide_active(uint32_t now_ms) { return remaining(now_ms) > 0; }
@@ -39,6 +61,12 @@ void ikarosu_tide_state(uint32_t now_ms, uint8_t *mode, uint8_t *profile, uint8_
     if (mode) *mode = on ? s_mode : 0;
     if (profile) *profile = on ? s_profile : 0xFF;
     if (caps) *caps = on ? s_caps : 0;
+}
+
+static int blocked(uint32_t now) {
+    if (s_blocked && (int32_t)(s_block_until - now) > 0) return 1;
+    s_blocked = 0;
+    return 0;
 }
 
 static void renew(uint32_t now) {
@@ -56,14 +84,18 @@ int ikarosu_tide_handle(const uint8_t *req, uint8_t *reply, uint32_t now) {
     reply[4] = sub;
     uint8_t *out = reply + 6, st = 1, n = 0;
 
-    if (!ikarosu_tide_active(now)) { /* an expired lease forgets the harness's state */
+    if (!ikarosu_tide_active(now)) { /* an expired lease forgets the harness's state and its events */
         s_mode = 0;
         s_profile = 0xFF;
         s_caps = 0;
+        clear_queue();
     }
     if (sub == 0x01 && len == 2) {
-        st = req[5] == TIDE_MAJOR ? 0 : 1;
-        if (st == 0) renew(now);
+        st = req[5] != TIDE_MAJOR ? 1 : blocked(now) ? 4 : 0;
+        if (st == 0) {
+            renew(now);
+            clear_queue();
+        }
         out[0] = TIDE_MAJOR;
         out[1] = TIDE_MINOR;
         out[2] = TIDE_FEATURES;
@@ -103,4 +135,65 @@ int ikarosu_tide_handle(const uint8_t *req, uint8_t *reply, uint32_t now) {
     reply[3] = st;
     reply[5] = n;
     return 1;
+}
+
+/* Language keys and Caps Lock, as HID usages: 半角/全角, 無変換, 変換, カタカナ, 英数, かな, Caps Lock. */
+static int is_language_key(uint16_t usage) {
+    switch (usage) {
+    case 0x35: case 0x8B: case 0x8A: case 0x88: case 0x91: case 0x90: case 0x39: return 1;
+    default: return 0;
+    }
+}
+
+void ikarosu_tide_key(uint16_t usage, int pressed, uint8_t mods, uint32_t now) {
+    if (!ikarosu_tide_active(now) || !is_language_key(usage)) return;
+    if (s_q_count == TIDE_QUEUE) { /* full: drop the oldest, flag the next one sent */
+        s_q_head = (uint8_t)((s_q_head + 1) % TIDE_QUEUE);
+        s_q_count--;
+        s_dropped = 1;
+    }
+    tide_event_t *e = &s_q[(s_q_head + s_q_count) % TIDE_QUEUE];
+    e->usage = (uint8_t)usage;
+    e->edge = pressed ? 1 : 0;
+    e->mods = mods;
+    e->time = now;
+    s_q_count++;
+}
+
+int ikarosu_tide_next_event(uint8_t *report, uint32_t now) {
+    if (!ikarosu_tide_active(now)) {
+        clear_queue();
+        return 0;
+    }
+    if (!s_q_count) return 0;
+    const tide_event_t *e = &s_q[s_q_head];
+    memset(report, 0, 64);
+    report[0] = 0x55;
+    report[1] = 0x55;
+    report[2] = 0xF1;
+    report[4] = 0x10;
+    report[5] = 9;
+    report[6] = e->usage;
+    report[7] = e->edge;
+    report[8] = e->mods;
+    report[9] = s_seq++;
+    report[10] = (uint8_t)e->time;
+    report[11] = (uint8_t)(e->time >> 8);
+    report[12] = (uint8_t)(e->time >> 16);
+    report[13] = (uint8_t)(e->time >> 24);
+    report[14] = s_dropped;
+    s_dropped = 0;
+    s_q_head = (uint8_t)((s_q_head + 1) % TIDE_QUEUE);
+    s_q_count--;
+    return 1;
+}
+
+void ikarosu_tide_other_command(uint32_t now) {
+    s_held = 0; /* the lease ends now */
+    s_mode = 0;
+    s_profile = 0xFF;
+    s_caps = 0;
+    clear_queue();
+    s_block_until = now + TIDE_BLOCK_MS;
+    s_blocked = 1;
 }

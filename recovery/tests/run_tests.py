@@ -269,20 +269,30 @@ def test_unit():
 
 
 def test_tide():
-    print("[10] bada-tide lease (keyboard side, fake clock)")
+    print("[10] bada-tide (keyboard side, fake clock)")
     cli = BUILD / "tide_cli"
     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-o", str(cli), str(HERE / "tide_cli.c"),
                     str(ROOT / "recovery/keyboard/modules/pfu/ikarosu_tide.c")], check=True)
     p = subprocess.Popen([str(cli)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
-    def t(now, hexstr):
-        p.stdin.write(f"{now} {hexstr}\n")
+    def cmd(line):
+        p.stdin.write(line + "\n")
         p.stdin.flush()
-        k, *rest = p.stdout.readline().split()
+        return p.stdout.readline().split()
+
+    def t(now, hexstr):
+        k, *rest = cmd(f"r {now} {hexstr}")
         return int(k), bytes.fromhex(rest[0]) if rest else b""
 
+    def ev(now):
+        k, *rest = cmd(f"e {now}")
+        return bytes.fromhex(rest[0]) if int(k) else None
+
+    key = lambda now, u, e, m=0: cmd(f"k {now} {u:x} {e:x} {m:x}")
     hello, status = "aaaaf101020100", "aaaaf10300"
     state = lambda m, pr, c: f"aaaaf10203{m:02x}{pr:02x}{c:02x}"
+
+    # step 1: the lease
     k, r = t(0, "aaaa020000")
     check(k == 0, "other commands are not tide's")
     _, r = t(1000, status)
@@ -290,8 +300,8 @@ def test_tide():
     _, r = t(1000, state(1, 0, 0))
     check(r[3] == 2, "state before hello: refused, no lease (status 2)")
     _, r = t(1000, hello)
-    check(r[:6] == bytes.fromhex("5555f1000106") and r[6:11] == bytes([1, 0, 0, 0xB8, 0x0B]),
-          "hello: v1.0, no features yet, lease 3000 ms")
+    check(r[:6] == bytes.fromhex("5555f1000106") and r[6:11] == bytes([1, 0, 1, 0xB8, 0x0B]),
+          "hello: v1.0, features: key events, lease 3000 ms")
     _, r = t(1000, "aaaaf101020200")
     check(r[3] == 1 and r[6] == 1, "hello with another major: refused, reply carries ours")
     _, r = t(1500, state(1, 2, 1))
@@ -310,8 +320,54 @@ def test_tide():
     _, r = t(0xFFFFFC00, hello)  # 1024 ms before the wrap; status 2048 ms later
     _, r = t(0x00000400, status)
     check(r[6] == 1, "lease survives the 32-bit millisecond clock wrapping")
-    _, r = t(0, "aaaaf10900")
+    _, r = t(0x400, "aaaaf10900")
     check(r[3] == 1, "unknown sub-command: status 1")
+
+    # step 2: key events
+    t(10000, hello)
+    key(10010, 0x88, 1, 0x02)
+    key(10011, 0x04, 1)            # a letter: not a language key
+    key(10050, 0x88, 0, 0x02)
+    e1, e2, e3 = ev(10060), ev(10060), ev(10060)
+    check(e1 is not None and e1[:6] == bytes.fromhex("5555f1001009") and e1[6:10] == bytes([0x88, 1, 0x02, 0])
+          and int.from_bytes(e1[10:14], "little") == 10010 and e1[14] == 0, "カタカナ down with ⇧: usage, edge, mods, seq 0, time")
+    check(e2 is not None and e2[6:10] == bytes([0x88, 0, 0x02, 1]), "カタカナ up: seq 1")
+    check(e3 is None, "letters are not reported")
+    for u in (0x35, 0x8B, 0x8A, 0x91, 0x90, 0x39):
+        key(10100, u, 1)
+    got = [ev(10100) for _ in range(7)]
+    check([g[6] for g in got[:6]] == [0x35, 0x8B, 0x8A, 0x91, 0x90, 0x39] and got[6] is None,
+          "半角/全角, 無変換, 変換, 英数, かな, Caps Lock reported, in order")
+    for i in range(8):
+        key(10200 + i, 0x90, i & 1)
+    got = [ev(10300) for _ in range(7)]
+    check(got[6] is None and got[0][14] == 1 and all(g[14] == 0 for g in got[1:6])
+          and int.from_bytes(got[0][10:14], "little") == 10202, "queue of 6: oldest two dropped, the next event says so")
+    key(10400, 0x90, 1)
+    t(10400, hello)
+    check(ev(10400) is None, "hello empties the queue")
+    key(10401, 0x90, 1)
+    check(ev(10401)[9] == 0, "hello resets seq to 0")
+    key(10500, 0x90, 1)
+    check(ev(13500) is None, "lease expired: queued events are dropped, nothing sent")
+    key(13600, 0x90, 1)
+    check(ev(13600) is None, "no lease: keys are not queued")
+
+    # backstop: another program on the channel
+    t(20000, hello)
+    key(20001, 0x90, 1)
+    cmd("o 20010")
+    _, r = t(20010, status)
+    check(r[6] == 0 and ev(20010) is None, "another vendor command ends the lease and drops queued events")
+    _, r = t(20020, hello)
+    check(r[3] == 4 and r[6] == 1, "hello within 10 s of it: blocked (status 4), reply carries our version")
+    _, r = t(30009, hello)
+    check(r[3] == 4, "still blocked 1 ms before the 10 s are up")
+    _, r = t(30010, hello)
+    check(r[3] == 0, "hello accepted again after 10 s")
+    t(33100, status)  # the keyboard polls tide constantly (event flush); this is one such call after expiry
+    _, r = t(33010 + 0x80000100, status)
+    check(r[6] == 0, "an old lease doesn't come back when the clock's signed difference wraps (24.8 days)")
     p.stdin.close()
     p.wait()
 

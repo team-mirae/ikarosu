@@ -1,0 +1,24 @@
+--- a/dmk_core/drivers/usb.c	2026-11-27 19:38:53
++++ b/dmk_core/drivers/usb.c	2026-11-27 19:38:54
+@@ -23,6 +23,9 @@
+ // Active keyboard report cache sent to host on change
+ static USB_HID_KeyboardReport_TypeDef current_report;
+ static uint8_t s_real_mods = 0;
++
++/* ikarosu: the modifier byte of the current keyboard report (bada-tide key events). */
++uint8_t usb_current_mods(void) { return current_report.Modifier; }
+ static uint8_t s_weak_mods = 0;
+ 
+ #ifdef MATRIX_REPORT_BATCH
+--- a/dmk_core/drivers/usb.h	2026-11-27 19:38:53
++++ b/dmk_core/drivers/usb.h	2026-11-27 19:38:54
+@@ -34,6 +34,9 @@
+  */
+ void usb_process_modifiers(uint8_t mod_mask, bool pressed);
+ 
++/* ikarosu: the modifier byte of the current keyboard report. */
++uint8_t usb_current_mods(void);
++
+ /**
+  * @brief Batch process modified key: atomically update modifiers and keycode in a single HID report.
+  * @param mod_mask 8-bit modifier mask
