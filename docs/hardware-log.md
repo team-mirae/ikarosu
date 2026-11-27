@@ -175,7 +175,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - First flash: the Vial interface answered exactly 50 % of requests. Cause: its OUT endpoint was 32 B, so each
   32 B request was a full packet and TinyUSB's 64 B OUT transfer only completed every second request. With a
   64 B OUT endpoint (as dmk does) and OUT on its own endpoint number (6): **200/200 answered**. Protocol 12,
-  layers 2, Esc = 0x29. Rollback image: `build/rollback-main-nkro-12b1112.hfb`. User check (vial.rocks): pending.
+  layers 2, Esc = 0x29. Rollback image: `build/rollback-main-nkro-8fd2c1d.hfb`. User check (vial.rocks): pending.
 - vial.rocks then failed with "Uncaught … emscripten_sleep" right after downloading the definition. Cause: Vial
   only accepts VIA protocol 9 (`vial-gui` `SUPPORTED_VIA_PROTOCOL = [-1, 9]`), dmk reports 12 with `VIA_V3`.
   Main build now sets `VIA_PROTOCOL_VERSION 9` (usevia.app's dmk custom menus won't show; Vial is the editor).
@@ -221,7 +221,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 
   RT on is ~50 Hz faster than RT off (unexpected); SOF lock costs ~10 Hz. `miss`, `q_full` 0; `raw` and
   `work_max` read 0 µs throughout (diagnostic counters look broken).
-- 2026-11-27 17:5x: main build with USB wake (`58ad8f2`) installed on the test keyboard (from dmk's VIA
+- 2026-11-27 17:5x: main build with USB wake (`1a97e78`) installed on the test keyboard (from dmk's VIA
   "return to Bank 1", no SW6). Back as `04fe:0022` A2.00, Vial serial string, VIA protocol 9, factory thresholds
   in use. Pending: key health check, then the overnight wake test.
 - Bluetooth: the test keyboard showed up on the Mac but couldn't connect. dmk has no stock Fn+Q pairing; it
@@ -296,26 +296,29 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   inactivity timeout to 0 (`patches/0007-ikarosu-no-sleep.patch`, `IKAROSU_NO_SLEEP`); the power button and a
   critical battery can still put it to sleep. Main build installed; bada's tide lease held again after.
 - 2026-11-28: remote wakeup port (dmk upstream 70b61f74, `patches/0008-ikarosu-remote-wakeup.patch`, commit
-  `6dbf5e3`). Main build installed (59,760 B, `ikarosu flash`); batteries out, USB only. User: every key
+  `a5a8757`). Main build installed (59,760 B, `ikarosu flash`); batteries out, USB only. User: every key
   registers, ¥ actuates as before. Wake on a MacBook Neo (USB-C to C, on battery, lid open), Apple menu → Sleep:
   after 1 min one HHKB keypress woke it, and after 30 min one keypress woke it; password and typing correct both
   times. (Main already never power-saves on USB power, so this is the no-regression check; the recovery build is
   where the fix changes behaviour.)
-- 2026-11-28: recovery build from `6dbf5e3` (`ikarosu build --version 6dbf5e3 --variant recovery`, byte-identical
+- 2026-11-28: recovery build from `a5a8757` (`ikarosu build --version a5a8757 --variant recovery`, byte-identical
   to the in-place build) installed. User: keys good. Wake on the MacBook Neo (USB-C, on battery, lid open): one
   HHKB keypress woke it after Apple menu → Sleep, and typing was correct after. This is the case the remote wakeup
   port changes: recovery keeps power saving on over USB, and before the port it powered the sensors down while
   suspended and never sent remote wakeup. Seen on the way: plugged into the MacBook while it slept, the keyboard
   wasn't usable until the user logged in and allowed the accessory (macOS accessory security; the recovery build's
   USB interfaces differ from main's, so macOS asks again).
-- 2026-11-28: back to main from `6dbf5e3` (byte-identical to the build tested above). User: Vial keymap intact,
+- 2026-11-28: back to main from `a5a8757` (byte-identical to the build tested above). User: Vial keymap intact,
   every key works, bada's language keys work through tide (lease held; take now includes 無変換 for bada's new
-  NonConvert binding). **`6dbf5e3` main is the first stable build** (docs/stable.md).
+  NonConvert binding). **`a5a8757` main is the first stable build** (docs/stable.md).
 - 2026-11-28: **first production install.** Production keyboard PD-KB820BS rev A7 (`local/production-keyboard.json`,
-  `stable_only`), stock A2.49 before. Stable `6dbf5e3` main, built with `ikarosu build --version 6dbf5e3` (differs
+  `stable_only`), stock A2.49 before. Stable `a5a8757` main, built with `ikarosu build --version a5a8757` (differs
   from the test unit's image only in CRCs and the unit strings); `ikarosu flash`, batteries out. First ikarosu
   install on an A7: user reports every key registers and calibration is fine. bada's tide lease held; language
   keys work through bada. Seen: the first LED lights with Caps Lock and the second with Fn (dmk's default LED
   modes, kept by ikarosu; stock doesn't light them that way). PFU's Keymap Tool on the production keyboard shows
   ikarosu's notice keymap (A2.00 / IKAROSU / PLEASE USE / VIAL.ROCKS): `docs/images/official-tool-ikarosu.png`
   (metadata stripped), also in the README as the check for a successful install.
+- 2026-11-28: history rewritten to remove the test keyboard's serial (git filter-repo; backup bundle in `local/`).
+  Commit hashes from 2026-11-27 on changed; this log was updated to the new ones (`6dbf5e3` is now `a5a8757`).
+  Installed images still carry the old hash in their dmk stamp (docs/stable.md).

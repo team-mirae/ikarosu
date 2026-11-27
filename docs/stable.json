@@ -1,6 +1,16 @@
 {
   "note": "Stable builds (docs/stable.md). Production keyboards (local/*.json with \"stable_only\": true) get only these.",
   "stable": [
-    {"commit": "6dbf5e31687c23d7397819211cc4f0fe4776f683", "variant": "main", "date": "2026-11-28"}
+    {
+      "commit": "a5a87574702937db1703ddcdd1f0f60ba9eb3f54",
+      "variant": "main",
+      "date": "2026-11-28"
+    },
+    {
+      "commit": "6dbf5e31687c23d7397819211cc4f0fe4776f683",
+      "variant": "main",
+      "date": "2026-11-28",
+      "note": "the same source before the history rewrite of 2026-11-28 (its commit no longer exists); images built before it, including the ones installed on the test and production keyboards, carry this commit in their dmk stamp"
+    }
   ]
 }
