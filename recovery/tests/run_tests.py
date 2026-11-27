@@ -144,8 +144,8 @@ def test_fixed_keymap(core, std):
         check(r[:4] == bytes.fromhex("5555") + bytes([int(req[4:6], 16), 1]), f"0x{req[4:6]} refused (status 1)")
     _, (r,) = core.req("aaaa01000101")
     check(r[:4] == bytes.fromhex("55550100"), "0x01 NotifyApplicationState still acknowledged")
-    u = lambda t: [0x87 if c == "_" else 0x37 if c == "." else 0x27 if c == "0" else
-                   0x1E + int(c) - 1 if c.isdigit() else 0x04 + ord(c) - 97 for c in t]
+    u = lambda t: [0x00 if c == "_" else 0x63 if c == "." else 0x62 if c == "0" else
+                   0x59 + int(c) - 1 if c.isdigit() else 0x04 + ord(c) - 97 for c in t]
     want = bytearray(128)
     for first, text in ((68, "a2.00"), (53, "ikarosu"), (39, "please_use"), (25, "vial.rocks")):
         for i, v in enumerate(u(text)):
@@ -153,7 +153,7 @@ def test_fixed_keymap(core, std):
     for mode, fn in ((1, 0), (1, 1), (2, 0), (0x11, 0)):
         _, reps = core.req(f"aaaa870002{mode:02x}{fn:02x}")
         got = b"".join(r[6:6 + r[5]] for r in reps)
-        check(got == bytes(want), f"GetKeymap mode {mode:#x} fn {fn}: the banner (1: a2.00, Q: ikarosu, A: please_use, ...ろ: vial.rocks)")
+        check(got == bytes(want), f"GetKeymap mode {mode:#x} fn {fn}: the banner (1: a2.00 on keypad keys, Q: ikarosu, A: please use, ...ろ: vial.rocks)")
 
 
 def test_keymap(std, fn):

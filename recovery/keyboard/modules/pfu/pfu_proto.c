@@ -19,13 +19,13 @@ static uint8_t *reply(uint8_t *replies, int i, uint8_t cmd, uint8_t status, uint
     return r + 6;
 }
 
-/* HID keyboard usage for a banner character: a-z, 0-9, '.', '_' (JIS: the ろ key); anything else blank. */
+/* HID keyboard usage for a banner character: a-z, keypad 0-9 and keypad '.' (the keymap tool labels them
+ * without a shifted symbol); anything else, '_' included, is blank (0x00, drawn as an empty key). */
 static uint8_t usage_of(char c) {
     if (c >= 'a' && c <= 'z') return (uint8_t)(0x04 + (c - 'a'));
-    if (c >= '1' && c <= '9') return (uint8_t)(0x1E + (c - '1'));
-    if (c == '0') return 0x27;
-    if (c == '.') return 0x37;
-    if (c == '_') return 0x87;
+    if (c >= '1' && c <= '9') return (uint8_t)(0x59 + (c - '1'));
+    if (c == '0') return 0x62;
+    if (c == '.') return 0x63;
     return 0x00;
 }
 
@@ -39,7 +39,8 @@ static void put_row(uint8_t km[128], int first, const char *s) {
  *   Q row from Q:        "ikarosu"
  *   A row from A:        "please_use"
  *   Z row ending at ろ:  "vial.rocks"
- * PFU positions (69 = Esc ... 1 = Right): 1 = 68, Q = 53, A = 39, ろ = 16. Every other key is 0x00 (blank). */
+ * PFU positions (69 = Esc ... 1 = Right): 1 = 68, Q = 53, A = 39, ろ = 16. Digits and '.' are keypad keys; the
+ * '_' and every other key are 0x00 (blank). */
 void pfu_banner(const uint8_t app_version[4], uint8_t km[128]) {
     static const char hex[] = "0123456789abcdef";
     char ver[6] = {hex[app_version[0] & 15], hex[app_version[1] & 15], '.', hex[app_version[2] & 15],
