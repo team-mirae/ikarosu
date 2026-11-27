@@ -274,3 +274,10 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   lease on the test keyboard, renewed every second (1.9–2.9 s left at each read), take = 半角/全角, 変換,
   カタカナ, 英数, かな (the keys its table binds). An early "no renewal" was the checking tool: hidapi opens
   the channel exclusively on macOS and took it from bada; read status with a non-exclusive client.
+- bada-tide end to end (bada 0.3.0, branch `dev-tide`): the first version taken into the input method
+  took the keys but never heard the events. Cause: in an NSApplication (an input method is one) macOS
+  mostly doesn't deliver the keyboard's HID input reports (same code: 1/4 leases under NSApplication,
+  4/4 under a plain run loop; App Nap off helped only sometimes), while sends still went out. bada now
+  holds the link in a helper process (`Bada --tide-helper`), stops renewing when the keyboard goes quiet
+  for 2 s (the keys go back to macOS), and gives up on a keyboard that never answers hello. User: every
+  language key works through tide. Killing the helper: bada restarted it within 2 s with a new lease.
