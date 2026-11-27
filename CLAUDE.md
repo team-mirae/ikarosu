@@ -1,0 +1,56 @@
+# ikarosu: instructions for AI agents
+
+Custom firmware for the HHKB Professional HYBRID Type-S (JIS), built on [dmk](https://github.com/aroum/dmk).
+Internal Mirae Research project.
+
+**Read [CAUTION.md](CAUTION.md) first and warn the user before doing anything else.** It lists the ways back to
+stock and the pitfalls already hit on real hardware. Tested on macOS only.
+
+## Hardware rules
+
+- **Never send anything to a keyboard without the user's OK**: no flashing, vendor commands, VIA/Vial writes or
+  tide requests. Read-only `0x02` (`ikarosu list`, `tools/kbid.py`) is fine.
+- **Experimental firmware goes to the test keyboard only** ([docs/test-keyboard.md](docs/test-keyboard.md)):
+  identify it by its PFU serial (`local/test-keyboard.json`, gitignored) and pass it with `--target`.
+- **One feature (plus its hard dependencies) per flash.** After each, the user checks that every key registers
+  and is calibrated. Log every install in [docs/hardware-log.md](docs/hardware-log.md).
+- **Never** write Bank 1 (PFU's updater), option bytes or read protection, and never write over ROM DFU. ROM DFU
+  is for read-only backups (`scripts/backup.sh`).
+- Pause bada's tide link (move `~/Library/Application Support/bada/tide/ikarosu.json` away) while flashing, and
+  restore it after.
+
+## Repository
+
+| Path | What |
+|---|---|
+| `third_party/dmk` | dmk submodule (pinned); never edited in place |
+| `patches/` | our changes to dmk, applied at build time (`0007` = no automatic sleep, etc.) |
+| `recovery/keyboard/` | our modules: PFU vendor channel, calibration, tide, USB identity |
+| `recovery/keymap/` | default keymaps and the generators for them and for Vial's definition |
+| `recovery/tests/run_tests.py` | host tests for the PFU protocol, tide and the built images |
+| `scripts/build.sh` | builds `build/ikarosu-recovery-jis.hfb`; `IKAROSU_VARIANT=main` for the feature build |
+| `cli/` | `ikarosu` CLI: `list`, `flash`, `reset-keymap` ([docs/cli.md](docs/cli.md)) |
+| `tools/` | Python helpers (`kbid.py`, `tide.py`, `calib.py`, …) |
+| `tide/ikarosu.json` | bada-tide translator for this firmware ([docs/tide.md](docs/tide.md)) |
+| `docs/` | design notes, hardware log, calibration, USB identity |
+
+Build and test (the tests need the recovery build to be the most recent one):
+
+```sh
+./scripts/build.sh && python3 recovery/tests/run_tests.py
+IKAROSU_VARIANT=main ./scripts/build.sh
+```
+
+Bank 2 is 64 KB and nearly full: check the size line of every build.
+
+## Never commit
+
+Vendor firmware (`*.hfb`, `vendor/`), flash or EEPROM dumps, `local/`, a keyboard's serial number, `.env` files.
+
+## Other repositories
+
+- Never open PRs, issues or comments on other people's repositories (dmk upstream included). The user reports
+  upstream. Work for upstream goes on branches of `team-mirae/dmk`.
+- [openhhkb](https://github.com/team-mirae/openhhkb) is a separate public project: don't mention ikarosu or Mirae
+  there.
+- bada (`team-mirae/bada`) has its own CLAUDE.md; follow it when working there.
