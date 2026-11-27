@@ -237,3 +237,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   Pending: typing over Bluetooth on battery, sleep/wake on battery, overnight USB wake test.
 - Bluetooth on battery (user): every key types; rollover 6KRO with the newest key winning, as expected (dmk
   sends 6-key reports to the nRF). Pending: sleep/wake on battery, overnight USB wake test.
+- Main build default keymap = the test keyboard's keymap as read over VIA (`recovery/keymap/main-keymap.json`,
+  generated into `keymap_generated.h`; recovery keymap unchanged). At the read, the Fn layer's bottom row was
+  back to the old defaults and Fn+P was Play/Pause (changed on the keyboard since the earlier VIA writes);
+  saved as read. Built, not yet installed (same layer count, so installing keeps the stored keymap anyway).

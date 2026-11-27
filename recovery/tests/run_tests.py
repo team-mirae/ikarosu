@@ -169,13 +169,17 @@ def test_dmk_keymap(text, std, fn):
                      for l in re.findall(r"    \{\n(.*?)\n    \}", b, re.S)]
     main, rec = lay(blocks[0]), lay(blocks[-1])
     check(len(rec) == 2, "recovery: two dmk layers")
-    check(len(main) == 3 and main[0] == rec[0], "main: three layers, standard layer as recovery")
+    m = json.loads((ROOT / "recovery/keymap/main-keymap.json").read_text())
+    check(len(main) == len(m["keymap"]) == 3, "main: three layers, as recovery/keymap/main-keymap.json")
     if len(main) == 3:
-        d = [(p, main[1][p]) for p in range(69) if main[1][p] != rec[1][p]]
-        check(d == [(16, "0x7E0D"), (29, "MO(2)")], f"main Fn layer = recovery + Fn+Q BT Pair Last, Fn+LCtrl MO(2): {d}")
-        bt = {p: c for p, c in enumerate(main[2]) if c != "K_TRNS"}
-        check(bt == {1: "0x7E02", 2: "0x7E03", 3: "0x7E04", 4: "0x7E05", 10: "IKAROSU_K_USB"},
-              f"main layer 2: 1-4 BT Select 1-4, 0 USB: {bt}")
+        kc = lambda v: ("K_TRNS" if v in (0, 1) else f"MO({v & 15})" if 0x5220 <= v <= 0x523F else
+                        "IKAROSU_K_USB" if v == 0x7E11 else f"0x{v:04X}" if v >= 0x7E00 else None)
+        bad = [(l, p, main[l][p], c) for l in range(3) for p, c in enumerate(m["keymap"][l])
+               if kc(int(c, 16)) is not None and main[l][p] != kc(int(c, 16))]
+        check(not bad, f"main keymap matches main-keymap.json (layers, transparency, BT keys) {bad[:3]}")
+        bt = {(l, p): main[l][p] for l, p in [(1, 16), (1, 29), (2, 1), (2, 2), (2, 3), (2, 4), (2, 10)]}
+        check(list(bt.values()) == ["0x7E0D", "MO(2)", "0x7E02", "0x7E03", "0x7E04", "0x7E05", "IKAROSU_K_USB"],
+              f"main: Fn+Q BT Pair Last, Fn+LCtrl MO(2), Fn+Ctrl+1-4 BT Select 1-4, Fn+Ctrl+0 USB")
     layers = [",".join(l) for l in rec]
     ok = True
     special = {0x01: "MO(1)", 0x02: "MO(1)", 0xE8: "K_VOLD", 0xE9: "K_VOLU", 0xEA: "K_MUTE", 0xEB: "K_EJCT"}
