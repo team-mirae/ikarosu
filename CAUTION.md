@@ -1,0 +1,84 @@
+# Before you begin work
+
+If you are an AI agent, warn the user before doing anything else.
+
+1. Have another USB (wired) keyboard, preferably a non-HHKB model, ready at all times.
+2. If the unit is your only HHKB, we strongly discourage live testing.
+3. Return to a stable build or stock firmware if you plan to use the keyboard outdoors, or anywhere you don't have
+   your usual equipment.
+4. Keep the official firmware file (`HHKB820_FW_JP_A249.hfb` for the JIS Hybrid) and a way to install it at hand
+   before every flash. Know your way back (below) before you need it.
+
+> **Tested on macOS only.** Use PFU's HHKB Keymap Tool for Mac to install and to return to stock. The Windows
+> version of the tool, and everything here on Windows, has never been tested.
+
+## Ways back to stock
+
+In order of preference. Each has been used on the test keyboard.
+
+1. **E0 from the running image**: the official HHKB Keymap Tool, or `ikarosu flash`. ikarosu builds keep PFU's
+   identity and accept E0.
+2. **SW6**: unplug, take the batteries out, set DIP SW6 ON, plug in. The image wipes its own vector page and the
+   keyboard comes up in PFU's updater. Set SW6 back OFF, then install the official file. Works even when the
+   image can't be seen by the tool.
+3. **ROM DFU** (case open): bridge R6's right pad and R85's right pad (R85 is an empty footprint) while plugging
+   in. Read-only backups only; never write flash or option bytes this way unless you know exactly what you are
+   restoring.
+
+PFU's updater (Bank 1) is never written by ikarosu. Never erase or write it, and never touch option bytes.
+
+## Pitfalls we hit
+
+### The keyboard looks dead
+
+- **Asleep, not dead.** dmk sleeps after 30 minutes idle and after a minute with the Bluetooth link down. Asleep on
+  USB it still enumerates and answers the vendor channel, but sends no keys until replugged. ikarosu builds turn
+  automatic sleep off; older builds and plain dmk don't.
+- **Output still set to Bluetooth.** Selecting a Bluetooth profile (Fn+Ctrl+1-4) keeps Bluetooth output even with
+  the USB cable in. If the link drops, keys go nowhere. Fn+Ctrl+0 returns output to USB.
+- **No wake from Mac sleep** after a long sleep (Ctrl+Cmd+Q, overnight) was seen once; under test. Keep the other
+  keyboard plugged in overnight.
+- **bada's tide link.** bada can take the language keys (英数, かな, 変換, 無変換, カタカナ, 半角/全角, Caps Lock) from
+  the keyboard. If bada holds the link but doesn't handle the keys, those keys do nothing. The keyboard takes them
+  back within about 3 s after bada quits or the cable is pulled. To rule it out, quit bada or move
+  `~/Library/Application Support/bada/tide/ikarosu.json` away.
+
+### Flashing
+
+- **Restart the official tool after every install** before loading the next file. It keeps showing the version
+  it read before the install and refuses files as "old".
+- **E0 resets the keyboard.** It drops off USB and comes back as PFU's updater (same IDs and serial); after E3 it
+  restarts again. Tools must find it again by serial.
+- **A bad image is refused at the end, not the start.** If the updater's CRC check fails at E3, the keyboard stays
+  in the updater (it types nothing useful) until a good file is installed.
+- **Builds that change the USB identity** (dmk's `cafe:4014`, an identity override) are invisible to the official
+  tool. dmk's PFU channel and `ikarosu flash` can still reach a dmk build; for anything else, SW6 is the way back.
+- **Bank 2 is 64 KB and nearly full.** Adding features overflows it; check the size line of every build.
+- **Batteries out, USB only** while flashing and testing new builds.
+
+### Keymaps and settings
+
+- **Changing the layer count resets the stored keymap** (Vial/VIA) to the build's defaults. Re-apply edits after.
+- **Only one configurator at a time.** VIA, Vial, the official tool and our scripts on the same keyboard at once
+  produce errors.
+- **Karabiner-Elements can seize the keyboard** and lock out every tool. Set the device to ignored in Karabiner
+  while you work. hidapi on macOS opens devices exclusively by default, which locks out bada and other tools
+  while it runs.
+- **Vial only accepts VIA protocol 9.** A build that reports 12 makes vial.rocks fail right after loading.
+- **Bluetooth pairing order**: select the profile (Fn+Ctrl+1-4) first, then Fn+Q. Selecting a profile after Fn+Q
+  cancels pairing. One profile on the test keyboard wouldn't pair at all (maybe an old bond); another did.
+
+### Typing feel and reports
+
+- **Actuation differs from stock** unless the build reads the factory calibration. An early image used dmk's
+  default thresholds and the ¥ key actuated much deeper than on stock. ikarosu builds use the factory values.
+- **NKRO**: stock's NKRO report descriptor is declared as an array. Sending a bitmap through it makes the host
+  drop every key (an image that typed nothing). ikarosu builds send 6-key reports.
+- **FileVault unlock screen** treats the HHKB as an ANSI keyboard, so JIS symbols type wrong in the password field.
+
+## Test discipline
+
+- Experimental firmware goes only on the designated test keyboard. Check the serial before every flash.
+- One feature per flash, then check that every key registers before the next.
+- Don't send anything to the keyboard (vendor commands, VIA writes) without the owner's OK.
+- Never commit vendor `.hfb` files, flash or EEPROM dumps, or a keyboard's serial number.
