@@ -224,3 +224,10 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - 2026-11-27 17:5x: main build with USB wake (`58ad8f2`) installed on the test keyboard (from dmk's VIA
   "return to Bank 1", no SW6). Back as `04fe:0022` A2.00, Vial serial string, VIA protocol 9, factory thresholds
   in use. Pending: key health check, then the overnight wake test.
+- Bluetooth: the test keyboard showed up on the Mac but couldn't connect. dmk has no stock Fn+Q pairing; it
+  needs its own BT keycodes in the keymap, and ours had none. Main build now has stock's keys
+  (`IKAROSU_BT_KEYS`): Fn+Q = BT Pair Last (0x7E0D), Fn+LCtrl = MO(2), layer 2: 1-4 = BT Select 1-4
+  (0x7E02-0x7E05), 0 = USB (`IKAROSU_K_USB` 0x7E11, ikarosu hook: toggles only when Bluetooth output is
+  active on USB power). Vial shows them by name (customKeycodes). Recovery keymap unchanged.
+  Installed; VIA layer count 3. The layer count change reset the stored Vial keymap to defaults (user's
+  bottom-row edits re-applied over VIA, verified). Pending: pairing and battery test.

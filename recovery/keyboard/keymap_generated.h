@@ -5,6 +5,9 @@
 
 /* A keycode that does nothing; swallowed by the ikarosu process_key hook. */
 #define IKAROSU_K_NOP 0x40000000UL
+/* Main build: switch output to USB (stock Fn+Ctrl+0). In dmk's custom range right after its BT keys, so
+ * VIA/Vial can write it; handled by the ikarosu process_key hook. */
+#define IKAROSU_K_USB 0x7E11UL
 
 static const uint8_t ikarosu_pfu_standard[128] = {
     0x00, 0x4F, 0x51, 0x50, 0x01, 0xE6, 0xE7, 0x90, 0x2C, 0x91, 0xE3, 0xE2, 0x35, 0x02, 0xE5, 0x52,
@@ -30,6 +33,45 @@ static const uint8_t ikarosu_pfu_fn[128] = {
 
 #ifdef DEFINE_KEYMAP
 #include "keys.h"
+#ifdef IKAROSU_BT_KEYS
+/* Main build: stock's Bluetooth keys. Fn+Q pairs the selected profile; Fn+Ctrl turns on layer 2, where
+ * 1-4 select Bluetooth profiles 1-4 and 0 selects USB (dmk keycodes 0x7E02-0x7E05, 0x7E0D). */
+const uint32_t keymap[][NUM_KEYS] = {
+    {
+        0x29, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24,
+        0x25, 0x26, 0x27, 0x2D, 0x2E, 0x89, 0x2A, 0x2B,
+        0x14, 0x1A, 0x08, 0x15, 0x17, 0x1C, 0x18, 0x0C,
+        0x12, 0x13, 0x2F, 0x30, 0x28, 0xE0, 0x04, 0x16,
+        0x07, 0x09, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F, 0x33,
+        0x34, 0x32, 0xE1, 0x1D, 0x1B, 0x06, 0x19, 0x05,
+        0x11, 0x10, 0x36, 0x37, 0x38, 0x87, 0x52, 0xE5,
+        MO(1), 0x35, 0xE2, 0xE3, 0x91, 0x2C, 0x90, 0xE7,
+        0xE6, MO(1), 0x50, 0x51, 0x4F
+    },
+    {
+        0x66, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40,
+        0x41, 0x42, 0x43, 0x44, 0x45, 0x49, 0x4C, 0x39,
+        0x7E0D, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, 0x46,
+        0x47, 0x48, 0x52, K_TRNS, 0x58, MO(2), K_VOLD, K_VOLU,
+        K_MUTE, K_EJCT, K_TRNS, 0x55, 0x54, 0x4A, 0x4B, 0x50,
+        0x4F, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        0x57, 0x56, 0x4D, 0x4E, 0x51, K_TRNS, 0xE5, K_TRNS,
+        MO(1), K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, MO(1), 0x4C, 0xE7, 0xE4
+    },
+    {
+        K_TRNS, 0x7E02, 0x7E03, 0x7E04, 0x7E05, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, IKAROSU_K_USB, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS,
+        K_TRNS, K_TRNS, K_TRNS, K_TRNS, K_TRNS
+    },
+};
+#else
 const uint32_t keymap[][NUM_KEYS] = {
     {
         0x29, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24,
@@ -54,6 +96,7 @@ const uint32_t keymap[][NUM_KEYS] = {
         K_TRNS, MO(1), 0x4C, 0xE7, 0xE4
     },
 };
+#endif
 const size_t keymap_layers = sizeof(keymap) / sizeof(keymap[0]);
 #endif
 

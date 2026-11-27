@@ -283,8 +283,19 @@ bool ikarosu_usb_send_consumer(uint16_t usage) {
     return id ? tud_hid_n_report(1, id, &mask, 1) : true;
 }
 
-/* IKAROSU_K_NOP keys (Fn+Q) do nothing. */
+/* IKAROSU_K_NOP keys (Fn+Q in the recovery image) do nothing. IKAROSU_K_USB (main build, Fn+Ctrl+0) selects
+ * USB output: dmk only has a BT/USB toggle, which is used here only when Bluetooth output is active on USB
+ * power (on battery USB isn't available). */
 static bool ikarosu_process_key(uint32_t key, bool pressed) {
+#ifdef IKAROSU_BT_KEYS
+    if (key == IKAROSU_K_USB) {
+        extern bool hhkb_hybrid_output_bluetooth(void);
+        extern bool hhkb_hybrid_on_battery(void);
+        extern void hhkb_hybrid_toggle_output(void);
+        if (pressed && hhkb_hybrid_output_bluetooth() && !hhkb_hybrid_on_battery()) hhkb_hybrid_toggle_output();
+        return true;
+    }
+#endif
     (void)pressed;
     return key == IKAROSU_K_NOP;
 }

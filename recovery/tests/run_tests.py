@@ -163,13 +163,24 @@ def test_keymap(std, fn):
 
 def test_dmk_keymap(text, std, fn):
     print("[6] dmk keymap agrees with the PFU bytes")
-    body = text[text.index("const uint32_t keymap"):]
-    layers = re.findall(r"    \{\n(.*?)\n    \}", body, re.S)
-    check(len(layers) == 2, "two dmk layers")
+    blocks = re.findall(r"const uint32_t keymap\[\]\[NUM_KEYS\] = \{\n(.*?)\n\};", text, re.S)
+    check(len(blocks) == 2, "two keymaps: main (IKAROSU_BT_KEYS) and recovery (#else)")
+    lay = lambda b: [[c.strip() for c in l.replace("\n", "").split(",") if c.strip()]
+                     for l in re.findall(r"    \{\n(.*?)\n    \}", b, re.S)]
+    main, rec = lay(blocks[0]), lay(blocks[-1])
+    check(len(rec) == 2, "recovery: two dmk layers")
+    check(len(main) == 3 and main[0] == rec[0], "main: three layers, standard layer as recovery")
+    if len(main) == 3:
+        d = [(p, main[1][p]) for p in range(69) if main[1][p] != rec[1][p]]
+        check(d == [(16, "0x7E0D"), (29, "MO(2)")], f"main Fn layer = recovery + Fn+Q BT Pair Last, Fn+LCtrl MO(2): {d}")
+        bt = {p: c for p, c in enumerate(main[2]) if c != "K_TRNS"}
+        check(bt == {1: "0x7E02", 2: "0x7E03", 3: "0x7E04", 4: "0x7E05", 10: "IKAROSU_K_USB"},
+              f"main layer 2: 1-4 BT Select 1-4, 0 USB: {bt}")
+    layers = [",".join(l) for l in rec]
     ok = True
     special = {0x01: "MO(1)", 0x02: "MO(1)", 0xE8: "K_VOLD", 0xE9: "K_VOLU", 0xEA: "K_MUTE", 0xEB: "K_EJCT"}
     for li, (layer, pfu) in enumerate(zip(layers, (std, fn))):
-        codes = [c.strip() for c in layer.replace("\n", "").split(",") if c.strip()]
+        codes = [c.strip() for c in layer.split(",") if c.strip()]
         if len(codes) != 69:
             ok = False
             continue

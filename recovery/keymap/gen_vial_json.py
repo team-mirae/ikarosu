@@ -31,6 +31,13 @@ def dmk_layout():
     return [(int(r), int(c)) for r, c in re.findall(r"\{(\d+), (\d+)\}", block)]
 
 
+def dmk_custom_keycodes():
+    via = json.loads((ROOT / "third_party/dmk/keyboards/hhkb/via.json").read_text())
+    keys = [{k: c[k] for k in ("name", "title", "shortName") if k in c} for c in via["customKeycodes"]]
+    assert len(keys) == 0x11 and keys[0x0D]["name"] == "BT Pair Last", keys  # IKAROSU_K_USB is 0x7E11
+    return keys
+
+
 def main():
     layout = dmk_layout()
     assert len(layout) == 69 == sum(len(r) for r in GEOMETRY)
@@ -60,6 +67,8 @@ def main():
         "vendorId": "0x04FE",
         "productId": "0x0022",
         "matrix": {"rows": 5, "cols": 15},
+        # dmk's HHKB keycodes from 0x7E00 (third_party/dmk/keyboards/hhkb/via.json order) + ikarosu's USB key.
+        "customKeycodes": dmk_custom_keycodes() + [{"name": "Output USB", "title": "Select USB output", "shortName": "USB"}],
         "layouts": {"keymap": keymap},
     }
     OUT.write_text(json.dumps(definition, ensure_ascii=False, indent=1) + "\n")

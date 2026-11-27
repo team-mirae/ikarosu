@@ -31,7 +31,8 @@ case "$VARIANT" in
     rsync -a "$SRC/keyboards/hhkb/modules/via_settings" "$KBD/modules/"
     # vial.json: ours (recovery/keyboard, real HHKB JIS shape, recovery/keymap/gen_vial_json.py), not dmk's.
     # USB wake: no power saving on USB power, so a keypress wakes a sleeping host (patches/0005).
-    DEFINES="$DEFINES,VIAL,VIA_V3,IKAROSU_USB_WAKE";;
+    # Bluetooth keys: stock Fn+Q and Fn+Ctrl+1-4/0 (layer 2, recovery/keymap/gen_keymap.py).
+    DEFINES="$DEFINES,VIAL,VIA_V3,IKAROSU_USB_WAKE,IKAROSU_BT_KEYS";;
   *) echo "IKAROSU_VARIANT must be recovery or main" >&2; exit 1;;
 esac
 
@@ -53,7 +54,7 @@ PY
 
 if [[ "$VARIANT" == main ]]; then
   printf '#define IKAROSU_MAIN 1\n#define IKAROSU_NKRO_REPORT2 1\n' >> "$KBD/ikarosu_unit.h"
-  echo "variant: main (NKRO, Vial, USB wake)"
+  echo "variant: main (NKRO, Vial, USB wake, Bluetooth keys)"
 fi
 
 # Non-default: present another USB identity (docs/usb-identity.md). Unset = stock PFU identity.
