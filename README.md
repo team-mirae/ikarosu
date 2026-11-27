@@ -23,9 +23,10 @@ until you physically release it.
 harness, which then receives the language keys (`無変換`, `変換`, `英数`, `かな`, `カタカナ`, `半角/全角`
 and Caps Lock) directly.
 
-**ANSI compatibility mode** - Fn+RShift makes every key type what its JIS keycap says on a host set to the
-US layout (`@` types `@`, Shift+`2` types `"`). The orange LED blinks while it's on; Esc, Fn, RShift or a
-language key returns. See [docs/ansi-mode.md](docs/ansi-mode.md).
+**US-ANSI compatibility mode** - some hosts read every keyboard as US ANSI, so a JIS keyboard types the wrong
+symbols. In this mode ikarosu sends whatever US keycode produces the symbol printed on the key: Shift+`2`
+types `"` as it does on JIS, because ikarosu sends Shift+`'` instead of Shift+`2`. Fn+RShift enters the mode
+by default, and keys such as Esc, `英数` and `かな` exit it. See [docs/ansi-mode.md](docs/ansi-mode.md).
 
 **Bluetooth support** - thanks to [dmk](https://github.com/aroum/dmk) (the base image, MIT),
 Bluetooth is fully supported.
