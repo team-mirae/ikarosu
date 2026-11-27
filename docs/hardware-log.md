@@ -311,3 +311,9 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - 2026-11-28: back to main from `6dbf5e3` (byte-identical to the build tested above). User: Vial keymap intact,
   every key works, bada's language keys work through tide (lease held; take now includes 無変換 for bada's new
   NonConvert binding). **`6dbf5e3` main is the first stable build** (docs/stable.md).
+- 2026-11-28: **first production install.** Production keyboard PD-KB820BS rev A7 (`local/production-keyboard.json`,
+  `stable_only`), stock A2.49 before. Stable `6dbf5e3` main, built with `ikarosu build --version 6dbf5e3` (differs
+  from the test unit's image only in CRCs and the unit strings); `ikarosu flash`, batteries out. First ikarosu
+  install on an A7: user reports every key registers and calibration is fine. bada's tide lease held; language
+  keys work through bada. Seen: the first LED lights with Caps Lock and the second with Fn (dmk's default LED
+  modes, kept by ikarosu; stock doesn't light them that way).
