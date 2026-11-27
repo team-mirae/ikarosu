@@ -290,3 +290,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   ikarosu back through dmk's channel: E0, updater found by serial, E1–E3, back as 04fe:0022 A2.00. No SW6
   at any point. The Vial keymap matched the saved default afterwards (3 layers, 0 differences); bada's
   ikarosu link is held again.
+- 2026-11-28: after a night idle the test keyboard looked dead on USB (it enumerated and answered the vendor
+  channel, the matrix scanned, but no keys reached the Mac) until replugged: dmk's inactivity sleep (default
+  30 min, plus sleep after a minute with the Bluetooth link down). All ikarosu builds now force the
+  inactivity timeout to 0 (`patches/0007-ikarosu-no-sleep.patch`, `IKAROSU_NO_SLEEP`); the power button and a
+  critical battery can still put it to sleep. Main build installed; bada's tide lease held again after.

@@ -19,7 +19,8 @@ for m in ec hybrid dip_switch indicators_system; do
 done
 # Variant: recovery (default: stock-faithful USB, no VIA) or main (feature firmware: NKRO, Vial).
 VARIANT="${IKAROSU_VARIANT:-recovery}"
-DEFINES="HHKB_HYBRID,HHKB_JIS"
+# No automatic sleep in any ikarosu build (patches/0007): a sleeping keyboard on USB looked dead.
+DEFINES="HHKB_HYBRID,HHKB_JIS,IKAROSU_NO_SLEEP"
 case "$VARIANT" in
   recovery)
     # VIA/Vial off: keep only via_settings' header-only storage guard on the include path.
