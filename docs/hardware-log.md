@@ -270,3 +270,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   passes; take=0x7F accepted and reported, cleared on expiry. User test (`tools/tide.py --events --take`): while it ran, the language keys and Caps
   Lock did nothing in bada but printed their events; other keys typed normally; after it stopped they worked
   in bada again.
+- bada 0.3.0 (branch `dev-tide`, macOS harness with bada-tide) installed with `tide/ikarosu.json`: it holds a
+  lease on the test keyboard, renewed every second (1.9–2.9 s left at each read), take = 半角/全角, 変換,
+  カタカナ, 英数, かな (the keys its table binds). An early "no renewal" was the checking tool: hidapi opens
+  the channel exclusively on macOS and took it from bada; read status with a non-exclusive client.

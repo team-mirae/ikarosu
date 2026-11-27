@@ -1,8 +1,12 @@
 # bada-tide: the ikarosu side
 
-bada-tide lets a bada harness talk to the keyboard directly. The spec, its translator format and the
-generic harness side will live in bada; this page is the keyboard side ikarosu implements, and what
-its translator will describe. Main build only (`IKAROSU_TIDE`); the recovery image has none of it.
+bada-tide lets a bada harness talk to the keyboard directly. The spec is bada's
+(`docs/bada-tide-v1.md` in team-mirae/bada); this page is the keyboard side ikarosu implements.
+ikarosu's translator is [`tide/ikarosu.json`](../tide/ikarosu.json): copy it to bada's settings folder,
+`tide/ikarosu.json` (macOS: `~/Library/Application Support/bada/tide/`), to turn tide on.
+
+`tools/tide.py` opens the channel with hidapi, which on macOS takes it exclusively: while it runs, a bada
+harness can't renew its lease. Quit bada (or remove the translator) before using it. Main build only (`IKAROSU_TIDE`); the recovery image has none of it.
 
 ## Rules
 
