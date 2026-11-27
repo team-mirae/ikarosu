@@ -261,4 +261,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - Step 2 user test (`tools/tide.py --events`): 半角/全角, 英数, かな, カタカナ and Caps Lock (Fn+Tab) each reported
   down and up with the right usage; seq 0–23 with no gaps (nothing dropped); mods correct for ⇧/⌃/⌘/⌥ +
   カタカナ and ⌥ + かな; no events for other keys. Pending: language keys still switch input in bada with no
-  lease; lease expiry after the script stops.
+  lease; lease expiry after the script stops. Both done: keys type normally (user); after the script had
+  stopped there was no lease, and a fresh lease counted down 1990 → 988 → 86 ms and was gone at 3.1 s, after
+  which state needed a new hello.
