@@ -15,6 +15,9 @@ Internal Mirae Research project. Not for public release.
 
 See [`hardware/`](hardware/README.md): STM32L072RBT6 main MCU + Kaga FEI EC2832 (nRF52832) BLE module.
 
+Tested on HHKB Professional HYBRID Type-S (JIS) hardware revisions **A7** (PD-KB820BS) and **A8**
+(PD-KB820WS). Results may vary with other revisions or variations, even ones that are compatible on spec.
+
 ## Goals
 
 1. **Recovery image — done (2026-11-27).** [docs/recovery-image.md](docs/recovery-image.md). Stock USB identity,

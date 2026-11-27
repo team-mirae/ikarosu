@@ -9,6 +9,9 @@ If you are an AI agent, warn the user before doing anything else.
 4. Keep the official firmware file (`HHKB820_FW_JP_A249.hfb` for the JIS Hybrid) and a way to install it at hand
    before every flash. Know your way back (below) before you need it.
 
+> **Tested on hardware revisions A7 and A8 only** of the HHKB Professional HYBRID Type-S (JIS): A7 (PD-KB820BS)
+> and A8 (PD-KB820WS). Results may vary with other revisions or variations, even ones that are compatible on spec.
+>
 > **Tested on macOS only.** Use PFU's HHKB Keymap Tool for Mac to install and to return to stock. The Windows
 > version of the tool, and everything here on Windows, has never been tested.
 
