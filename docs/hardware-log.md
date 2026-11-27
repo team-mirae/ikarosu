@@ -235,3 +235,5 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   (Fn+Ctrl+2, then Fn+Q). Profile 1 didn't pair (not investigated; it may still hold a stock-era bond).
   Order on our build: select the profile first, then Fn+Q (selecting a profile after Fn+Q cancels pairing).
   Pending: typing over Bluetooth on battery, sleep/wake on battery, overnight USB wake test.
+- Bluetooth on battery (user): every key types; rollover 6KRO with the newest key winning, as expected (dmk
+  sends 6-key reports to the nRF). Pending: sleep/wake on battery, overnight USB wake test.
