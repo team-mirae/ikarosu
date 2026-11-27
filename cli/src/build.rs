@@ -265,6 +265,17 @@ pub fn build(root: &Path, unit: &Unit, unit_path: Option<&Path>, version: Option
     if !c.errors.is_empty() {
         bail!("the built image failed its checks");
     }
+    // Size budget: Bank 2 is 64 KiB (the linker refuses more; checked again here, also for old versions).
+    let used = hfb::bank2_used(&img);
+    if used > hfb::BANK2_SIZE {
+        std::fs::remove_file(&built).ok();
+        bail!("Bank 2 overflow: {used} of {} bytes", hfb::BANK2_SIZE);
+    }
+    let free = hfb::BANK2_SIZE - used;
+    println!("Bank 2: {used} of {} bytes used, {free} free", hfb::BANK2_SIZE);
+    if free < hfb::BANK2_LOW {
+        eprintln!("  warning: less than {} bytes of Bank 2 left", hfb::BANK2_LOW);
+    }
     let dest = root.join(format!("build/ikarosu-{variant}-{label}-{}-jis.hfb", unit.serial));
     std::fs::rename(&built, &dest)?;
     Ok(dest)

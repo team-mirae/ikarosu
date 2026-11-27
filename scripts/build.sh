@@ -119,6 +119,12 @@ if [[ "$NAME$SUFFIX" != ikarosu-recovery ]]; then  # keep variants and override 
 fi
 ls -l "$OUT/${NAME}${SUFFIX}-bank2.bin"
 
+# Size budget: Bank 2 is 64 KiB (dmk's linker script refuses more; RAM, 20 KiB with a 2 KiB stack reserve, too).
+BANK2_USED=$(wc -c < "$OUT/${NAME}${SUFFIX}-bank2.bin" | tr -d ' ')
+if (( BANK2_USED > 65536 )); then echo "Bank 2 overflow: $BANK2_USED of 65536 bytes" >&2; exit 1; fi
+echo "Bank 2: $BANK2_USED of 65536 bytes used, $((65536 - BANK2_USED)) free"
+if (( 65536 - BANK2_USED < 2048 )); then echo "warning: less than 2048 bytes of Bank 2 left" >&2; fi
+
 # Pack into an installable container: our Bank 2 + the official A2.49 nRF section (local only, never committed).
 VENDOR_HFB="$ROOT/vendor/HHKB820_FW_JP_A249.hfb"
 if [[ -f "$VENDOR_HFB" ]]; then

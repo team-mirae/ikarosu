@@ -30,6 +30,10 @@ the `flash` command for it.
   into the image; a `git worktree` couldn't, inside Docker).
 - **Checked:** the image must carry the target's serial, type and revision (versions from before builds were
   bound to a keyboard are refused), and pass `flash`'s container checks against the official file.
+- **Size budget:** prints `Bank 2: <used> of 65536 bytes used, <free> free` (the STM32 section without its `FF`
+  padding). More than 64 KiB is refused; under 2048 bytes free gives a warning. dmk's linker script already
+  refuses more than 64 KiB of flash or 20 KiB of RAM (2 KiB of it reserved for the stack), and
+  `scripts/build.sh` prints the same budget line for every build.
 - **Production keyboards** (`"stable_only": true` in their unit file): `build` needs `--version` with a commit and
   variant listed in `docs/stable.json`, and refuses USB identity overrides. `flash` to such a keyboard accepts
   only PFU's official file or an image whose stamped commit and variant are in `docs/stable.json`

@@ -10,6 +10,10 @@ pub const HYBRID_HFB_SIZE: usize = 282_672;
 pub const STM32_START: usize = 4;
 pub const STM32_END: usize = 4 + 0x10000;
 pub const MODEL_ID: &[u8] = b"AHJX01";
+/// Bank 2 (the STM32 application) is 64 KiB: dmk's linker script (stm32l072_bank2.ld) and PFU's updater.
+pub const BANK2_SIZE: usize = STM32_END - STM32_START;
+/// Below this much free Bank 2, `ikarosu build` warns: the next feature may not fit.
+pub const BANK2_LOW: usize = 2048;
 /// SHA-256 of PFU's official `HHKB820_FW_JP_A249.hfb`.
 pub const OFFICIAL_A249_SHA256: &str = "4978c4595f8588b682b2815bf088e99493cd1fe42fbf19909bfb387d3af9634e";
 
@@ -108,6 +112,12 @@ fn footer(h: &[u8]) -> Option<(usize, String)> {
     Some((i, format!("{:X}{:x}.{:x}{:x}", v[0], v[1], v[2], v[3])))
 }
 
+/// Bytes of Bank 2 the image uses: the STM32 section without its trailing `FF` padding.
+pub fn bank2_used(h: &[u8]) -> usize {
+    let bank = &h[STM32_START.min(h.len())..STM32_END.min(h.len())];
+    bank.iter().rposition(|&b| b != 0xFF).map_or(0, |i| i + 1)
+}
+
 /// Check a container on its own and, if `official` is given, against PFU's A2.49.
 pub fn check(h: &[u8], official: Option<&[u8]>) -> Checked {
     let mut errors = Vec::new();
@@ -181,6 +191,16 @@ string): the keyboard no longer looks byte-identical to stock A2.49 on USB; the 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bank2_used_ignores_padding() {
+        let mut h = vec![0xFFu8; HYBRID_HFB_SIZE];
+        h[STM32_START..STM32_START + 100].fill(0);
+        h[STM32_END] = 0; // nRF section: not Bank 2
+        assert_eq!(bank2_used(&h), 100);
+        h[STM32_END - 1] = 0;
+        assert_eq!(bank2_used(&h), BANK2_SIZE);
+    }
 
     #[test]
     fn crc_matches_python_reference() {
