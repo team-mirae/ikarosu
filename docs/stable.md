@@ -11,8 +11,8 @@ keyboards marked `"stable_only": true` in `local/`.
 
 | Commit | Variant | Date | What | Evidence |
 |---|---|---|---|---|
-| `a5a8757` | main | 2026-11-28 | Remote wakeup from upstream dmk (patch 0008) on top of everything before it: Vial, NKRO, USB wake, Bluetooth keys, bada-tide, no automatic sleep | hardware-log 2026-11-28: keys, ¥ depth, wake after 1 and 30 min on a MacBook, recovery wake, Vial and tide after return |
+| `667d968` | main | 2026-11-28 | Remote wakeup from upstream dmk (patch 0008) on top of everything before it: Vial, NKRO, USB wake, Bluetooth keys, bada-tide, no automatic sleep | hardware-log 2026-11-28: keys, ¥ depth, wake after 1 and 30 min on a MacBook, recovery wake, Vial and tide after return |
 
-The history was rewritten on 2026-11-28 to remove a keyboard serial, so commits changed hashes: `a5a8757` was
+The history was rewritten on 2026-11-28 to remove a keyboard serial, so commits changed hashes: `667d968` was
 `6dbf5e3`, with the same source. Images built before that carry `6dbf5e3` in their dmk stamp (both installed
-keyboards); `stable.json` keeps it so `ikarosu flash` still accepts them. New builds stamp `a5a8757`.
+keyboards); `stable.json` keeps it so `ikarosu flash` still accepts them. New builds stamp `667d968`.
