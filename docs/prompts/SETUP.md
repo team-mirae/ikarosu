@@ -4,6 +4,8 @@ Give this file to a coding agent (Claude Code, Codex, Gemini CLI, …) at the ro
 "Follow docs/prompts/SETUP.md". It checks the machine, proposes what to install, and prepares a firmware
 install. It does not install firmware on its own.
 
+Only want a keyboard back to stock (or to another image)? Use [RECOVER.md](RECOVER.md) instead.
+
 ---
 
 You are setting up ikarosu, custom firmware for the HHKB Professional HYBRID Type-S (JIS), on the user's

@@ -113,7 +113,7 @@ our image's E0 handoff (second time).
 
 - Installed the recovery build (A2.00) with the CLI. Batteries out, USB unplugged, SW6 ON, plugged in: our image
   wiped its vector page and reset into PFU's updater. `ikarosu list` → `… app A2.49 … updater` (running state ≠ 0;
-  the updater reports the version stored at `0x08081340`), same serial.
+  the updater reports the version stored at `0x08081338`; this entry first said `0x08081340`, a misreading), same serial.
 - SW6 back OFF, then `ikarosu flash vendor/HHKB820_FW_JP_A249.hfb --target <test-serial>`: E0 skipped (updater already
   running), E1–E3 ok → **application A2.49**.
 - All three ways back are now proven on this keyboard: E0 from our image (tool or CLI), SW6, and ROM DFU (R6/R85).

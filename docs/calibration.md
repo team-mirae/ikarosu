@@ -31,7 +31,7 @@ Per-key tables are 128 signed 16-bit values, indexed like the matrix table (`col
 Data: `data/2026-11-27-factory-tables.txt`, `data/2026-11-27-dmk-readings-bottom-out.txt`.
 
 - EEPROM `0x08081000` (T0): 210–538. `0x08081100` (T1): 1388–2063. `0x08081200` (T2): all 0 except Ctrl = 1.
-  `0x08081310` = `0xAAAA` (valid). `0x08081338` = B2.26, `0x08081340` = A2.49.
+  `0x08081310` = `0xAAAA` (valid). `0x08081330` = B2.26, `0x08081338` = A2.49 (corrected 2026-11-28; was misread as `0x1338`/`0x1340`).
 - dmk's readings: rest about 0–350, bottom-out **2645–3094** (¥ lowest, 2645), full travel 2565–3006.
 - T0 tracks dmk's rest level (correlation 0.73) about +170 higher: T0 looks like the factory-measured rest level
   on a slightly offset scale. T1 is then the factory actuation point above rest.

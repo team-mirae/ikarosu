@@ -47,6 +47,12 @@ the main build, reports itself as version `A2.00` of the stock firmware, so that
 [openhhkb](https://github.com/team-mirae/openhhkb)-style utilities can flash it back to stock, or to another
 compatible image.
 
+To get a half-broken HHKB back to stock (or to another image) with a coding agent, paste this:
+
+```text
+Clone https://github.com/team-mirae/ikarosu if it isn't cloned yet, then follow docs/prompts/RECOVER.md in it.
+```
+
 Most features are disabled in recovery mode. For normal use, use the main build.
 
 ## Scope
