@@ -38,7 +38,12 @@ typedef enum {
 int pfu_handle_report(const pfu_identity_t *id, uint8_t dipsw, const uint8_t *req, size_t req_len,
                       uint8_t *replies, pfu_action_t *action);
 
-/* The 128-byte keymap GetKeymap reports: version, "ikarosu", "please_use", "vial.rocks" (see pfu_proto.c). */
+/* E0 is accepted only when this returns 1: the user confirmed it with the presence chord (docs/presence.md).
+ * Otherwise E0 answers status PFU_STATUS_PRESENCE and the request waits for the chord. */
+int pfu_e0_allowed(void);
+#define PFU_STATUS_PRESENCE 0x02
+
+/* The 128-byte keymap GetKeymap reports: version, "ikarosu", ".teammirae", ".com" (see pfu_proto.c). */
 void pfu_banner(const uint8_t app_version[4], uint8_t km[128]);
 
 #endif

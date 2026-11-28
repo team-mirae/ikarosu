@@ -7,6 +7,7 @@
 mod build;
 mod device;
 mod hfb;
+mod remap;
 mod via;
 
 use anyhow::{bail, Context, Result};
@@ -58,6 +59,17 @@ enum Cmd {
         /// PFU serial of the keyboard (see `ikarosu list`)
         #[arg(long)]
         target: String,
+    },
+    /// Change keys in one batch (an ikarosu-remap/1 file, as the remap app exports), or --dump the keymap
+    Remap {
+        /// PFU serial of the keyboard (see `ikarosu list`)
+        #[arg(long)]
+        target: String,
+        /// The file with the changes
+        file: Option<PathBuf>,
+        /// Print the whole keymap as an ikarosu-remap/1 file instead
+        #[arg(long)]
+        dump: bool,
     },
 }
 
@@ -236,6 +248,19 @@ isn't in docs/stable.md",
             }
             install(&mut api, &extra, &target, &img, &label)
         }
+        Cmd::Remap { target, file, dump } => {
+            let f = device::find_target(&mut api, &extra, &target)?;
+            let dev = via_device(&api, &f)?;
+            if dump {
+                println!("{}", serde_json::to_string_pretty(&remap::dump(&dev)?)?);
+                return Ok(());
+            }
+            let file = file.context("give a file of changes, or --dump")?;
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file)?)
+                .with_context(|| format!("reading {}", file.display()))?;
+            remap::apply(&dev, &v)?;
+            Ok(())
+        }
         Cmd::ResetKeymap { target } => {
             let f = device::find_target(&mut api, &extra, &target)?;
             let paths = via::interfaces(&api, f.vid, f.pid);
@@ -253,6 +278,16 @@ isn't in docs/stable.md",
             println!("keymap reset (VIA protocol {v:#06x}) on {}", describe(&f));
             Ok(())
         }
+    }
+}
+
+/// The target's VIA interface (exactly one must match its VID:PID).
+fn via_device(api: &HidApi, f: &Found) -> Result<hidapi::HidDevice> {
+    let paths = via::interfaces(api, f.vid, f.pid);
+    match paths.len() {
+        0 => bail!("the target has no VIA interface (stock firmware and the recovery image have a fixed keymap)"),
+        1 => Ok(api.open_path(&paths[0])?),
+        n => bail!("{n} VIA interfaces share {}; can't tell which is the target", f.id()),
     }
 }
 

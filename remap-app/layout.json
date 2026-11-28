@@ -1,0 +1,215 @@
+{
+ "name": "HHKB Professional HYBRID Type-S (JIS)",
+ "vendorId": "0x04FE",
+ "productId": "0x0022",
+ "matrix": {
+  "rows": 5,
+  "cols": 15
+ },
+ "customKeycodes": [
+  {
+   "name": "System 1",
+   "title": "Select System 1",
+   "shortName": "Sys 1"
+  },
+  {
+   "name": "System 2",
+   "title": "Select System 2",
+   "shortName": "Sys 2"
+  },
+  {
+   "name": "BT Select 1",
+   "title": "Select Bluetooth profile 1 (Hybrid)",
+   "shortName": "Select 1"
+  },
+  {
+   "name": "BT Select 2",
+   "title": "Select Bluetooth profile 2 (Hybrid)",
+   "shortName": "Select 2"
+  },
+  {
+   "name": "BT Select 3",
+   "title": "Select Bluetooth profile 3 (Hybrid)",
+   "shortName": "Select 3"
+  },
+  {
+   "name": "BT Select 4",
+   "title": "Select Bluetooth profile 4 (Hybrid)",
+   "shortName": "Select 4"
+  },
+  {
+   "name": "BT Pair 1",
+   "title": "Pair Bluetooth profile 1 (Hybrid)",
+   "shortName": "Pair 1"
+  },
+  {
+   "name": "BT Pair 2",
+   "title": "Pair Bluetooth profile 2 (Hybrid)",
+   "shortName": "Pair 2"
+  },
+  {
+   "name": "BT Pair 3",
+   "title": "Pair Bluetooth profile 3 (Hybrid)",
+   "shortName": "Pair 3"
+  },
+  {
+   "name": "BT Pair 4",
+   "title": "Pair Bluetooth profile 4 (Hybrid)",
+   "shortName": "Pair 4"
+  },
+  {
+   "name": "BT Battery",
+   "title": "Show battery level on the orange LED (Hybrid)",
+   "shortName": "Battery"
+  },
+  {
+   "name": "BT Power",
+   "title": "Turn Hybrid off; hold PC5 to turn it on",
+   "shortName": "Power"
+  },
+  {
+   "name": "BT Sleep",
+   "title": "Enter Hybrid sleep mode",
+   "shortName": "Sleep"
+  },
+  {
+   "name": "BT Pair Last",
+   "title": "Pair the last Bluetooth profile",
+   "shortName": "Pair Last"
+  },
+  {
+   "name": "BT Profile",
+   "title": "Flash the active Bluetooth profile number",
+   "shortName": "Profile"
+  },
+  {
+   "name": "BT Next",
+   "title": "Select the next Bluetooth profile",
+   "shortName": "Next"
+  },
+  {
+   "name": "BT / USB",
+   "title": "Switch between the last Bluetooth profile and USB",
+   "shortName": "BT / USB"
+  },
+  {
+   "name": "Output USB",
+   "title": "Select USB output",
+   "shortName": "USB"
+  },
+  {
+   "name": "ANSI mode",
+   "title": "ANSI compatibility mode (Esc, Fn, RShift or a language key returns)",
+   "shortName": "ANSI"
+  }
+ ],
+ "layouts": {
+  "keymap": [
+   [
+    "4,0",
+    "4,3",
+    "4,2",
+    "4,4",
+    "4,5",
+    "4,6",
+    "4,7",
+    "4,11",
+    "4,8",
+    "4,9",
+    "4,10",
+    "4,12",
+    "4,14",
+    "4,13",
+    "2,13"
+   ],
+   [
+    {
+     "w": 1.5
+    },
+    "2,0",
+    "2,3",
+    "2,2",
+    "2,4",
+    "2,5",
+    "2,6",
+    "2,7",
+    "2,11",
+    "2,8",
+    "2,9",
+    "2,10",
+    "2,12",
+    "2,14",
+    {
+     "x": 0.25,
+     "w": 1.25,
+     "h": 2,
+     "w2": 1.5,
+     "h2": 1,
+     "x2": -0.25
+    },
+    "0,13"
+   ],
+   [
+    {
+     "w": 1.75
+    },
+    "0,0",
+    "0,3",
+    "0,2",
+    "0,4",
+    "0,5",
+    "0,6",
+    "0,7",
+    "0,11",
+    "0,8",
+    "0,9",
+    "0,10",
+    "0,12",
+    "0,14"
+   ],
+   [
+    {
+     "w": 2
+    },
+    "3,0",
+    "3,3",
+    "3,2",
+    "3,4",
+    "3,5",
+    "3,6",
+    "3,7",
+    "3,11",
+    "3,8",
+    "3,9",
+    "3,10",
+    "3,12",
+    "3,14",
+    "3,13"
+   ],
+   [
+    "4,1",
+    {
+     "x": 0.25
+    },
+    "1,1",
+    "1,3",
+    "0,1",
+    "3,1",
+    {
+     "w": 2.5
+    },
+    "1,6",
+    "1,11",
+    "1,8",
+    "1,9",
+    "1,10",
+    {
+     "x": 0.25
+    },
+    "1,12",
+    "1,14",
+    "1,13"
+   ]
+  ]
+ }
+}

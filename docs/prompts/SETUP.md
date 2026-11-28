@@ -110,7 +110,9 @@ Ask the user to choose:
    (`type_number`, `revision`, `serial` from the `0x02` reply), then its `scripts/build.sh`.
 5. Report the image's path and what installing will do, and give the exact install command
    (`ikarosu flash <image> --target <serial>`, or, in option 2, installing the file as firmware in PFU's keymap tool) and the
-   way back to stock. **Don't run it.** Installing needs the user's explicit OK, as a separate step.
+   way back to stock. **Don't run it.** Installing needs the user's explicit OK, as a separate step. Tell them
+   that a keyboard already running a recent ikarosu build asks for confirmation on the keyboard during the
+   install: hold A S D F (nothing else) for 2 seconds when `ikarosu flash` says so (docs/presence.md).
 
 ### 2. Latest build
 

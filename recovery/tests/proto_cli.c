@@ -5,6 +5,9 @@
 
 #include "../keyboard/modules/pfu/pfu_proto.h"
 
+/* E0's presence check: allowed unless PROTO_E0_DENY is set (the chord itself is tested with presence_cli). */
+int pfu_e0_allowed(void) { return getenv("PROTO_E0_DENY") == NULL; }
+
 int main(void) {
     /* Default: the unit in the openhhkb passthrough capture. IKAROSU_TYPE/REV/SERIAL override it. */
     const char *t = getenv("IKAROSU_TYPE"), *r = getenv("IKAROSU_REV"), *s = getenv("IKAROSU_SERIAL");

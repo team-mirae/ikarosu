@@ -22,7 +22,8 @@ VARIANT="${IKAROSU_VARIANT:-recovery}"
 # No automatic sleep in any ikarosu build (patches/0007): a sleeping keyboard on USB looked dead.
 # IKAROSU_TRIM (patches/0011): no FreeRTOS heap, no debug-print strings, compact Vial storage without a RAM
 # snapshot, no Sys 1/2 layer selector. HHKB Professional HYBRID only (docs/optimization.md).
-DEFINES="HHKB_HYBRID,HHKB_JIS,IKAROSU_NO_SLEEP,IKAROSU_TRIM"
+# IKAROSU_PRESENCE: the presence chord (A S D F held 2 s) gates E0, tide pairing and Vial writes (docs/presence.md).
+DEFINES="HHKB_HYBRID,HHKB_JIS,IKAROSU_NO_SLEEP,IKAROSU_TRIM,IKAROSU_PRESENCE"
 case "$VARIANT" in
   recovery)
     # VIA/Vial off: keep only via_settings' header-only storage guard on the include path.
@@ -32,6 +33,10 @@ case "$VARIANT" in
   main)
     # Vial: dmk's settings/keymap storage module and its Vial definition (embedded in the image).
     rsync -a "$SRC/keyboards/hhkb/modules/via_settings" "$KBD/modules/"
+    # Without dmk's VIA custom-value handler (usevia.app menus Vial can't show: tuning, calibration UI, debug
+    # readouts, Bluetooth pairing over raw HID). vial.c's weak default answers instead (docs/presence.md).
+    rm "$KBD/modules/via_settings/hhkb_via_controls.c"
+    sed -i.bak '/hhkb_via_controls.c/d' "$KBD/modules/via_settings/module.cmake" && rm "$KBD/modules/via_settings/module.cmake.bak"
     # vial.json: ours (recovery/keyboard, real HHKB JIS shape, recovery/keymap/gen_vial_json.py), not dmk's.
     # Departs from upstream b209eb96 (dmk derives Vial from via.json): docs/upstream-sync.md.
     # USB wake: no power saving on USB power, so a keypress wakes a sleeping host (patches/0005).

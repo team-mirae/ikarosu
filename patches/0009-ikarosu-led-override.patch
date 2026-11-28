@@ -5,8 +5,8 @@ diff -ruN a/keyboards/hhkb/modules/indicators_system/indicators_system.c b/keybo
  
  static bool caps_lock;
  
-+#ifdef IKAROSU_ANSI
-+/* ikarosu: ANSI compatibility mode blinks the orange LED (recovery/keyboard/modules/pfu/ikarosu_ansi.c). */
++#ifdef IKAROSU_PRESENCE
++/* ikarosu: presence chord and ANSI mode drive the LEDs (recovery/keyboard/modules/pfu/ikarosu_presence.c). */
 +extern bool ikarosu_led_override(uint8_t index, uint32_t now_ms, bool *on);
 +#endif
 +
@@ -19,7 +19,7 @@ diff -ruN a/keyboards/hhkb/modules/indicators_system/indicators_system.c b/keybo
              // Hybrid status has priority over the configurable default mode.
 +        }
 +#endif
-+#ifdef IKAROSU_ANSI
++#ifdef IKAROSU_PRESENCE
 +        else if (ikarosu_led_override(i, (uint32_t)(now * portTICK_PERIOD_MS), &on)) {
 +            // ikarosu: below Hybrid status, above the configurable default mode.
          }

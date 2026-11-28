@@ -3,7 +3,7 @@
 # イカロス
 
 **ikarosu** is a custom driver for the **HHKB Professional HYBRID Type-S** (JIS layout). It makes your
-HHKB completely remappable using [Vial](https://vial.rocks/), and
+HHKB completely remappable with [its own remap tool](remap-app/README.md) (Vial protocol), and
 [bada-tide](https://github.com/team-mirae/bada/blob/v0.3.2/docs/bada-tide-v1.md) compliant.
 
 > [!WARNING]
@@ -18,10 +18,14 @@ HHKB completely remappable using [Vial](https://vial.rocks/), and
 the seventh key; instead, it evicts the first. ikarosu implements true NKRO: the first key is not evicted
 until you physically release it.
 
-**bada-tide compliant** - it can be claimed by any
-[bada-compatible](https://github.com/team-mirae/bada/blob/v0.3.2/docs/bada-compatible-v2.md)
-harness, which then receives the language keys (`無変換`, `変換`, `英数`, `かな`, `カタカナ`, `半角/全角`
-and Caps Lock) directly.
+**bada-tide** - a paired [bada](https://github.com/team-mirae/bada) harness receives the language keys
+(`無変換`, `変換`, `英数`, `かな`, `カタカナ`, `半角/全角` and Caps Lock) directly. Pairing needs the A S D F chord on
+the keyboard, every session is authenticated, and the key events are encrypted, so other programs on the computer
+can neither claim the link nor listen in. See [docs/tide.md](docs/tide.md).
+
+**Physical presence** - installing firmware, pairing and Vial edits need your hand on the keyboard: hold
+A S D F (nothing else) for 2 seconds. No program on the computer can do that for you. See
+[docs/presence.md](docs/presence.md).
 
 **US-ANSI compatibility mode** - some hosts read every keyboard as US ANSI, so a JIS keyboard types the wrong
 symbols. In this mode ikarosu sends whatever US keycode produces the symbol printed on the key: Shift+`2`
@@ -122,7 +126,8 @@ included).
    ```
 
    The keyboard drops off USB, installs for about a minute, and comes back. Don't type on it meanwhile. Then
-   check that every key registers, and edit the keymap on [vial.rocks](https://vial.rocks/).
+   check that every key registers, and edit the keymap with the [remap app](remap-app/README.md) (or
+   `ikarosu remap`).
 
 **Back to stock:** `cli/target/release/ikarosu flash vendor/HHKB820_FW_JP_A249.hfb --target <serial>`, or install
 the same file with PFU's keymap tool. If the keyboard can't be reached, use DIP switch SW6 (see CAUTION.md).
@@ -131,7 +136,8 @@ More on the CLI: [docs/cli.md](docs/cli.md).
 
 ## Checking installation
 
-Open the PFU keymap tool. You should see the version number, `IKAROSU`, `PLEASE USE`, and `VIAL.ROCKS`.
+Open the PFU keymap tool. You should see the version number, `IKAROSU`, `.TEAMMIRAE`, and `.COM`. (The screenshot
+below is from an earlier build, which showed `PLEASE USE` and `VIAL.ROCKS`.)
 
 <p align="center"><img src="docs/images/official-tool-ikarosu.png" width="600" alt="PFU's HHKB Keymap Tool showing the keymap of a keyboard running ikarosu: the number row reads A 2 . 0 0, the Q row IKAROSU, the A row PLEASE USE, the Z row VIAL.ROCKS, and every other key is blank"></p>
 

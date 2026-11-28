@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ikarosu remap</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>ikarosu remap</h1>
+  <p class="sub">Keymap editor for the HHKB Professional HYBRID Type-S (JIS) running ikarosu. Changes are staged here and
+    sent in one batch; the keyboard asks you to confirm by holding <b>A S D F</b>.</p>
+</header>
+
+<section id="bar">
+  <button id="connect">Connect keyboard</button>
+  <span id="status">Not connected. Needs Chrome or Edge (WebHID).</span>
+</section>
+
+<section id="layers"></section>
+<section id="board"></section>
+
+<section id="panel">
+  <div id="palette-wrap">
+    <h2 id="sel-title">Select a key on the board</h2>
+    <label class="shift"><input type="checkbox" id="shift"> With Shift (sends Shift + key, e.g. Shift+2)</label>
+    <div id="palette"></div>
+    <div class="hex"><input id="hex" placeholder="any VIA keycode, e.g. 0x7E12"><button id="hex-set">Stage</button></div>
+  </div>
+  <div id="staged-wrap">
+    <h2>Staged changes <span id="count"></span></h2>
+    <ul id="staged"></ul>
+    <div class="actions">
+      <button id="send" disabled>Send to keyboard</button>
+      <button id="discard">Discard all</button>
+      <button id="export">Export</button>
+      <label class="file">Import <input type="file" id="import" accept=".json,application/json"></label>
+    </div>
+  </div>
+</section>
+
+<dialog id="confirm">
+  <h2>Confirm on the keyboard</h2>
+  <p>Hold <b>A S D F</b> together, with every other key released, for <b>2 seconds</b>.</p>
+  <p class="small">The blue LED blinks slowly while the keyboard waits, stays on while you hold the keys, and blinks
+    fast once Vial is unlocked. The four letters type into whatever has focus, so this page is a good place. If a
+    program asks for this when you didn't start anything, don't do it.</p>
+  <progress id="hold" max="50" value="0"></progress>
+  <p id="confirm-msg" class="small"></p>
+  <button id="confirm-cancel">Cancel</button>
+</dialog>
+
+<footer>
+  <p>Works offline: it talks to the keyboard only (WebHID), nothing is sent anywhere else. Same file format as
+    <code>ikarosu remap</code>. Source: <a href="https://github.com/team-mirae/ikarosu/tree/main/remap-app">ikarosu/remap-app</a>.</p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -34,11 +34,12 @@ static void put_row(uint8_t km[128], int first, const char *s) {
     for (int i = 0; s[i]; i++) km[first - i] = usage_of(s[i]);
 }
 
-/* What GetKeymap reports for every profile and layer: a notice, not a keymap (keymaps are edited in Vial).
+/* What GetKeymap reports for every profile and layer: a notice, not a keymap (keymaps are edited with ikarosu's
+ * remap tool or Vial).
  *   number row from 1:   the version, e.g. "a2.00"
  *   Q row from Q:        "ikarosu"
- *   A row from A:        "please_use"
- *   Z row ending at ろ:  "vial.rocks"
+ *   A row from A:        ".teammirae"
+ *   , . / ろ:            ".com"
  * PFU positions (69 = Esc ... 1 = Right): 1 = 68, Q = 53, A = 39, ろ = 16. Digits and '.' are keypad keys; the
  * '_' and every other key are 0x00 (blank). */
 void pfu_banner(const uint8_t app_version[4], uint8_t km[128]) {
@@ -48,8 +49,8 @@ void pfu_banner(const uint8_t app_version[4], uint8_t km[128]) {
     memset(km, 0, 128);
     put_row(km, 68, ver);
     put_row(km, 53, "ikarosu");
-    put_row(km, 39, "please_use");
-    put_row(km, 16 + 9, "vial.rocks");
+    put_row(km, 39, ".teammirae");
+    put_row(km, 19, ".com"); /* , . / ろ = 19 18 17 16 */
 }
 
 static void put_str(uint8_t *dst, const char *s, size_t n) {
@@ -106,8 +107,11 @@ int pfu_handle_report(const pfu_identity_t *id, uint8_t dipsw, const uint8_t *re
         return 3;
     }
 
-    case 0xE0: /* FirmupModeChange: only the bare request is accepted, as on stock */
-        if (chunk == 0 && len == 0) {
+    case 0xE0: /* FirmupModeChange: only the bare request is accepted, as on stock, and only after the user
+                * confirmed it on the keyboard (presence chord: A S D F held for 2 s, docs/presence.md) */
+        if (chunk == 0 && len == 0 && !pfu_e0_allowed()) {
+            reply(replies, 0, cmd, PFU_STATUS_PRESENCE, 0, 0);
+        } else if (chunk == 0 && len == 0) {
             reply(replies, 0, cmd, 0, 0, 0);
             *action = PFU_ACTION_ENTER_UPDATER;
         } else {

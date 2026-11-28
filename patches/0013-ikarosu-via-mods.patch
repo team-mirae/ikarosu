@@ -1,0 +1,32 @@
+diff -ruN a/dmk_core/features/vial.c b/dmk_core/features/vial.c
+--- a/dmk_core/features/vial.c	2026-11-28 11:32:30
++++ b/dmk_core/features/vial.c	2026-11-28 11:32:30
+@@ -155,24 +155,10 @@
+ }
+ 
+ static uint8_t from_via_mods(uint8_t via_mod) {
+-    uint8_t dmk_mod = 0;
+-    if (via_mod & 0x01)
+-        dmk_mod |= MOD_LCTRL;
+-    if (via_mod & 0x02)
+-        dmk_mod |= MOD_LSHIFT;
+-    if (via_mod & 0x04)
+-        dmk_mod |= MOD_LALT;
+-    if (via_mod & 0x08)
+-        dmk_mod |= MOD_LGUI;
+-    if (via_mod & 0x11)
+-        dmk_mod |= MOD_RCTRL;
+-    if (via_mod & 0x12)
+-        dmk_mod |= MOD_RSHIFT;
+-    if (via_mod & 0x14)
+-        dmk_mod |= MOD_RALT;
+-    if (via_mod & 0x18)
+-        dmk_mod |= MOD_RGUI;
+-    return dmk_mod;
++    // ikarosu (port of upstream dmk's fix): VIA bit 4 selects the side, bits 0..3 select Ctrl/Shift/Alt/GUI.
++    // The old tests (via_mod & 0x12 etc.) also matched left-hand bits: LSFT(kc) was stored with both Shifts.
++    uint8_t mask = via_mod & 0x0F;
++    return (via_mod & 0x10) ? (uint8_t)(mask << 4) : mask;
+ }
+ 
+ // Helper function to map DMK 32-bit keycodes to VIA 16-bit keycodes

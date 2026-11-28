@@ -177,9 +177,28 @@ impl Pfu {
         Ok(Info::parse(&r))
     }
 
-    /// E0: the application hands over to PFU's updater (Bank 1) and resets.
+    /// E0: the application hands over to PFU's updater (Bank 1) and resets. ikarosu builds from the presence
+    /// chord on (docs/presence.md) answer status 2 until the user holds A S D F for 2 s: the request is sent
+    /// again every 500 ms for up to 60 s. Other firmware answers 0 at once.
     pub fn enter_updater(&self) -> Result<()> {
-        self.ok(0xE0, 0, &[], Duration::from_secs(3)).map(|_| ())
+        let start = Instant::now();
+        let mut told = false;
+        loop {
+            self.write(0xE0, 0, &[])?;
+            let r = self.read(0xE0, Duration::from_secs(3))?;
+            match r[3] {
+                0 => return Ok(()),
+                2 if start.elapsed() < Duration::from_secs(60) => {
+                    if !told {
+                        println!("confirm on the keyboard: hold A S D F (and nothing else) for 2 seconds");
+                        told = true;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                2 => bail!("E0 not confirmed on the keyboard within 60 s (hold A S D F, nothing else, for 2 s)"),
+                _ => bail!("keyboard refused 0xE0 (reply {})", hex(&r[..6])),
+            }
+        }
     }
 
     /// E1–E3: send the whole container to PFU's updater.

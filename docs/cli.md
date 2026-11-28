@@ -12,7 +12,8 @@ cargo build --release --manifest-path cli/Cargo.toml     # -> cli/target/release
 | `ikarosu list` | Lists connected HHKB Hybrids: type, revision, **serial**, versions, application/updater. Read-only (sends only `0x02`). |
 | `ikarosu flash <file> --target <serial> [--yes \| --ignore-warnings] [--official <file>]` | Installs a `.hfb`. Back to stock = flash your copy of PFU's `HHKB820_FW_JP_A249.hfb`. |
 | `ikarosu build --target <serial> [--version <commit\|tag\|number>] [--variant main\|recovery]` | Builds ikarosu for one keyboard (below). Sends nothing to a keyboard, except `0x02` when the serial isn't in `local/`. |
-| `ikarosu reset-keymap --target <serial>` | Resets Vial's stored keymap, macros and combos to the build's defaults (VIA command `0x0A`; dmk has no `0x06`). Calibration is untouched. Refuses on firmware without VIA (stock, the recovery image). |
+| `ikarosu remap --target <serial> <file>` / `--dump` | Changes keys in one batch from an `ikarosu-remap/1` file (as the remap app exports: `{"format": "ikarosu-remap/1", "changes": [{"layer", "row", "col", "keycode": "0x0004"}]}`), writing only what differs: unlocks Vial (the A S D F chord), writes, reads every key back, and fails with the keys that didn't stick (run it again to retry). `--dump` prints the whole keymap in that format. |
+| `ikarosu reset-keymap --target <serial>` | Resets Vial's stored keymap, macros and combos to the build's defaults (VIA command `0x0A`; dmk has no `0x06`). Unlocks Vial first: on ikarosu that's the A S D F chord ([presence.md](presence.md)); it prompts and waits 60 s. Calibration is untouched. Refuses on firmware without VIA (stock, the recovery image). |
 
 ## `build`
 
@@ -72,6 +73,12 @@ PFU's official file installs without questions.
 
 ikarosu builds carry a manifest in Bank 2 (`ikarosu_manifest` in `pfu_usb.c`: bound type, revision, serial,
 presented VID:PID, country code, override flag), which is what these checks read.
+
+## Presence (E0)
+
+ikarosu builds from the presence chord on answer E0 with status 2 until you hold A S D F (nothing else) for 2 s
+on the keyboard ([presence.md](presence.md)). `flash` then prints `confirm on the keyboard: …` and sends E0 again
+every 500 ms for up to 60 s. Older builds, stock and dmk accept E0 at once.
 
 ## The update
 

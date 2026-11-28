@@ -9,7 +9,8 @@ stock and the pitfalls already hit on real hardware. Tested on macOS only.
 ## Hardware rules
 
 - **Never send anything to a keyboard without the user's OK**: no flashing, vendor commands, VIA/Vial writes or
-  tide requests. Read-only `0x02` (`ikarosu list`, `tools/kbid.py`) is fine.
+  tide requests. Gated actions (E0, tide pairing, Vial writes) also need the user's A S D F chord on the keyboard
+  ([docs/presence.md](docs/presence.md)): ask them to hold it; never ask for it unprompted. Read-only `0x02` (`ikarosu list`, `tools/kbid.py`) is fine.
 - **Experimental firmware goes to the test keyboard only** ([docs/test-keyboard.md](docs/test-keyboard.md)):
   identify it by its PFU serial (`local/test-keyboard.json`, gitignored) and pass it with `--target`.
 - **Production keyboards get stable builds only** ([docs/stable.md](docs/stable.md)): a unit file in `local/` with
@@ -29,12 +30,12 @@ stock and the pitfalls already hit on real hardware. Tested on macOS only.
 |---|---|
 | `third_party/dmk` | dmk submodule (pinned); never edited in place |
 | `patches/` | our changes to dmk, applied at build time (`0007` = no automatic sleep, `0011` = size trim, etc.) |
-| `recovery/keyboard/` | our modules: PFU vendor channel, calibration, tide, ANSI mode, USB identity |
+| `recovery/keyboard/` | our modules: PFU vendor channel, calibration, presence chord, tide v2 (crypto), ANSI mode, Vial gate, USB identity |
 | `recovery/keymap/` | default keymaps and the generators for them and for Vial's definition |
 | `recovery/tests/run_tests.py` | host tests for the PFU protocol, tide and the built images |
 | `scripts/build.sh` | builds `build/ikarosu-recovery-jis.hfb`; `IKAROSU_VARIANT=main` for the feature build |
 | `cli/` | `ikarosu` CLI: `list`, `build`, `flash`, `reset-keymap` ([docs/cli.md](docs/cli.md)) |
-| `tools/` | Python helpers (`kbid.py`, `tide.py`, `calib.py`, …) |
+| `tools/` | Python helpers (`kbid.py`, `tide.py` for tide v2, …) |
 | `tide/ikarosu.json` | bada-tide translator for this firmware ([docs/tide.md](docs/tide.md)) |
 | `docs/` | design notes, hardware log, calibration, USB identity, ANSI mode, stable builds |
 | `docs/optimization.md` | flash/RAM savings done and the ranked candidates left |

@@ -1,26 +1,46 @@
-# bada-tide: the ikarosu side
+# bada-tide v2: the ikarosu side
 
-bada-tide lets a bada harness talk to the keyboard directly. The spec is bada's
-(`docs/bada-tide-v1.md` in team-mirae/bada); this page is the keyboard side ikarosu implements.
-ikarosu's translator is [`tide/ikarosu.json`](../tide/ikarosu.json): copy it to bada's settings folder,
-`tide/ikarosu.json` (macOS: `~/Library/Application Support/bada/tide/`), to turn tide on.
+bada-tide lets a bada harness (an IME) talk to the keyboard directly: it learns the language keys
+(半角/全角, 無変換, 変換, カタカナ, 英数, かな, Caps Lock) as they happen and can take them out of the normal
+keyboard reports. v1 was bada's open contract (`docs/bada-tide-v1.md` in team-mirae/bada), and any program
+on the computer could claim the link. **v2 (this page) accepts only paired harnesses** and encrypts what the
+keyboard sends. ikarosu no longer speaks v1. Main build only (`IKAROSU_TIDE`).
 
-`tools/tide.py` opens the channel with hidapi, which on macOS takes it exclusively: while it runs, a bada
-harness can't renew its lease. Quit bada (or remove the translator) before using it. Main build only (`IKAROSU_TIDE`); the recovery image has none of it.
+Hardware check: `tools/tide.py` (`--pair`, then a session, `--events`, `--take`, `--unpair`). It opens the
+channel with hidapi, which on macOS takes it exclusively: quit bada while it runs.
+
+## Security model
+
+- **Pairing needs the presence chord** ([presence.md](presence.md)): A S D F held 2 s, nothing else. The harness
+  generates a random 256-bit key K and sends it to the keyboard. That is computer-to-keyboard (an output report),
+  which other programs can't read. The keyboard keeps up to 4 keys in EEPROM (`0x08081700`); no command reads
+  them back.
+- **Every session is a fresh challenge-response.** `hello` gets a random keyboard nonce, and `auth` proves the
+  harness holds K with an HMAC-SHA-256 tag. Both sides derive two session keys from K and the two nonces.
+- **Every request is authenticated:** a counter that must increase, and a truncated HMAC tag. Recordings can't
+  be replayed and requests can't be forged.
+- **Everything the keyboard sends during a session is encrypted** with ChaCha20: key events and state replies.
+  Input reports reach every program that has the interface open, so this is what stops a silent observer.
+- **Symmetric 256-bit keys only.** Against quantum computers (Grover) that leaves about 128-bit security. No
+  RSA or ECC is involved.
+- **What it can't do:** a program running as the same user can read the key bada stores, unless the operating
+  system protects it. On macOS bada keeps K in the Keychain, readable only by its own signed binary. On Windows
+  (DPAPI) and Linux (a user-only file), any process of the same user can read it. Pairing itself still needs
+  your hand on the keyboard.
+- **Still RAM only:** leases, sessions, take, events. Only the pairing keys are stored.
 
 ## Rules
 
-- **Stateless.** Nothing tide sends is stored: no flash or EEPROM write, no pairing. Everything is in
-  RAM and is gone after an unplug, a power cycle or a reset.
-- **A lease, not a switch.** `hello` starts a 3 s lease; every `state` renews it. A harness sends
-  `state` at least once a second and on every change. If it stops (crash, quit, unplug) the lease runs
-  out and the keyboard behaves as if tide had never been used. There is no "off" message to forget.
-- **Complete, idempotent messages.** `state` carries the whole state; sending anything twice gives the
-  same result. No sequence numbers or session IDs survive anything.
-- **Recognition doesn't depend on tide.** A harness finds the keyboard by its USB descriptors (PFU
-  vendor interface, usage page 0xFF00/0x01, 64-byte reports) and sends `hello` after every connect.
-- **Tide reaches nothing else.** It cannot update firmware, write the keymap or change settings; those
-  stay on their own paths (E0 handoff, Vial).
+- **A lease, not a switch.** `auth` starts a 3 s lease; every `state` renews it. A harness sends `state` at
+  least once a second and on every change. If it stops, the lease runs out and the keyboard behaves as if tide
+  had never been used.
+- **Complete messages.** `state` carries the whole state.
+- **Tide reaches nothing else.** It cannot update firmware, write the keymap or change settings.
+- **Refused while it can't be honest:** in ANSI compatibility mode, and while output goes to Bluetooth (the USB
+  computer must not see keys typed into the Bluetooth host). The lease ends, and `hello` answers 4 until it's
+  over.
+- **Backstop.** Any other vendor command (PFU's keymap tool, `ikarosu list`/`flash`) ends the lease at once,
+  and `hello` answers 4 for 10 s.
 
 ## Conflicts: checks before the link
 
@@ -50,46 +70,41 @@ A check only reads the list of running programs; it never touches the other prog
 
 ## Wire format
 
-On the PFU vendor interface, framed like the keymap tool's commands (`AA AA <cmd> <sub> <len> ...`,
-replies `55 55 <cmd> <status> <sub> <len> ...`, 64 bytes), command `0xF1`:
+On the PFU vendor interface, framed like the keymap tool's commands (`AA AA <cmd> <sub> <len> ...`; replies
+`55 55 <cmd> <status> <sub> <len> ...`; 64-byte reports), command `0xF1`. Multi-byte numbers are little-endian.
+`HMAC` is HMAC-SHA-256; `[a..b]` takes bytes a to b−1.
 
 | Request | Meaning | Reply data |
 |---|---|---|
-| `AA AA F1 01 02 <major> <minor>` | hello: start or renew the lease | `<major> <minor> <features> <lease ms LE16> 00` |
-| `AA AA F1 02 04 <mode> <profile> <caps> <take>` | state: the harness's full state; renews the lease (len 3 = take nothing) | `<mode> <profile> <caps> <take> <remaining ms LE16>` |
-| `AA AA F1 03 00` | status: read-only, does not renew | `<active> <remaining ms LE16> <mode> <profile> <caps> <take>` |
-| (from the keyboard) `55 55 F1 00 10 09 ...` | key event, sent unasked while a lease holds | `<usage> <edge> <mods> <seq> <time ms LE32> <flags>` |
+| `AA AA F1 20 20 <K 32>` | pair: store K. Status 5 until the presence chord confirms it; retry every 500 ms | `<slot>` |
+| `AA AA F1 21 00` | unpair all (presence chord): erase every key, end the lease | — |
+| `AA AA F1 01 12 02 00 <Nh 16>` | hello: a new challenge (Nh random from the harness) | `<major> <minor> <features> <lease ms 16> <Nk 16> <Nh[0..4]>` |
+| `AA AA F1 02 11 <slot> <tag 16>` | auth: `tag = HMAC(K, "tide-auth" ‖ Nk ‖ Nh)[0..16]` | `<remaining ms 16>` |
+| `AA AA F1 03 14 <ctr 32> <mode> <profile> <caps> <take> <tag 12>` | state: `tag = HMAC(Kmac, 03 ‖ ctr ‖ mode profile caps take)[0..12]`; `ctr` starts at 1 and must increase | `E_R(<mode> <profile> <caps> <take> <remaining ms 16>)` |
+| (from the keyboard) `55 55 F1 00 10 0C <seq 32> E_E(...)` | key event, sent unasked while a lease holds | `E_E(<usage> <edge> <mods> <time ms 32> <flags>)` |
 
-- Status: 0 ok; 1 unsupported (another major in `hello`, an unknown sub-command); 2 no lease (`state`
-  before `hello` or after expiry: send `hello`); 3 bad value; 4 blocked (see the backstop below).
-- Key events: a language key or Caps Lock (HID usages `35` 半角/全角, `8B` 無変換, `8A` 変換, `88` カタカナ,
-  `91` 英数, `90` かな, `39` Caps Lock) went down (`edge` 1) or up (0), as the keyboard sent it after the
-  keymap (so remaps follow; ikarosu builds have no mod-tap or combos). `mods` is the report's modifier byte at that moment;
-  `seq` counts from 0 after each `hello`; `time` is the keyboard's clock; `flags` bit 0 = events were
-  dropped before this one. A 6-event RAM queue; when full the oldest is dropped. The queue is emptied by
-  `hello` and when the lease ends. Events wait behind any reply in flight, so they never split one.
-  A taken key still produces its events.
-- **Take.** `take` names the language keys the harness takes while the lease holds: bit 0 半角/全角, 1 無変換,
-  2 変換, 3 カタカナ, 4 英数, 5 かな, 6 Caps Lock (bit 7 must be 0). Taken keys are left out of the USB keyboard
-  reports, so the OS never sees them twice; they reach the harness only as events. It is part of every
-  `state`, so the harness restates it each second; when the lease ends (expiry, backstop, unplug) nothing is
-  taken and the keys go back to the OS. A key held across that moment reaches the OS with the next report.
-- **Backstop.** Any other vendor command (the HHKB Keymap Tool's, `ikarosu list`/`flash`) ends the lease
-  at once, and `hello` answers 4 (blocked) until 10 s after the last such command. RAM only, like the rest.
-- **Refusal.** While the main build's ANSI compatibility mode is on ([ansi-mode.md](ansi-mode.md)), the lease
-  ends at once and `hello` answers 4 (blocked) until the mode ends. The harness retries as it does after the
-  backstop.
+- **Session keys:** `Kmac = HMAC(K, "tide-mac" ‖ Nk ‖ Nh)`, `Kenc = HMAC(K, "tide-enc" ‖ Nk ‖ Nh)`.
+- **Encryption:** `E_R(x)` and `E_E(x)` are x XOR ChaCha20 (RFC 8439, block counter 0) with key `Kenc` and nonce
+  `<'R' or 'E'> 00 00 00 <ctr or seq, 32-bit> 00 00 00 00`.
+- **Status:** 0 ok; 1 unsupported (another major, unknown sub-command, no randomness); 2 no session (state)
+  or no challenge (auth); 3 bad value (also: all 4 slots used, or a length beyond the report); 4 blocked
+  (backstop or refusal); 5 presence chord needed; 6 authentication failed (wrong key or tag, replayed counter).
+- **hello** doesn't end a running session. It replaces the pending challenge, and each challenge allows one
+  `auth` try. The reply echoes `Nh[0..4]`, so a harness can tell its own challenge from someone else's (replies
+  reach every client) and retry if it was replaced.
+- **Key events:** a language key or Caps Lock went down (`edge` 1) or up (0), as sent after the keymap; `mods`
+  is the report's modifier byte at that moment; `seq` counts from 0 per session; `flags` bit 0 = events were
+  dropped before this one. There is a 6-event RAM queue.
+- **Take:** bit 0 半角/全角, 1 無変換, 2 変換, 3 カタカナ, 4 英数, 5 かな, 6 Caps Lock (bit 7 must be 0). Taken keys are
+  left out of the USB keyboard reports while the lease holds.
 - `mode`: 0 muhenkan, 1 henkan. `profile`: index in the harness's cycle, `0xFF` none. `caps`: bit 0 on.
-- When the lease ends the stored state goes back to muhenkan / none / off.
-- `features` (v1.0): bit 0 `key` events, bit 1 keyboard-side tap/hold, bit 2 indicator, bit 3 layer.
-  bit 4 take. Now: bits 0 and 4.
+- `features` (v2.0) `0x31`: bit 0 key events, bit 4 take, bit 5 paired sessions with encryption.
 
-## Steps (one feature per flash)
+## Steps
 
-1. Lease, `hello`, `state`, `status`. Done.
-2. `key` events, and the backstop. Done.
-3. `take`: language keys left out of the normal HID reports while a lease holds. Done.
-4. Later: indicator or layer, keyboard-side tap/hold.
+1. v1: lease, key events, backstop, take (2026-11-27). Superseded.
+2. v2: pairing with the presence chord, authenticated sessions, encrypted events; v1 removed (2026-11-28).
+3. bada: v2 support in the harness (bada repository), then its contract document.
 
-Code: `recovery/keyboard/modules/pfu/ikarosu_tide.c`; host tests: `recovery/tests/run_tests.py` [10];
-hardware check: `tools/tide.py`.
+Code: `recovery/keyboard/modules/pfu/ikarosu_tide.c`, `ikarosu_crypto.c`; host tests:
+`recovery/tests/run_tests.py` [10]–[12]; hardware check: `tools/tide.py`.

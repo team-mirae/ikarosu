@@ -79,8 +79,10 @@ def main():
         ],
         "layouts": {"keymap": keymap},
     }
-    OUT.write_text(json.dumps(definition, ensure_ascii=False, indent=1) + "\n")
-    print(f"wrote {OUT.relative_to(ROOT)}")
+    text = json.dumps(definition, ensure_ascii=False, indent=1) + "\n"
+    OUT.write_text(text)
+    (ROOT / "remap-app/layout.json").write_text(text)  # the remap app draws the board from the same definition
+    print(f"wrote {OUT.relative_to(ROOT)} and remap-app/layout.json")
 
 
 if __name__ == "__main__":

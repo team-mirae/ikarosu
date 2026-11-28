@@ -354,3 +354,30 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   Installed on the test keyboard with `ikarosu flash` (tide paused). docs/optimization.md.
 - User: everything works so far, including Bluetooth (profile selected over USB power). Not marked stable yet;
   the Vial keymap save path (live payload, re-hash before commit) has no explicit persistence test logged yet.
+
+## 2026-11-28: presence chord, tide v2, state reporting removed (uncommitted build)
+
+- Main build (Bank 2 56,400 B): A S D F presence chord gating E0, tide pairing and Vial writes; bada-tide v2 (paired
+  HMAC sessions, encrypted events; v1 removed); `0xF0` diagnostics, Vial's matrix query and dmk's VIA custom handler
+  removed (docs/presence.md, docs/tide.md). Installed on the test keyboard from `b299325` (no chord yet then).
+- Reinstalled the same image with `ikarosu flash` to test the E0 gate: the CLI printed the chord prompt, the user
+  held A S D F, E0 was accepted and the install completed (keyboard back as A2.00, same serial). **E0 presence gate
+  verified on hardware.**
+- Pairing sub-commands moved from 0x10/0x11 to 0x20/0x21: the first pairing succeeded on the keyboard, but its
+  `55 55 F1 00 10 …` reply was indistinguishable from a key event (sub 0x10) and `tools/tide.py` dropped it,
+  orphaning the slot. Rebuilt and reinstalled (chord again); unpair-all (chord) erased the orphan.
+- **Tide v2 on hardware** (bada stopped, `tools/tide.py`): pair (chord) → slot 0; hello v2.0, features 0x31; auth
+  (HMAC challenge-response) ok; encrypted state reply decrypts; 3 renewals, then expiry → no session. `--events`:
+  英数, かな, 半角/全角, カタカナ and Caps Lock (Fn+Tab) down/up events decrypted correctly, sequence numbers contiguous,
+  no drops. A stray LCmd press produced no event, as designed (not a language key).
+- Seen: the first chord attempt for unpair and for pair each timed out after 60 s, and the retry succeeded both
+  times. Possibly prompt timing (the user saw the request late); not yet explained.
+- Every-key check (keyboard-health-check, HID mode, rebuilt with duplicate suppression and the Mac 英数/かな keys):
+  every key registers once per press, 英数 (0x91), かな (0x90), カタカナ (0x88), 半角/全角 (0x35), ろ, ¥ included; media
+  key (Fn layer) as consumer Play/Pause; no chatter. bada stopped, so nothing was taken.
+- Vial via vial.rocks didn't work in practice: every remap needed a chord and none stuck, with the blue LED still
+  blinking after the chord. Cause: the grant waited 10 s for vial.rocks' next write, which takes longer to pick in
+  its UI. Fix: the chord unlocks Vial at once (`presence_grant_hook`). Also: ikarosu's own remap app
+  (`remap-app/`, Vercel project `ikarosu-remap`) and `ikarosu remap`, and patches/0013 (dmk's `from_via_mods` fix,
+  so LSFT(kc) reads back as written). Splash: `.teammirae` on the A row, `.com` on , . / ろ.
+- Pending: install that build; remap app and `ikarosu remap` on hardware.

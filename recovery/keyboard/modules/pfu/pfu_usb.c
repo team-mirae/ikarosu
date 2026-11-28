@@ -239,7 +239,82 @@ volatile bool usb_mounted = false;
  * dmk keeps the full bitmap next to its 6 slots (patches/0003), one snapshot per queued report. */
 #ifdef IKAROSU_TIDE
 #include "ikarosu_tide.h"
+#include "ikarosu_presence.h"
 static uint32_t tide_now(void) { return (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS); }
+
+/* Tide is refused while ANSI mode is on or output goes to Bluetooth (the USB host must not see keys typed into
+ * the Bluetooth host). Called from ANSI mode's key hooks and from the USB task. */
+void ikarosu_tide_sync(void) {
+    extern bool ikarosu_ansi_on(void);
+    extern bool hhkb_hybrid_output_bluetooth(void);
+    int refuse = ikarosu_ansi_on() || hhkb_hybrid_output_bluetooth();
+    taskENTER_CRITICAL();
+    ikarosu_tide_refuse(refuse);
+    taskEXIT_CRITICAL();
+}
+
+/* Pairing slots: TIDE_SLOTS x (magic word + 32-byte key) at 0x08081700, after dmk's settings record (0x1500) and
+ * above PFU's profile shortcut maps (0x1400 + p * 0x100, p = 0-2); zero on stock units. */
+#include "ec_settings.h"
+#define PAIR_BASE 0x08081700UL
+#define PAIR_MAGIC 0x50444954UL /* 'TIDP' */
+_Static_assert(USER_EEPROM_ADDR + sizeof(hhkb_eeprom_cal_t) <= PAIR_BASE, "pairing slots overlap dmk's settings");
+_Static_assert(PAIR_BASE + TIDE_SLOTS * 36U <= 0x08081800UL, "pairing slots past the EEPROM");
+static void eeprom_write_word(uint32_t addr, uint32_t value);
+
+int ikarosu_pair_load(unsigned slot, uint8_t key[32]) {
+    if (slot >= TIDE_SLOTS) return 0;
+    const volatile uint32_t *p = (const volatile uint32_t *)(PAIR_BASE + slot * 36U);
+    if (p[0] != PAIR_MAGIC) return 0;
+    uint32_t any = 0;
+    for (int i = 0; i < 8; i++) {
+        uint32_t w = p[1 + i];
+        any |= w;
+        memcpy(key + 4 * i, &w, 4);
+    }
+    return any != 0;
+}
+
+int ikarosu_pair_store(unsigned slot, const uint8_t key[32]) {
+    if (slot >= TIDE_SLOTS) return 0;
+    uint32_t base = PAIR_BASE + slot * 36U, any = 0;
+    eeprom_write_word(base, 0); /* invalid while the key is written */
+    for (int i = 0; i < 8; i++) {
+        uint32_t w;
+        memcpy(&w, key + 4 * i, 4);
+        any |= w;
+        eeprom_write_word(base + 4U + 4U * i, w);
+    }
+    if (any) eeprom_write_word(base, PAIR_MAGIC);
+    for (int i = 0; i < 8; i++) {
+        uint32_t w;
+        memcpy(&w, key + 4 * i, 4);
+        if (((const volatile uint32_t *)(base + 4U))[i] != w) return 0;
+    }
+    return 1;
+}
+
+/* STM32L072 true random number generator (clocked from HSI48, which USB runs on). */
+int ikarosu_random(uint8_t *out, unsigned n) {
+    RCC->AHBENR |= RCC_AHBENR_RNGEN;
+    RNG->CR |= RNG_CR_RNGEN;
+    while (n) {
+        uint32_t spins = 0;
+        while (!(RNG->SR & RNG_SR_DRDY))
+            if (++spins > 100000U || (RNG->SR & (RNG_SR_SECS | RNG_SR_CECS))) return 0;
+        uint32_t v = RNG->DR;
+        unsigned k = n < 4 ? n : 4;
+        memcpy(out, &v, k);
+        out += k;
+        n -= k;
+    }
+    return 1;
+}
+
+extern int ikarosu_presence_request(presence_kind_t kind, uint32_t tag);
+int ikarosu_tide_presence(int unpair, uint32_t tag) {
+    return ikarosu_presence_request(PRESENCE_PAIR, unpair ? 0xFFFFFFFFUL : tag);
+}
 #endif
 
 bool ikarosu_usb_send_keyboard(const USB_HID_KeyboardReport_TypeDef *r) {
@@ -348,9 +423,10 @@ void tide_flush_events(void) {
     if (s_tx_count || s_handoff_pending || !tud_mounted() || !tud_hid_n_ready(2)) return;
     uint8_t report[PFU_REPORT_LEN];
     int got;
-    taskENTER_CRITICAL();
+    ikarosu_tide_sync();
+    vTaskSuspendAll(); /* the keyboard task queues events; ChaCha20 runs here, so not a critical section */
     got = ikarosu_tide_next_event(report, tide_now());
-    taskEXIT_CRITICAL();
+    xTaskResumeAll();
     if (got) tud_hid_n_report(2, 0, report, PFU_REPORT_LEN);
 }
 #endif
@@ -358,27 +434,20 @@ void tide_flush_events(void) {
 static void vendor_request(const uint8_t *buf, uint16_t len) {
     if (s_tx_count || s_handoff_pending) return; /* the tool waits for each reply */
     uint8_t replies[PFU_MAX_REPLIES * PFU_REPORT_LEN];
-    extern int ikarosu_diag_handle(const uint8_t *req, uint8_t *reply);
 #ifdef IKAROSU_TIDE
     if (len >= 5) {
         int tide;
-        taskENTER_CRITICAL();
-        tide = ikarosu_tide_handle(buf, s_tx[0], tide_now());
-        taskEXIT_CRITICAL();
+        vTaskSuspendAll(); /* keeps the keyboard task out; the HMACs take a few ms, so interrupts stay on */
+        tide = ikarosu_tide_handle(buf, len, s_tx[0], tide_now());
+        xTaskResumeAll();
         if (tide) {
-            s_tx_head = 0; /* bada-tide, 0xF1 (docs/tide.md): RAM-only lease, nothing stored */
+            s_tx_head = 0; /* bada-tide v2, 0xF1 (docs/tide.md): paired sessions; only pairing keys are stored */
             s_tx_count = 1;
             vendor_flush();
             return;
         }
     }
 #endif
-    if (len >= 5 && ikarosu_diag_handle(buf, s_tx[0])) { /* read-only diagnostics, 0xF0 */
-        s_tx_head = 0;
-        s_tx_count = 1;
-        vendor_flush();
-        return;
-    }
 #ifdef IKAROSU_TIDE
     taskENTER_CRITICAL(); /* backstop: someone else uses the channel (keymap tool, CLI): end any lease */
     ikarosu_tide_other_command(tide_now());
@@ -395,6 +464,12 @@ static void vendor_request(const uint8_t *buf, uint16_t len) {
     }
     vendor_flush();
 }
+
+/* E0 needs the presence chord (docs/presence.md): a refused E0 waits for it, and the request sent again within
+ * 10 s of the chord is accepted. Recovery and main alike: SW6 stays the way back without keys. */
+#include "ikarosu_presence.h"
+extern int ikarosu_presence_request(presence_kind_t kind, uint32_t tag);
+int pfu_e0_allowed(void) { return ikarosu_presence_request(PRESENCE_E0, 0); }
 
 /* Data EEPROM word program, as the stock firmware does it (HAL-style, PELOCK unlock). */
 static void eeprom_write_word(uint32_t addr, uint32_t value) {

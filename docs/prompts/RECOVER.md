@@ -79,7 +79,9 @@ firmware misbehaves.
 ## Step 4: install the recovery image
 
 Tell the user what will happen: the keyboard drops off USB, installs for about a minute and comes back; don't
-type on it meanwhile. With their OK:
+type on it meanwhile. If the keyboard runs a recent ikarosu build, `ikarosu flash` will ask them to hold A S D F
+(nothing else) for 2 seconds on the keyboard to confirm (docs/presence.md); tell them before you start. If the
+keys don't work, use SW6 (step 2) instead. With their OK:
 
 ```sh
 cli/target/release/ikarosu flash build/ikarosu-recovery-<commit>-<serial>-jis.hfb --target <serial>
@@ -103,7 +105,8 @@ Ask the user:
    - an image that isn't for the Hybrid Type-S JIS is refused.
 3. **Keep the recovery image**: nothing more to install.
 
-Install the choice only after the user's OK, then run `ikarosu list` and ask them to check every key.
+Install the choice only after the user's OK (the recovery image asks for the A S D F chord too), then run
+`ikarosu list` and ask them to check every key.
 
 ## Finish
 

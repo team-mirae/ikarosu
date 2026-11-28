@@ -55,7 +55,9 @@ connected by USB shows up in `pmset -g ps`. Otherwise ask the user whether the d
 In order of preference. Each has been used on the test keyboard.
 
 1. **E0 from the running image**: the official HHKB Keymap Tool, or `ikarosu flash`. ikarosu builds keep PFU's
-   identity and accept E0.
+   identity and accept E0 once you confirm it on the keyboard: hold **A S D F** (nothing else) for 2 s
+   ([docs/presence.md](docs/presence.md)). `ikarosu flash` asks and waits. In PFU's tool the first Write fails:
+   hold the chord, then click Write again within 10 s. Older ikarosu builds take E0 without the chord.
 2. **SW6**: unplug, take the batteries out, set DIP SW6 ON, plug in. The image wipes its own vector page and the
    keyboard comes up in PFU's updater. Set SW6 back OFF, then install the official file. Works even when the
    image can't be seen by the tool.
@@ -64,6 +66,12 @@ In order of preference. Each has been used on the test keyboard.
    restoring.
 
 PFU's updater (Bank 1) is never written by ikarosu. Never erase or write it, and never touch option bytes.
+
+## Physical presence
+
+Installing firmware, bada-tide pairing and Vial edits need the **A S D F chord**: all four held, every other key
+released, for 2 s ([docs/presence.md](docs/presence.md)). The keys still type while held, so hold them where
+typing is harmless. If a program asks for the chord when you didn't start anything that needs it, don't do it.
 
 ## Pitfalls we hit
 
@@ -101,7 +109,7 @@ PFU's updater (Bank 1) is never written by ikarosu. Never erase or write it, and
 ### Keymaps and settings
 
 - **A build with more layers keeps the stored keymap** (Vial), so the new layers stay empty and their keys do
-  nothing (seen: Fn+RShift after the ANSI build). `ikarosu reset-keymap` loads the build's defaults; re-apply
+  nothing (seen: Fn+RShift after the ANSI build). `ikarosu reset-keymap` loads the build's defaults (it asks for the A S D F chord to unlock Vial); re-apply
   your edits after.
 - **Only one configurator at a time.** VIA, Vial, the official tool and our scripts on the same keyboard at once
   produce errors.

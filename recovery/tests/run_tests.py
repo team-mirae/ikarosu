@@ -130,6 +130,9 @@ def test_update(core):
     check(act == 1 and r[:6] == bytes.fromhex("5555e0000000"), "E0 acked and requests the Bank 1 handoff")
     act, (r,) = core.req("aaaae00001ff")
     check(act == 0 and r[3] == 1, "E0 with a payload is refused (stock behaviour)")
+    denied = Proto(env={"PROTO_E0_DENY": "1"})
+    act, (r,) = denied.req("aaaae00000")
+    check(act == 0 and r[:6] == bytes.fromhex("5555e0020000"), "E0 without the presence chord: status 2, no handoff")
     for c in ("e1", "e2", "e3", "e4", "e7", "d0"):
         act, (r,) = core.req(f"aaaa{c}0000")
         check(act == 0 and r[2] == int(c, 16) and r[3] == 1, f"{c.upper()} refused in the application")
@@ -147,13 +150,13 @@ def test_fixed_keymap(core, std):
     u = lambda t: [0x00 if c == "_" else 0x63 if c == "." else 0x62 if c == "0" else
                    0x59 + int(c) - 1 if c.isdigit() else 0x04 + ord(c) - 97 for c in t]
     want = bytearray(128)
-    for first, text in ((68, "a2.00"), (53, "ikarosu"), (39, "please_use"), (25, "vial.rocks")):
+    for first, text in ((68, "a2.00"), (53, "ikarosu"), (39, ".teammirae"), (19, ".com")):
         for i, v in enumerate(u(text)):
             want[first - i] = v
     for mode, fn in ((1, 0), (1, 1), (2, 0), (0x11, 0)):
         _, reps = core.req(f"aaaa870002{mode:02x}{fn:02x}")
         got = b"".join(r[6:6 + r[5]] for r in reps)
-        check(got == bytes(want), f"GetKeymap mode {mode:#x} fn {fn}: the banner (1: a2.00 on keypad keys, Q: ikarosu, A: please use, ...ろ: vial.rocks)")
+        check(got == bytes(want), f"GetKeymap mode {mode:#x} fn {fn}: the banner (1: a2.00 on keypad keys, Q: ikarosu, A: .teammirae, , . / ろ: .com)")
 
 
 def test_keymap(std, fn):
@@ -272,11 +275,123 @@ def test_unit():
               "default build keeps the stock PFU identity (no USB identity override)")
 
 
+PFU = ROOT / "recovery/keyboard/modules/pfu"
+
+
+def chacha20(key, nonce, data):
+    """Reference ChaCha20 (RFC 8439), block counter from 0."""
+    import struct
+    out = bytearray()
+    for blk in range((len(data) + 63) // 64):
+        s = [0x61707865, 0x3320646E, 0x79622D32, 0x6B206574, *struct.unpack("<8I", key), blk,
+             *struct.unpack("<3I", nonce)]
+        x = s[:]
+
+        def r(v, n):
+            return ((v << n) | (v >> (32 - n))) & 0xFFFFFFFF
+
+        def q(a, b, c, d):
+            x[a] = (x[a] + x[b]) & 0xFFFFFFFF; x[d] = r(x[d] ^ x[a], 16)
+            x[c] = (x[c] + x[d]) & 0xFFFFFFFF; x[b] = r(x[b] ^ x[c], 12)
+            x[a] = (x[a] + x[b]) & 0xFFFFFFFF; x[d] = r(x[d] ^ x[a], 8)
+            x[c] = (x[c] + x[d]) & 0xFFFFFFFF; x[b] = r(x[b] ^ x[c], 7)
+        for _ in range(10):
+            q(0, 4, 8, 12); q(1, 5, 9, 13); q(2, 6, 10, 14); q(3, 7, 11, 15)
+            q(0, 5, 10, 15); q(1, 6, 11, 12); q(2, 7, 8, 13); q(3, 4, 9, 14)
+        out += struct.pack("<16I", *[(x[i] + s[i]) & 0xFFFFFFFF for i in range(16)])
+    return bytes(a ^ b for a, b in zip(data, out))
+
+
+def test_remap_app():
+    print("[13] remap app")
+    check((ROOT / "remap-app/layout.json").read_bytes() == (ROOT / "recovery/keyboard/vial.json").read_bytes(),
+          "remap-app/layout.json is the firmware's Vial definition (recovery/keymap/gen_vial_json.py writes both)")
+
+
+def test_crypto():
+    print("[10] crypto (SHA-256, HMAC-SHA-256, ChaCha20) against the references")
+    import hashlib
+    import hmac
+    src = BUILD / "crypto_cli.c"
+    src.write_text("""#include <stdio.h>
+#include <string.h>
+#include "ikarosu_crypto.h"
+int main(void) { uint8_t k[32], o[32], n[12] = {0,0,0,9,0,0,0,0x4a,0,0,0,0}, b[100] = {0};
+  for (int i = 0; i < 32; i++) k[i] = (uint8_t)i;
+  ik_sha256_t s; ik_sha256_init(&s); ik_sha256_update(&s, (const uint8_t *)"abc", 3); ik_sha256_final(&s, o);
+  for (int i = 0; i < 32; i++) printf("%02x", o[i]); printf(" ");
+  ik_hmac(k, (const uint8_t *)"tide-", 5, (const uint8_t *)"auth", 4, b, 7, o);
+  for (int i = 0; i < 32; i++) printf("%02x", o[i]); printf(" ");
+  ik_chacha20_xor(k, n, b, 100); for (int i = 0; i < 100; i++) printf("%02x", b[i]); printf("\\n"); return 0; }
+""")
+    exe = BUILD / "crypto_cli"
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", f"-I{PFU}",
+                    "-o", str(exe), str(src), str(PFU / "ikarosu_crypto.c")], check=True)
+    sha, mac, cc = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout.split()
+    check(sha == hashlib.sha256(b"abc").hexdigest(), "SHA-256('abc') matches")
+    check(mac == hmac.new(bytes(range(32)), b"tide-auth" + bytes(7), hashlib.sha256).hexdigest(),
+          "HMAC-SHA-256 over three parts matches")
+    check(cc == chacha20(bytes(range(32)), bytes.fromhex("000000090000004a00000000"), bytes(100)).hex(),
+          "ChaCha20 (two blocks) matches the reference")
+    rfc = chacha20(bytes(range(32)), bytes.fromhex("000000090000004a00000000"), bytes(128))[64:80].hex()
+    check(rfc == "10f1e7e4d13b5915500fdd1fa32071c4", "reference ChaCha20 matches RFC 8439 2.3.2 (block 1)")
+
+
+def test_presence():
+    print("[11] presence chord (A S D F held 2 s, nothing else)")
+    exe = BUILD / "presence_cli"
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-o", str(exe),
+                    str(HERE / "presence_cli.c"), str(PFU / "ikarosu_presence.c")], check=True)
+    p = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+
+    def c(line):
+        p.stdin.write(line + "\n")
+        p.stdin.flush()
+        return p.stdout.readline().strip()
+
+    E0, PAIR, VIAL = 1, 2, 3
+    chord = lambda t, on: [c(f"k {t} {pos} {int(on)}") for pos in (30, 31, 32, 33)]
+    check(c("q 1000 1 0") == "0" and c("l 1000") == "4", "E0 without the chord: refused, waits (LED: slow blink)")
+    chord(1100, True)
+    check(c("l 2000") == "1" and c("q 2000 1 0") == "0", "chord held 0.9 s: not yet")
+    check(c("l 3200") == "2", "held 2 s: the pending E0 is granted (LED: fast blink)")
+    check(c("q 3300 1 0") == "1" and c("q 3301 1 0") == "0", "E0 sent again: allowed once, then refused again")
+    chord(3400, False)
+    c("q 20000 2 7")
+    chord(20100, True)
+    c("k 20200 50 1")  # another key joins the chord
+    check(c("l 23000") == "4", "a fifth key held: no chord")
+    c("k 23100 50 0")
+    check(c("l 25200") == "2" and c("q 25300 2 7") == "1", "back to exactly A S D F for 2 s: pairing granted")
+    chord(25400, False)
+    c("q 40000 2 7")
+    check(c("q 40100 1 0") == "0" and c("l 40100") == "3", "a different request while one waits: conflict")
+    chord(40200, True)
+    check(c("l 42500") == "3" and c("q 42600 2 7") == "0", "the chord during a conflict grants nothing")
+    chord(42700, False)
+    c("q 60000 2 7")
+    check(c("q 60100 2 8") == "0" and c("l 60100") == "3", "pairing with a different key meanwhile: conflict")
+    c("q 80000 3 0")
+    chord(80100, True)
+    check(c("h 81100") == "1000", "unlock progress: ms held")
+    c("l 82200")
+    chord(82300, False)
+    check(c("q 99999 3 0") == "0", "grant expires after 10 s")
+    c("q 120000 1 0")
+    chord(140000, True)
+    check(c("l 142100") == "0", "a request older than 15 s is gone: chord grants nothing")
+    p.stdin.close()
+    p.wait()
+
+
 def test_tide():
-    print("[10] bada-tide (keyboard side, fake clock)")
+    print("[12] bada-tide v2 (paired sessions, fake clock)")
+    import hashlib
+    import hmac
+    import struct
     cli = BUILD / "tide_cli"
-    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-o", str(cli), str(HERE / "tide_cli.c"),
-                    str(ROOT / "recovery/keyboard/modules/pfu/ikarosu_tide.c")], check=True)
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-o", str(cli),
+                    str(HERE / "tide_cli.c"), str(PFU / "ikarosu_tide.c"), str(PFU / "ikarosu_crypto.c")], check=True)
     p = subprocess.Popen([str(cli)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
     def cmd(line):
@@ -288,127 +403,96 @@ def test_tide():
         k, *rest = cmd(f"r {now} {hexstr}")
         return int(k), bytes.fromhex(rest[0]) if rest else b""
 
-    def ev(now):
-        k, *rest = cmd(f"e {now}")
-        return bytes.fromhex(rest[0]) if int(k) else None
+    H = lambda key, *parts: hmac.new(key, b"".join(parts), hashlib.sha256).digest()
+    K = bytes(range(100, 132))
+    pair = lambda key: "aaaaf12020" + key.hex()
 
-    key = lambda now, u, e, m=0: cmd(f"k {now} {u:x} {e:x} {m:x}")
-    hello, status = "aaaaf101020100", "aaaaf10300"
-    state = lambda m, pr, c: f"aaaaf10203{m:02x}{pr:02x}{c:02x}"
-
-    # step 1: the lease
     k, r = t(0, "aaaa020000")
     check(k == 0, "other commands are not tide's")
-    _, r = t(1000, status)
-    check(r[3] == 0 and r[6] == 0, "no lease at boot")
-    _, r = t(1000, state(1, 0, 0))
-    check(r[3] == 2, "state before hello: refused, no lease (status 2)")
-    _, r = t(1000, hello)
-    check(r[:6] == bytes.fromhex("5555f1000106") and r[6:11] == bytes([1, 0, 0x11, 0xB8, 0x0B]),
-          "hello: v1.0, features: key events + take, lease 3000 ms")
-    _, r = t(1000, "aaaaf101020200")
-    check(r[3] == 1 and r[6] == 1, "hello with another major: refused, reply carries ours")
-    _, r = t(1500, state(1, 2, 1))
-    check(r[3] == 0 and r[6:10] == bytes([1, 2, 1, 0]) and r[10] | r[11] << 8 == 3000,
-          "state (len 3, takes nothing): stored, lease renewed")
-    _, r = t(1500, state(2, 0, 0))
-    check(r[3] == 3, "state with a bad mode: refused (status 3)")
-    _, r = t(1500, hello)
-    _, r2 = t(1500, hello)
-    check(r == r2, "hello twice: same reply (idempotent)")
-    _, r = t(4499, status)
-    check(r[6] == 1 and r[7] | r[8] << 8 == 1 and r[9:12] == bytes([1, 2, 1]), "1 ms before expiry: still held, state kept")
-    _, r = t(4500, status)
-    check(r[6] == 0 and r[9:12] == bytes([0, 0xFF, 0]), "lease expired: inactive, state back to muhenkan / none / off")
-    _, r = t(4600, state(1, 0, 0))
-    check(r[3] == 2, "after expiry a state message needs a new hello")
-    _, r = t(0xFFFFFC00, hello)  # 1024 ms before the wrap; status 2048 ms later
-    _, r = t(0x00000400, status)
-    check(r[6] == 1, "lease survives the 32-bit millisecond clock wrapping")
-    _, r = t(0x400, "aaaaf10900")
-    check(r[3] == 1, "unknown sub-command: status 1")
+    _, r = t(10, pair(K))
+    check(r[3] == 5, "pair without the presence chord: status 5")
+    cmd("p 20 1")
+    _, r = t(20, pair(K))
+    check(r[3] == 0 and r[6] == 0 and cmd("n 20")[0] == "1", "pair after the chord: stored in slot 0")
+    _, r = t(21, pair(bytes(32)))
+    check(r[3] == 3, "an all-zero key is refused")
 
-    # step 2: key events
-    t(10000, hello)
-    key(10010, 0x88, 1, 0x02)
-    key(10011, 0x04, 1)            # a letter: not a language key
-    key(10050, 0x88, 0, 0x02)
-    e1, e2, e3 = ev(10060), ev(10060), ev(10060)
-    check(e1 is not None and e1[:6] == bytes.fromhex("5555f1001009") and e1[6:10] == bytes([0x88, 1, 0x02, 0])
-          and int.from_bytes(e1[10:14], "little") == 10010 and e1[14] == 0, "カタカナ down with ⇧: usage, edge, mods, seq 0, time")
-    check(e2 is not None and e2[6:10] == bytes([0x88, 0, 0x02, 1]), "カタカナ up: seq 1")
-    check(e3 is None, "letters are not reported")
-    for u in (0x35, 0x8B, 0x8A, 0x91, 0x90, 0x39):
-        key(10100, u, 1)
-    got = [ev(10100) for _ in range(7)]
-    check([g[6] for g in got[:6]] == [0x35, 0x8B, 0x8A, 0x91, 0x90, 0x39] and got[6] is None,
-          "半角/全角, 無変換, 変換, 英数, かな, Caps Lock reported, in order")
-    for i in range(8):
-        key(10200 + i, 0x90, i & 1)
-    got = [ev(10300) for _ in range(7)]
-    check(got[6] is None and got[0][14] == 1 and all(g[14] == 0 for g in got[1:6])
-          and int.from_bytes(got[0][10:14], "little") == 10202, "queue of 6: oldest two dropped, the next event says so")
-    key(10400, 0x90, 1)
-    t(10400, hello)
-    check(ev(10400) is None, "hello empties the queue")
-    key(10401, 0x90, 1)
-    check(ev(10401)[9] == 0, "hello resets seq to 0")
-    key(10500, 0x90, 1)
-    check(ev(13500) is None, "lease expired: queued events are dropped, nothing sent")
-    key(13600, 0x90, 1)
-    check(ev(13600) is None, "no lease: keys are not queued")
+    def hello(now, nh):
+        _, r = t(now, "aaaaf10112" + "0200" + nh.hex())
+        return r
 
-    # backstop: another program on the channel
-    t(20000, hello)
-    key(20001, 0x90, 1)
-    cmd("o 20010")
-    _, r = t(20010, status)
-    check(r[6] == 0 and ev(20010) is None, "another vendor command ends the lease and drops queued events")
-    _, r = t(20020, hello)
-    check(r[3] == 4 and r[6] == 1, "hello within 10 s of it: blocked (status 4), reply carries our version")
-    _, r = t(30009, hello)
-    check(r[3] == 4, "still blocked 1 ms before the 10 s are up")
-    _, r = t(30010, hello)
-    check(r[3] == 0, "hello accepted again after 10 s")
-    # step 3: take
-    taken = lambda now, u: cmd(f"t {now} {u:x}")[0] == "1"
-    take = lambda now, bits: t(now, f"aaaaf10204000000{bits:02x}")
-    t(40000, hello)
-    check(not any(taken(40000, u) for u in (0x35, 0x8B, 0x8A, 0x88, 0x91, 0x90, 0x39)), "after hello nothing is taken")
-    _, r = take(40001, 0x7F)
-    check(r[3] == 0 and r[9] == 0x7F, "state with take = all seven: accepted, echoed")
-    check(all(taken(40002, u) for u in (0x35, 0x8B, 0x8A, 0x88, 0x91, 0x90, 0x39)) and not taken(40002, 0x04),
-          "all language keys and Caps Lock taken; letters never")
-    take(40003, 0b0001000)  # カタカナ only
-    check(taken(40004, 0x88) and not taken(40004, 0x90), "take = カタカナ only")
-    key(40005, 0x88, 1)
-    check(ev(40005) is not None, "a taken key still produces its event")
-    _, r = take(40006, 0x80)
-    check(r[3] == 3 and taken(40006, 0x88), "take with bit 7 set: refused (status 3), previous take kept")
-    _, r = t(40007, status)
-    check(r[5] == 7 and r[12] == 0x08, "status reports take")
-    check(not taken(43004, 0x88), "lease expired: nothing taken (keys go back to the OS)")
-    t(43010, hello)
-    check(not taken(43010, 0x88), "a new hello starts with nothing taken")
-    take(43011, 0x7F)
-    cmd("o 43012")
-    check(not taken(43012, 0x88), "backstop: another vendor command releases every taken key at once")
-    t(33100, status)  # the keyboard polls tide constantly (event flush); this is one such call after expiry
-    _, r = t(33010 + 0x80000100, status)
-    check(r[6] == 0, "an old lease doesn't come back when the clock's signed difference wraps (24.8 days)")
-    # refusal (main build: ANSI compatibility mode)
-    t(90000, hello)
-    take(90001, 0x7F)
-    check(taken(90001, 0x88), "refusal test: a lease taking every key")
-    cmd("f 90002 1")
-    check(not taken(90002, 0x88), "refusal ends the lease: nothing taken")
-    _, r = t(90003, hello)
-    check(r[3] == 4, "hello refused (status 4) while refused")
-    _, r = t(110000, hello)
-    check(r[3] == 4, "still refused long after (no timeout)")
-    cmd("f 110001 0")
-    _, r = t(110002, hello)
-    check(r[3] == 0, "hello accepted again after refusal ends")
+    def auth(now, key, slot=0):
+        nh = bytes([0xA0 + (now % 50)]) * 16
+        r = hello(now, nh)
+        nk = r[11:27]
+        tag = H(key, b"tide-auth", nk, nh)[:16]
+        _, a = t(now + 1, "aaaaf10211" + f"{slot:02x}" + tag.hex())
+        return a, H(key, b"tide-mac", nk, nh), H(key, b"tide-enc", nk, nh), r
+
+    r = hello(30, bytes(16))
+    check(r[3] == 0 and r[5] == 25 and r[6:9] == bytes([2, 0, 0x31]), "hello: v2.0, features 0x31, 25 bytes")
+    _, r = t(31, "aaaaf10112" + "0100" + "00" * 16)
+    check(r[3] == 1, "hello for major 1: unsupported (v1 is gone)")
+    _, r = t(32, "aaaaf10204" + "00010000")
+    check(r[3] == 3 or r[3] == 1, "v1-style state is refused")
+    a, kmac, kenc, _ = auth(40, bytes(32))
+    check(a[3] == 6, "auth with the wrong key: status 6")
+    _, a2 = t(42, "aaaaf10211" + "00" + "00" * 16)
+    check(a2[3] == 2, "a second try on the same challenge: no challenge (one try per hello)")
+    check(cmd("t 43 88")[0] == "0", "nothing taken without a session")
+    a, kmac, kenc, _ = auth(50, K)
+    check(a[3] == 0, "auth with the paired key: lease")
+
+    def state(now, ctr, m, pr, c, take, key=None):
+        body = struct.pack("<I", ctr) + bytes([m, pr, c, take])
+        tag = H(key or kmac, b"\x03" + body)[:12]
+        _, r = t(now, "aaaaf10314" + body.hex() + tag.hex())
+        return r
+
+    r = state(60, 1, 1, 0, 0, 0x08)
+    plain = chacha20(kenc, b"R\0\0\0" + struct.pack("<I", 1) + bytes(4), r[6:12])
+    check(r[3] == 0 and plain[:4] == bytes([1, 0, 0, 8]), "state with a valid tag: ok, reply decrypts")
+    check(r[6:10] != bytes([1, 0, 0, 8]), "the state reply is not plaintext")
+    check(cmd("t 61 88")[0] == "1" and cmd("t 61 90")[0] == "0", "take = カタカナ: taken, 英数 not")
+    check(state(70, 1, 1, 0, 0, 8)[3] == 6, "replayed counter: refused")
+    check(state(71, 2, 1, 0, 0, 8, key=bytes(32))[3] == 6, "forged tag: refused")
+    check(state(72, 3, 2, 0, 0, 8)[3] == 3, "bad value with a valid tag: status 3")
+
+    cmd("k 80 88 1 2")
+    _, ev = cmd("e 80")
+    ev = bytes.fromhex(ev)
+    seq = struct.unpack("<I", ev[6:10])[0]
+    dec = chacha20(kenc, b"E\0\0\0" + ev[6:10] + bytes(4), ev[10:18])
+    check(ev[:6] == bytes.fromhex("5555f100100c") and seq == 0 and dec[:3] == bytes([0x88, 1, 2]),
+          "key event: seq 0, decrypts to カタカナ down with mods 02")
+    check(ev[10:13] != bytes([0x88, 1, 2]), "the key event is not plaintext")
+    cmd("k 81 4 1 0")
+    check(cmd("e 81")[0] == "0", "non-language keys never produce events")
+
+    r = hello(90, bytes([0x55]) * 16)
+    check(state(91, 4, 0, 0, 0, 8)[3] == 0, "someone else's hello doesn't end the running session")
+    cmd("o 100")
+    check(state(101, 5, 0, 0, 0, 8)[3] == 2, "backstop: another vendor command ends the session")
+    check(hello(102, bytes(16))[3] == 4, "and blocks hello for 10 s")
+    a, kmac, kenc, _ = auth(10200, K)
+    check(a[3] == 0, "after the block: a new session")
+    check(cmd("t 13300 88")[0] == "0", "lease expired after 3 s without state: nothing taken")
+    cmd("f 13400 1")
+    check(hello(13401, bytes(16))[3] == 4, "refused (ANSI mode / Bluetooth output): hello answers 4")
+    cmd("f 13402 0")
+    a, kmac, kenc, _ = auth(13500, K)
+    check(a[3] == 0 and state(13502, 1, 0, 0, 0, 0x7F)[3] == 0, "after refusal: session again, take all")
+    check(cmd("t 13502 39")[0] == "1", "Caps Lock taken")
+    check(cmd(f"t {13502 + 0x80000100} 39")[0] == "0", "an old lease doesn't come back when the clock wraps")
+    _, r = t(20000, "aaaaf121ff")
+    check(r[3] == 3, "a length beyond the report: status 3")
+    _, r = t(20001, "aaaaf12100")
+    check(r[3] == 5, "unpair all without the chord: status 5")
+    cmd("p 20002 1")
+    _, r = t(20002, "aaaaf12100")
+    check(r[3] == 0 and cmd("n 20002")[0] == "0", "unpair all after the chord: slots erased")
+    a, _, _, _ = auth(20100, K)
+    check(a[3] == 6, "the old key no longer authenticates")
     p.stdin.close()
     p.wait()
 
@@ -426,6 +510,9 @@ def main():
     test_descriptors()
     test_hfb()
     test_unit()
+    test_remap_app()
+    test_crypto()
+    test_presence()
     test_tide()
     print()
     if fails:

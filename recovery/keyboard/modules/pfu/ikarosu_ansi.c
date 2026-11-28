@@ -55,11 +55,9 @@ static uint8_t s_down[N_SHIFTED];       /* translated keys held: 1 = sent with S
 
 static bool ansi_active(void) { return (layers_get_state() & (1U << ANSI_LAYER)) != 0; }
 
-static void sync_tide(void) {
-    taskENTER_CRITICAL();
-    ikarosu_tide_refuse(ansi_active());
-    taskEXIT_CRITICAL();
-}
+bool ikarosu_ansi_on(void) { return ansi_active(); }
+extern void ikarosu_tide_sync(void);
+static void sync_tide(void) { ikarosu_tide_sync(); } /* refuses tide while the mode is on (pfu_usb.c) */
 
 static void ansi_set(bool on) {
     if (on) layers_on(ANSI_LAYER);
@@ -120,8 +118,8 @@ static bool ansi_process_key(uint32_t key, bool pressed) {
     return false;
 }
 
-/* indicators_system (patches/0009): the orange LED blinks while the mode is on. */
-bool ikarosu_led_override(uint8_t index, uint32_t now_ms, bool *on) {
+/* The orange LED blinks while the mode is on (called from ikarosu_led_override, ikarosu_presence.c). */
+bool ikarosu_ansi_led_override(uint8_t index, uint32_t now_ms, bool *on) {
     if (index != 1 || !ansi_active()) return false;
     *on = ((now_ms / 1000U) & 1U) == 0;
     return true;
