@@ -384,3 +384,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - 2026-11-28: `8082dae` main installed on the test keyboard (chord). User: every key works; PFU's keymap tool shows
   the new splash (A2.00 / IKAROSU / .TEAMMIRAE / .COM; `docs/images/official-tool-ikarosu.png` replaced). Pending:
   remap through the web app (ikarosu.teammirae.com).
+- 2026-11-28: `2d29571` main installed on the test keyboard (chord). Remap app (ikarosu.teammirae.com): ordinary
+  changes go through on the 10-minute unlock; adding BT 1 to base-layer G asked for a fresh hold (critical), and
+  removing it shortly after did not, as designed while the 10 s critical window from that hold was still open. Fn+R
+  (transparent → ordinary key) is not critical: the rule is keycode-based, not layer-based.

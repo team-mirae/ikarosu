@@ -35,8 +35,9 @@ Stock (factory) for rows 1–4. The bottom row is replaced:
 | Value | `02` | `35` | `E2` | `E3` | `91` | `2C` | `90` | `E7` | `E6` | `01` | `50` | `51` | `4F` |
 | Factory | `02` | `35` | `E3` | `E2` | `8B` 無変換 | `2C` | `8A` 変換 | `88` かな | `E6` | `01` | `50` | `51` | `4F` |
 
-`91` = LANG2 (英数), `90` = LANG1 (かな). The left-hand order becomes Opt, Cmd (Mac order), and the right-hand Cmd/Opt
-pair is new.
+`91` = LANG2 (英数), `90` = LANG1 (かな). The left-hand order becomes Opt, Cmd (Mac order). The Factory row is the
+stored profile; in factory Mac mode the Kana key (`88`) sends right Cmd, so the right-hand RCmd/ROpt pair matches
+stock Mac mode.
 
 ## Fn layer: stock Mac mode
 
