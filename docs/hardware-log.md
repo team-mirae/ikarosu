@@ -388,3 +388,5 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   changes go through on the 10-minute unlock; adding BT 1 to base-layer G asked for a fresh hold (critical), and
   removing it shortly after did not, as designed while the 10 s critical window from that hold was still open. Fn+R
   (transparent → ordinary key) is not critical: the rule is keycode-based, not layer-based.
+- Overnight from 2026-11-28: `2d29571` main on the test keyboard. User: the host woke from overnight sleep with
+  the HHKB (overnight USB wake confirmed for this build).

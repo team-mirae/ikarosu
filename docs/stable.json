@@ -2,6 +2,12 @@
   "note": "Stable builds (docs/stable.md). Production keyboards (local/*.json with \"stable_only\": true) get only these.",
   "stable": [
     {
+      "commit": "2d295710f397a3752d7158ed73d2726a761d5ee8",
+      "variant": "main",
+      "date": "2026-11-28",
+      "note": "presence chord, tide v2 (needs a bada with tide v2), Vial gate with critical writes; first build unsafe on non-HYBRID models"
+    },
+    {
       "commit": "526aec140fb415a6d16c259a6c79c47b5823bce3",
       "variant": "main",
       "date": "2026-11-28"
