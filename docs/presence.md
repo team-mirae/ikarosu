@@ -17,7 +17,6 @@ harmless place, such as the prompt that asked for it.
 | **Installing firmware** (E0 on the PFU vendor channel; recovery and main builds) | E0 answers status 2 and waits | `ikarosu flash` prints the prompt and retries for 60 s. PFU's keymap tool reports a failed write: hold the chord, then click Write again within 10 s. |
 | **bada-tide pairing and unpairing** (main build, [tide.md](tide.md)) | pairing answers status 5 and waits | the harness (bada, `tools/tide.py --pair`) prompts and retries |
 | **Vial writes**: keymap, macros, combos, layout options, EEPROM reset, reboot (main build) | the write is ignored; Vial stays locked | the [remap app](../remap-app/README.md) and `ikarosu remap` / `reset-keymap` ask for it before sending. vial.rocks: Security → Unlock, or make an edit; when the blue LED blinks slowly, hold the chord. Vial unlocks at once (fast blink for 1.5 s) and stays unlocked for 10 minutes. |
-
 | **Critical Vial writes**: a change whose old or new keycode reaches a hardware function (MO/TG/layer-tap keys and Fn; Bluetooth, USB, ANSI and system keycodes; Power, sleep), keymap/EEPROM reset, reboot | refused, even while Vial is unlocked | a fresh hold on every send: the remap app and `ikarosu remap` ask for it and retry; the keyboard then accepts critical writes for 10 s (the whole batch). A critical hold also unlocks Vial. |
 
 **SW6** is physical already and needs no chord: it stays the way back when keys don't work.
