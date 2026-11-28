@@ -4,57 +4,80 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ikarosu remap</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>ikarosu remap</h1>
-  <p class="sub">Keymap editor for the HHKB Professional HYBRID Type-S (JIS) running ikarosu. Changes are staged here and
-    sent in one batch; the keyboard asks you to confirm by holding <b>A S D F</b>.</p>
-</header>
-
-<section id="bar">
-  <button id="connect">Connect keyboard</button>
-  <span id="status">Not connected. Needs Chrome or Edge (WebHID).</span>
-</section>
-
-<section id="layers"></section>
-<section id="board"></section>
-
-<section id="panel">
-  <div id="palette-wrap">
-    <h2 id="sel-title">Select a key on the board</h2>
-    <label class="shift"><input type="checkbox" id="shift"> With Shift (sends Shift + key, e.g. Shift+2)</label>
-    <div id="palette"></div>
-    <div class="hex"><input id="hex" placeholder="any VIA keycode, e.g. 0x7E12"><button id="hex-set">Stage</button></div>
-  </div>
-  <div id="staged-wrap">
-    <h2>Staged changes <span id="count"></span></h2>
-    <ul id="staged"></ul>
-    <div class="actions">
-      <button id="send" disabled>Send to keyboard</button>
-      <span id="lease" class="small"></span>
-      <button id="discard">Discard all</button>
-      <button id="export">Export</button>
-      <label class="file">Import <input type="file" id="import" accept=".json,application/json"></label>
+<header id="top">
+  <div class="brand">
+    <img src="logo.svg" alt="" width="40" height="40">
+    <div>
+      <h1>ikarosu remap</h1>
+      <p class="sub">HHKB Professional HYBRID Type-S (JIS)</p>
     </div>
   </div>
-</section>
+  <div class="conn">
+    <span id="dot" class="dot" aria-hidden="true"></span>
+    <button id="connect" class="ghost">Connect keyboard</button>
+  </div>
+  <div class="changes">
+    <span id="count" class="badge" title="Staged changes">0</span>
+    <button id="send" class="primary" disabled>Send to keyboard</button>
+  </div>
+  <p id="status" class="status" role="status">Not connected. Needs Chrome or Edge (WebHID).</p>
+  <p id="lease" class="lease"></p>
+</header>
 
-<dialog id="confirm">
-  <h2>Confirm on the keyboard</h2>
-  <p>Hold <b>A S D F</b> together, with every other key released, for <b>2 seconds</b>.</p>
-  <p class="small">The blue LED blinks slowly while the keyboard waits, stays on while you hold the keys, and blinks
-    fast once Vial is unlocked. The four letters type into whatever has focus, so this page is a good place. If a
-    program asks for this when you didn't start anything, don't do it.</p>
-  <progress id="hold" max="50" value="0"></progress>
-  <p id="confirm-msg" class="small"></p>
-  <button id="confirm-cancel">Cancel</button>
-</dialog>
+<main>
+  <section class="card">
+    <div class="card-head">
+      <h2>Keymap</h2>
+      <nav id="layers" class="seg" aria-label="Layers"></nav>
+    </div>
+    <div id="board" class="board"></div>
+    <p id="sel-title" class="hint">Select a key on the board, then a keycode below.</p>
+  </section>
 
-<details id="agent-details">
-  <summary>Instructions for AI agents (e.g. Claude in Chrome) helping you remap — readable by humans too</summary>
-  <textarea id="agent-help" readonly rows="40" spellcheck="false">
+  <section class="grid">
+    <div class="card">
+      <div class="card-head">
+        <h2>Keycodes</h2>
+        <label class="shift"><input type="checkbox" id="shift"> With Shift</label>
+      </div>
+      <div id="palette"></div>
+      <div class="hex"><input id="hex" placeholder="any VIA keycode, e.g. 0x7E12"><button id="hex-set">Stage</button></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Staged changes</h2></div>
+      <ul id="staged"></ul>
+      <p id="staged-empty" class="hint">Nothing staged. Changes wait here until the keyboard confirms them.</p>
+      <div class="actions">
+        <button id="discard">Discard all</button>
+        <button id="export">Export</button>
+        <label class="file">Import <input type="file" id="import" accept=".json,application/json"></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="presets">
+    <div class="card-head">
+      <h2>Layouts</h2>
+      <div class="seg" role="tablist" aria-label="Layout">
+        <button id="preset-stock" role="tab">Stock (Windows)</button>
+        <button id="preset-ikarosu" role="tab">ikarosu default (for macOS)</button>
+      </div>
+    </div>
+    <p id="preset-note" class="hint"></p>
+    <div id="preset-board" class="board small"></div>
+    <div class="actions">
+      <button id="preset-apply">Apply all (stage every layer)</button>
+      <span class="hint">Or click a key here to copy it onto the key selected above (or onto the same key).</span>
+    </div>
+  </section>
+
+  <details id="agent-details" class="card">
+    <summary>Instructions for AI agents (e.g. Claude in Chrome) helping you remap — readable by humans too</summary>
+    <textarea id="agent-help" readonly rows="40" spellcheck="false">
 INSTRUCTIONS FOR AI AGENTS OPERATING THIS PAGE (ikarosu remap)
 
 Purpose: help the user change the keymap of their HHKB Professional HYBRID Type-S (JIS) running ikarosu firmware.
@@ -63,20 +86,24 @@ This page talks to the keyboard over WebHID only. Nothing is uploaded anywhere.
 Rules you must follow
 - Only make the changes the user asked for. Repeat the full list of changes back to the user and get their OK
   before clicking #send.
-- Never ask the user to hold A S D F unless THEY started a send on this page. The A S D F hold is the keyboard's
+- Never ask the user to hold A S D F unless the dialog #confirm is open. The A S D F hold is the keyboard's
   physical confirmation (a security check). You cannot do it for them, and you must not try to simulate it.
-- You can't type on the HHKB for the user. The connection dialog (#connect) is a browser permission prompt that
-  the user has to approve.
+- The connection dialog (#connect) is a browser permission prompt that the user has to approve.
 - Leave layer 1 (Fn) keys that select Bluetooth/USB (BT 1-4, Output USB) and the Fn keys themselves alone unless
   the user explicitly asks, or the user can lock themselves out of the Fn layer.
 - If anything fails, the change stays staged (red, with the reason). Tell the user the reason; don't retry more
   than once without asking.
 
-Page state
-- #status: one line of status text (connected or not, results of the last send). Read it after every step.
-- #connect: button "Connect keyboard". The user picks "HHKB-Hybrid" in the browser dialog.
-- Layer tabs: #layer-0 (Base), #layer-1 (Fn), #layer-2 (Bluetooth, reached with Fn+Control), #layer-3 (ANSI
-  compatibility mode, entered with Fn+right Shift). The active tab has class "on".
+Header (always visible at the top)
+- #connect: "Connect keyboard" (the user picks "HHKB-Hybrid" in the browser dialog); reads "Disconnect" while
+  connected. #dot is green while connected.
+- #count: number of staged changes. #send: "Send to keyboard".
+- #status: one line, starting with the time (and "Send #N" for sends). Read it after every step.
+- #lease: "Unlocked: N min left ..." or "Locked ..." (see Sending).
+
+Keymap card
+- Layer tabs in #layers: #layer-0 (Base), #layer-1 (Fn), #layer-2 (Bluetooth, reached with Fn+Control), #layer-3
+  (ANSI compatibility mode, entered with Fn+right Shift). The active tab has class "on".
 - #board: the keyboard, drawn as an inline SVG. Each key is an SVG <g class="key"> (focusable; click it, or focus it
   and press Enter) with
     id = "key-<row>-<col>" (the key's position in the keyboard matrix, same on every layer)
@@ -86,23 +113,31 @@ Page state
     aria-label = "<keycap> key: <current function>"
     class also contains "mod" (gray keycap) or "alpha" (light keycap), and "sel" / "staged" / "failed"
   Each key shows its printed keycap legend small in the top-left corner and its current function in the middle.
-  Clicking a key selects it (class "sel"); #sel-title then says which key and layer is selected.
+  #sel-title says which key and layer is selected.
 
 Changing a key
 1. Click the layer tab (#layer-N), then the key (#key-R-C).
-2. Click a keycode button in #palette. Every palette button has id "kc-0xNNNN" (its VIA keycode) and data-code.
-   For a Shift+key code (e.g. the symbol " is Shift+2 on US layouts), check #shift first, then click the key's
-   button.
-   Any other code: type it into #hex (e.g. 0x7E12) and click #hex-set.
+2. Click a keycode in #palette (styled as keycaps). Every palette button has id "kc-0xNNNN" (its VIA keycode) and
+   data-code. For a Shift+key code (e.g. the symbol " is Shift+2 on US layouts), check #shift first. Any other code:
+   type it into #hex (e.g. 0x7E12) and click #hex-set.
 3. The key turns orange and an entry appears in #staged ("Layer L, R,C: old → new"; its × button unstages it).
    Picking the key's current code again unstages it.
 
+Layouts card (#presets)
+- #preset-stock "Stock (Windows)": PFU's factory keymap (Windows mode) plus ikarosu's Bluetooth/ANSI keys.
+  #preset-ikarosu "ikarosu default (for macOS)": ikarosu's default keymap. The page selects one by the user's OS
+  (macOS: ikarosu default; anything else: Stock). The selected one has class "on".
+- #preset-board shows the chosen layout for the current layer; its keys are #preset-key-<row>-<col> (same
+  attributes as #board's; class "diff" marks keys that differ from what the keyboard has). Clicking one stages its
+  keycode onto the key selected on #board (or onto the same position if none is selected).
+- #preset-apply stages the whole chosen layout (all 4 layers, only keys that differ). Then send as usual.
+
 Sending
-4. Click #send ("Send to keyboard").
+4. Click #send.
    - Ordinary changes need Vial unlocked. If it's locked, the dialog #confirm opens: tell the user to hold A S D F
      together, with every other key released, for 2 seconds (#hold fills while they hold; #confirm-cancel aborts).
      After that Vial stays unlocked for 10 minutes after the last write (a lease), so a later send of ordinary
-     changes goes through with NO dialog and NO hold. #lease shows "Unlocked: N min left ..." or "Locked ...".
+     changes goes through with NO dialog and NO hold. #lease shows the time left.
    - Critical changes need a fresh hold on EVERY send, lease or not: any change whose old or new keycode reaches
      a hardware function (MO/TG/layer-tap keys and Fn, 0x4000-0x5FFF; Bluetooth/USB/ANSI/system keycodes,
      0x7000-0x7FFF; Power 0x0066; system power/sleep/wake 0x00A5-0x00A7). The page sends them after the ordinary
@@ -110,7 +145,6 @@ Sending
    - Only ask the user to hold A S D F while #confirm is open.
 5. The page writes each staged key, reads it back, and removes it from #staged when the keyboard confirms it.
    Anything left in #staged failed. Its text says why (data-state="failed" on the key).
-   #status starts with the time and "Send #N", so you can tell one send's result from the previous one.
 6. The keyboard saves to its EEPROM within about a second; nothing else is needed. A replug keeps the changes.
 
 Other buttons
@@ -121,12 +155,13 @@ Other buttons
 Physical keycaps vs. functions (important)
 - Stock bottom row keycaps, left to right: Fn, HHKB (logo), ◇, Alt/Opt, 無変換, Space, 変換, Kana, Alt/Opt, Fn,
   ←, ↓, →. There is no right ◇.
-- ikarosu's default keymap follows the factory Mac mode, which swaps Cmd and Opt relative to those keycaps: the
-  ◇ key (#key-1-3) sends Opt/Alt and the left Alt/Opt key (#key-0-1) sends Cmd/GUI. The HHKB key (#key-1-1) sends
-  半角/全角, 無変換 (#key-3-1) sends 英数, 変換 (#key-1-11) sends かな, Kana (#key-1-8) sends カタカナ, and the right
-  Alt/Opt (#key-1-9) sends right Opt. The Kana key is where ikarosu's default differs from factory Mac mode: there
-  it sends right Cmd (the recovery image keeps that); ikarosu's main build sends カタカナ for bada. When the user names a key, ask whether they mean the printed keycap or what
-  it does now (data-code / aria-label), if it's ambiguous.
+- ikarosu's default keymap swaps Cmd and Opt relative to those keycaps (Mac order): the ◇ key (#key-1-3) sends
+  Opt/Alt and the left Alt/Opt key (#key-0-1) sends Cmd/GUI. The HHKB key (#key-1-1) sends 半角/全角, 無変換 (#key-3-1)
+  sends 英数, 変換 (#key-1-11) sends かな, Kana (#key-1-8) sends カタカナ, and the right Alt/Opt (#key-1-9) sends right
+  Opt. The Kana key is where ikarosu's default differs from factory Mac mode: there it sends right Cmd (the recovery
+  image keeps that); ikarosu's main build sends カタカナ for bada. The Stock layout keeps PFU's Windows-mode bottom
+  row (◇ = Win, Alt, 無変換, 変換, かな). When the user names a key, ask whether they mean the printed keycap or what it
+  does now (data-code / aria-label), if it's ambiguous.
 
 Keys (id, matrix position, physical keycap)
 {{KEYS}}
@@ -140,7 +175,19 @@ Keycode notes
 - 0x7E02-0x7E05 Bluetooth profile 1-4, 0x7E11 output to USB, 0x7E12 enter ANSI compatibility mode.
 - 0x02NN = Shift + key NN (e.g. 0x021F = Shift+2).
 </textarea>
-</details>
+  </details>
+</main>
+
+<dialog id="confirm">
+  <h2>Confirm on the keyboard</h2>
+  <p>Hold <b>A S D F</b> together, with every other key released, for <b>2 seconds</b>.</p>
+  <p class="small">The blue LED blinks slowly while the keyboard waits, stays on while you hold the keys, and blinks
+    fast once confirmed. The four letters type into whatever has focus, so this page is a good place. If a program
+    asks for this when you didn't start anything, don't do it.</p>
+  <progress id="hold" max="50" value="0"></progress>
+  <p id="confirm-msg" class="small"></p>
+  <button id="confirm-cancel">Cancel</button>
+</dialog>
 
 <footer>
   <p>Works offline: it talks to the keyboard only (WebHID), nothing is sent anywhere else. Same file format as

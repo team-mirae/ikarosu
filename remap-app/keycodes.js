@@ -66,3 +66,14 @@ export const groups = [
   ["Bluetooth / ikarosu", Object.keys(custom).map(Number).filter((c) => c > 0x7e01)],
   ["Special", [0x0001, 0x0000]],
 ];
+
+// Short labels for the keyboard drawings: JIS legends where the key exists on this keyboard, short modifier names.
+const short = {
+  0x2a: "BS", 0x2e: "^", 0x2f: "@", 0x30: "[", 0x32: "]", 0x34: ":", 0x35: "半/全", 0x87: "ろ", 0x88: "カナ", 0x89: "¥",
+  0x8a: "変換", 0x8b: "無変換", 0x90: "かな", 0x91: "英数", 0xe0: "Ctrl", 0xe1: "Shift", 0xe2: "Alt ⌥", 0xe3: "Win ⌘",
+  0xe4: "Ctrl", 0xe5: "Shift", 0xe6: "Alt ⌥", 0xe7: "Win ⌘", 0x2c: "Space", 0x39: "Caps",
+};
+export function boardName(code) {
+  if (short[code]) return short[code];
+  return keyName(code).replace(/ \((?:JIS|Int|Lang)[^)]*\)$/, "");
+}

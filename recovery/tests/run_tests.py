@@ -306,6 +306,11 @@ def test_remap_app():
     print("[13] remap app")
     check((ROOT / "remap-app/layout.json").read_bytes() == (ROOT / "recovery/keyboard/vial.json").read_bytes(),
           "remap-app/layout.json is the firmware's Vial definition (recovery/keymap/gen_vial_json.py writes both)")
+    before = (ROOT / "remap-app/presets.json").read_text()
+    subprocess.run([sys.executable, str(ROOT / "recovery/keymap/gen_presets.py")], check=True, capture_output=True)
+    check((ROOT / "remap-app/presets.json").read_text() == before, "remap-app/presets.json is up to date (gen_presets.py)")
+    check((ROOT / "remap-app/logo.svg").read_bytes() == (ROOT / "docs/logo/ikarosu-icon.svg").read_bytes(),
+          "remap-app/logo.svg is docs/logo/ikarosu-icon.svg")
 
 
 def test_crypto():

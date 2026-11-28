@@ -1,6 +1,6 @@
 // ikarosu remap: stage keymap changes, send them in one batch over VIA/Vial raw HID (WebHID), read every key back.
 // Staged changes stay (also across reloads, in localStorage) until the keyboard reports the new value.
-import { groups, keyName } from "./keycodes.js";
+import { boardName, groups, keyName } from "./keycodes.js";
 
 const $ = (id) => document.getElementById(id);
 const VID = 0x04fe, PID = 0x0022, ROWS = 5, COLS = 15;
@@ -58,11 +58,11 @@ function keyShape(k) {
   return svgEl("path", { d: `M${x0} ${y0} H${x1} V${y2} H${xs} V${ym} H${x0} Z`, "stroke-linejoin": "round" });
 }
 
-function render() {
-  const board = $("board");
-  board.innerHTML = "";
+// One keyboard drawing. opts: { prefix: id prefix, codeOf(rc) -> {code, state}, onKey(rc), selectable, diffOf(rc) }
+function drawBoard(container, opts) {
+  container.innerHTML = "";
   const W = 15 * U, H = 5 * U;
-  const svg = svgEl("svg", { viewBox: `0 0 ${W + 2 * PAD} ${H + 2 * PAD + TAB}`, role: "group", "aria-label": "Keyboard" });
+  const svg = svgEl("svg", { viewBox: `0 0 ${W + 2 * PAD} ${H + 2 * PAD + TAB}`, role: "group", "aria-label": opts.label });
   svg.appendChild(svgEl("path", { class: "case", d:
     `M${PAD * 0.4} ${TAB + 8} Q${PAD * 0.4} ${TAB} ${PAD} ${TAB} H${W * 0.36} V8 Q${W * 0.36} 0 ${W * 0.36 + 8} 0 H${W * 0.62} ` +
     `Q${W * 0.62 + 8} 0 ${W * 0.62 + 8} 8 V${TAB} H${W + PAD} Q${W + PAD * 1.6} ${TAB} ${W + PAD * 1.6} ${TAB + 8} ` +
@@ -71,17 +71,17 @@ function render() {
   const plate = svgEl("g", { transform: `translate(${PAD},${PAD + TAB})` });
   svg.appendChild(plate);
   layout.forEach((k, i) => {
-    const id = `${layer}:${k.rc}`, s = staged.get(id);
-    const code = s ? s.code : keymap[id];
+    const { code, state } = opts.codeOf(k.rc);
     const fn = code === undefined ? "" : keyName(code);
     const g = svgEl("g", {
-      id: "key-" + k.rc.replace(",", "-"),
-      class: "key " + (GRAY.has(i) ? "mod" : "alpha") + (selected === k.rc ? " sel" : "") + (s ? (s.error ? " failed" : " staged") : ""),
+      id: opts.prefix + k.rc.replace(",", "-"),
+      class: "key " + (GRAY.has(i) ? "mod" : "alpha") + (opts.selectable && selected === k.rc ? " sel" : "") +
+        (state === "failed" ? " failed" : state === "staged" ? " staged" : "") + (opts.diffOf?.(k.rc) ? " diff" : ""),
       role: "button", tabindex: "0",
       "data-rc": k.rc, "data-keycap": k.cap,
       "data-code": code === undefined ? "" : "0x" + code.toString(16).toUpperCase().padStart(4, "0"),
-      "data-state": s ? (s.error ? "failed" : "staged") : "stored",
-      "aria-label": `${k.cap} key: ${code === undefined ? "unknown" : fn}${s ? (s.error ? " (failed)" : " (staged)") : ""}`,
+      "data-state": state,
+      "aria-label": `${k.cap} key: ${code === undefined ? "unknown" : fn}${state === "stored" ? "" : ` (${state})`}`,
     });
     const title = svgEl("title", {});
     title.textContent = `${k.cap} (${k.rc})${code === undefined ? "" : ": " + fn + " 0x" + code.toString(16).padStart(4, "0")}`;
@@ -91,27 +91,98 @@ function render() {
     const cap = svgEl("text", { class: "cap", x: (k.second ? k.second.x : k.x) * U + 9, y: k.y * U + 17 });
     cap.textContent = k.cap.replace(/ \((left|right|logo)\)$/, "");
     g.appendChild(cap);
-    if (fn && fn !== cap.textContent) {
+    const label = code === undefined ? "" : boardName(code);
+    if (label && label !== cap.textContent) {
       const t = svgEl("text", { class: "fn", x: cx, y: cy + 12, "text-anchor": "middle" });
-      t.textContent = fn.length > 12 ? fn.slice(0, 11) + "…" : fn;
+      t.textContent = label;
+      const room = Math.min(k.w, k.second ? k.second.w : k.w) * U - 14; // shrink long labels to fit the keycap
+      if (label.length * 8.6 > room) { t.setAttribute("textLength", room); t.setAttribute("lengthAdjust", "spacingAndGlyphs"); }
       g.appendChild(t);
     }
-    g.addEventListener("click", () => { selected = k.rc; render(); });
-    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { selected = k.rc; render(); } });
+    g.addEventListener("click", () => opts.onKey(k.rc));
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") opts.onKey(k.rc); });
     plate.appendChild(g);
   });
-  board.appendChild(svg);
+  container.appendChild(svg);
+}
+
+function render() {
+  drawBoard($("board"), {
+    prefix: "key-", label: "Keyboard", selectable: true,
+    codeOf: (rc) => {
+      const id = `${layer}:${rc}`, s = staged.get(id);
+      return { code: s ? s.code : keymap[id], state: s ? (s.error ? "failed" : "staged") : "stored" };
+    },
+    onKey: (rc) => { selected = rc; render(); },
+  });
   $("layers").innerHTML = "";
   for (let l = 0; l < layers; l++) {
     const b = document.createElement("button");
-    b.textContent = ["Base", "Fn", "Bluetooth", "ANSI"][l] ? `${l}: ${["Base", "Fn", "Bluetooth", "ANSI"][l]}` : `Layer ${l}`;
+    b.textContent = ["Base", "Fn", "Bluetooth", "ANSI"][l] ? `${l} · ${["Base", "Fn", "Bluetooth", "ANSI"][l]}` : `Layer ${l}`;
     b.className = l === layer ? "on" : "";
     b.id = "layer-" + l;
     b.onclick = () => { layer = l; render(); };
     $("layers").appendChild(b);
   }
-  $("sel-title").textContent = selected ? `Layer ${layer}, key ${selected}: now ${keyName(keymap[`${layer}:${selected}`] ?? 0)}` : "Select a key on the board";
+  const k = layout.find((x) => x.rc === selected);
+  $("sel-title").textContent = selected
+    ? `Layer ${layer}, ${k ? k.cap : selected} key (${selected}): now ${keyName(keymap[`${layer}:${selected}`] ?? 0)}. Pick a keycode below.`
+    : "Select a key on the board, then a keycode below.";
+  renderPresets();
   renderStaged();
+}
+
+// ---- layouts (presets.json): Stock (Windows) and ikarosu default (for macOS) ------------------------------------
+let presets = {}, preset = "stock";
+async function loadPresets() {
+  presets = await (await fetch("presets.json")).json();
+  const ua = navigator.userAgentData?.platform || navigator.platform || "";
+  preset = /mac/i.test(ua) ? "ikarosu" : "stock"; // macOS follows ikarosu's defaults; everything else: stock
+  for (const name of ["stock", "ikarosu"]) $("preset-" + name).onclick = () => { preset = name; render(); };
+  $("preset-apply").onclick = applyPreset;
+}
+
+const presetCode = (l, rc) => {
+  const v = presets[preset]?.layers[l]?.[rc];
+  return v === undefined ? undefined : parseInt(v, 16);
+};
+
+function renderPresets() {
+  if (!presets[preset]) return;
+  for (const name of ["stock", "ikarosu"]) $("preset-" + name).classList.toggle("on", name === preset);
+  $("preset-note").textContent = `${presets[preset].name}, layer ${layer}. Outlined keys differ from the keyboard.`;
+  drawBoard($("preset-board"), {
+    prefix: "preset-key-", label: presets[preset].name, selectable: false,
+    codeOf: (rc) => ({ code: presetCode(layer, rc), state: "stored" }),
+    diffOf: (rc) => {
+      const cur = staged.get(`${layer}:${rc}`)?.code ?? keymap[`${layer}:${rc}`];
+      const want = presetCode(layer, rc);
+      return cur !== undefined && want !== undefined && !same(cur, want);
+    },
+    onKey: (rc) => { // copy this key's code onto the selected key (or the same key)
+      const code = presetCode(layer, rc);
+      if (code === undefined) return;
+      if (!selected) selected = rc;
+      stage(code);
+    },
+  });
+}
+
+function applyPreset() {
+  let n = 0;
+  for (let l = 0; l < layers; l++)
+    for (const k of layout) {
+      const id = `${l}:${k.rc}`, want = presetCode(l, k.rc);
+      if (want === undefined || keymap[id] === undefined) continue;
+      if (same(keymap[id], want)) { staged.delete(id); continue; }
+      staged.set(id, { code: want });
+      n++;
+    }
+  save();
+  render();
+  status(keymap[`0:${layout[0].rc}`] === undefined
+    ? "Connect the keyboard first: the layout is staged against what the keyboard has."
+    : `${presets[preset].name}: ${n} key(s) staged. Review them, then Send to keyboard.`);
 }
 
 function renderStaged() {
@@ -129,7 +200,9 @@ function renderStaged() {
     if (s.error) { const e = document.createElement("span"); e.className = "err"; e.textContent = s.error; li.appendChild(e); }
     ul.appendChild(li);
   }
-  $("count").textContent = staged.size ? `(${staged.size})` : "";
+  $("count").textContent = String(staged.size);
+  $("count").classList.toggle("has", staged.size > 0);
+  $("staged-empty").hidden = staged.size > 0;
   $("send").disabled = !dev || staged.size === 0;
 }
 
@@ -164,13 +237,18 @@ function buildPalette() {
     const g = document.createElement("div");
     g.className = "group";
     g.innerHTML = `<h3>${title}</h3>`;
+    const keys = document.createElement("div");
+    keys.className = "keys";
+    g.appendChild(keys);
+    const modGroup = !["Basic", "JIS / language", "F keys", "Keypad"].includes(title);
     for (const c of codes) {
       const b = document.createElement("button");
+      b.className = "kc" + (modGroup || (c >= 0x28 && c <= 0x2c) || c === 0x39 || (c >= 0x49 && c <= 0x52) ? " mod" : "");
       b.textContent = keyName(c);
       b.id = "kc-0x" + c.toString(16).toUpperCase().padStart(4, "0");
       b.dataset.code = b.id.slice(3);
       b.onclick = () => stage($("shift").checked && c >= 0x04 && c <= 0xa4 ? 0x0200 | c : c);
-      g.appendChild(b);
+      keys.appendChild(b);
     }
     p.appendChild(g);
   }
@@ -207,6 +285,21 @@ function request(bytes, timeout = 1500) {
   return chain;
 }
 
+function setConnected(on) {
+  $("dot").classList.toggle("on", on);
+  $("connect").textContent = on ? "Disconnect" : "Connect keyboard";
+  if (!on) $("lease").textContent = "";
+}
+
+async function disconnect() {
+  const d = dev;
+  dev = null;
+  setConnected(false);
+  try { await d?.close(); } catch { /* already gone */ }
+  status("Disconnected. Staged changes are kept.");
+  renderStaged();
+}
+
 async function connect() {
   const found = await navigator.hid.requestDevice({ filters: [{ vendorId: VID, productId: PID, usagePage: 0xff60, usage: 0x61 }] });
   if (!found.length) return;
@@ -218,6 +311,7 @@ async function connect() {
     layers = (await request([0x11]))[1] || 4;
     await readKeymap();
     status(`Connected: ${dev.productName}, ${layers} layers.`);
+    setConnected(true);
     refreshLease();
   } catch (err) {
     status("Couldn't read the keymap: " + err.message);
@@ -371,7 +465,7 @@ async function importFile(file) {
 }
 
 // ---- wiring -------------------------------------------------------------------------------------------------------
-$("connect").onclick = () => connect().catch((e) => status(e.message));
+$("connect").onclick = () => (dev ? disconnect() : connect()).catch((e) => status(e.message));
 $("send").onclick = send;
 $("discard").onclick = () => { staged.clear(); save(); render(); };
 $("export").onclick = exportFile;
@@ -379,13 +473,14 @@ $("import").onchange = (e) => e.target.files[0] && importFile(e.target.files[0])
 window.addEventListener("resize", render);
 if ("hid" in navigator) {
   navigator.hid.addEventListener("disconnect", (e) => {
-    if (e.device === dev) { dev = null; status("Keyboard disconnected. Staged changes are kept."); renderStaged(); }
+    if (e.device === dev) { dev = null; setConnected(false); status("Keyboard unplugged. Staged changes are kept."); renderStaged(); }
   });
 } else {
   $("connect").disabled = true;
   status("This browser has no WebHID: use Chrome or Edge, or `ikarosu remap` on the command line.");
 }
 await loadLayout();
+await loadPresets();
 buildPalette();
 render();
 fillAgentHelp();
