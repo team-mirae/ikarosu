@@ -35,6 +35,10 @@ by default, and keys such as Esc, `英数` and `かな` exit it. See [docs/ansi-
 **Bluetooth support** - thanks to [dmk](https://github.com/aroum/dmk) (the base image, MIT),
 Bluetooth is fully supported.
 
+**Second factor of authentication** - before a critical change or keymap rewrite, physical ownership of
+the keyboard is confirmed with a [presence check](docs/presence.md), proven by holding down `A`, `S`, `D`,
+`F` for 2 seconds, with all other keys remaining released.
+
 ## Limitations
 
 **Hardware-specific** - ikarosu is focused on supporting only one hardware model and its variants.
