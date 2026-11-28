@@ -18,7 +18,7 @@ const KEYCAPS = [
   "Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "@", "[", "Enter",
   "Control", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", ":", "]",
   "Shift (left)", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "ろ", "↑", "Shift (right)",
-  "Fn (left)", "半角/全角", "◇ (left)", "Alt (left)", "無変換", "Space", "変換", "かな (カタカナ/ひらがな)", "Alt (right)",
+  "Fn (left)", "HHKB (logo)", "◇", "Alt / Opt (left)", "無変換", "Space", "変換", "Kana", "Alt / Opt (right)",
   "Fn (right)", "←", "↓", "→",
 ];
 
@@ -31,7 +31,9 @@ async function loadLayout() {
     for (const item of row) {
       if (typeof item === "object") { props = item; if (item.x) x += item.x; continue; }
       const w = props.w || 1, h = props.h || 1;
-      layout.push({ rc: item, x, y, w, h, cap: KEYCAPS[layout.length] });
+      // KLE secondary rectangle (x2/y2 relative to the key, w2 x h2): the top of the stepped JIS Enter.
+      const second = props.w2 ? { x: x + (props.x2 || 0), y: y + (props.y2 || 0), w: props.w2, h: props.h2 || 1 } : null;
+      layout.push({ rc: item, x, y, w, h, second, cap: KEYCAPS[layout.length] });
       x += w;
       props = {};
     }
@@ -39,28 +41,66 @@ async function loadLayout() {
   }
 }
 
+// The board: an original vector drawing (SVG) of the HHKB Professional HYBRID Type-S JIS, built from layout.json and
+// styled after the stock keyboard (light case, light alphanumeric keys, gray modifiers). Each key is a <g class="key">
+// with the same ids and data attributes the agent instructions describe.
+const SVGNS = "http://www.w3.org/2000/svg";
+const U = 60, PAD = 18, TAB = 16;            // key unit, case margin, height of the case's back tab (SVG units)
+const GRAY = new Set([0, 14, 15, 28, 29, 42, 54, 55, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 68]); // layout indices
+const svgEl = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+function keyShape(k) {
+  const g = 3, r = 6; // gap and corner radius
+  if (!k.second) return svgEl("rect", { x: k.x * U + g, y: k.y * U + g, width: k.w * U - 2 * g, height: k.h * U - 2 * g, rx: r });
+  // the stepped JIS Enter: the wide top part (second) over the narrower two-row lower part
+  const t = k.second, x0 = t.x * U + g, x1 = (t.x + t.w) * U - g, y0 = k.y * U + g, y2 = (k.y + k.h) * U - g;
+  const xs = k.x * U + g, ym = (k.y + t.h) * U - g;
+  return svgEl("path", { d: `M${x0} ${y0} H${x1} V${y2} H${xs} V${ym} H${x0} Z`, "stroke-linejoin": "round" });
+}
+
 function render() {
-  const board = $("board"), unit = Math.min(64, (board.clientWidth || 1100) / 15.2);
-  board.style.height = unit * 5 + 8 + "px";
+  const board = $("board");
   board.innerHTML = "";
-  for (const k of layout) {
+  const W = 15 * U, H = 5 * U;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W + 2 * PAD} ${H + 2 * PAD + TAB}`, role: "group", "aria-label": "Keyboard" });
+  svg.appendChild(svgEl("path", { class: "case", d:
+    `M${PAD * 0.4} ${TAB + 8} Q${PAD * 0.4} ${TAB} ${PAD} ${TAB} H${W * 0.36} V8 Q${W * 0.36} 0 ${W * 0.36 + 8} 0 H${W * 0.62} ` +
+    `Q${W * 0.62 + 8} 0 ${W * 0.62 + 8} 8 V${TAB} H${W + PAD} Q${W + PAD * 1.6} ${TAB} ${W + PAD * 1.6} ${TAB + 8} ` +
+    `V${H + 2 * PAD + TAB - 8} Q${W + PAD * 1.6} ${H + 2 * PAD + TAB} ${W + PAD} ${H + 2 * PAD + TAB} H${PAD} ` +
+    `Q${PAD * 0.4} ${H + 2 * PAD + TAB} ${PAD * 0.4} ${H + 2 * PAD + TAB - 8} Z` }));
+  const plate = svgEl("g", { transform: `translate(${PAD},${PAD + TAB})` });
+  svg.appendChild(plate);
+  layout.forEach((k, i) => {
     const id = `${layer}:${k.rc}`, s = staged.get(id);
     const code = s ? s.code : keymap[id];
-    const el = document.createElement("div");
-    el.className = "key" + (selected === k.rc ? " sel" : "") + (s ? (s.error ? " failed" : " staged") : "");
-    el.id = "key-" + k.rc.replace(",", "-");
-    el.dataset.rc = k.rc;
-    el.dataset.keycap = k.cap;
-    el.dataset.code = code === undefined ? "" : "0x" + code.toString(16).toUpperCase().padStart(4, "0");
-    el.dataset.state = s ? (s.error ? "failed" : "staged") : "stored";
-    el.setAttribute("role", "button");
-    el.setAttribute("aria-label", `${k.cap} key: ${code === undefined ? "unknown" : keyName(code)}${s ? (s.error ? " (failed)" : " (staged)") : ""}`);
-    Object.assign(el.style, { left: k.x * unit + "px", top: k.y * unit + "px", width: k.w * unit - 3 + "px", height: k.h * unit - 3 + "px" });
-    el.textContent = code === undefined ? "" : keyName(code);
-    el.title = `${k.rc}  ${code === undefined ? "" : "0x" + code.toString(16).padStart(4, "0")}`;
-    el.onclick = () => { selected = k.rc; render(); };
-    board.appendChild(el);
-  }
+    const fn = code === undefined ? "" : keyName(code);
+    const g = svgEl("g", {
+      id: "key-" + k.rc.replace(",", "-"),
+      class: "key " + (GRAY.has(i) ? "mod" : "alpha") + (selected === k.rc ? " sel" : "") + (s ? (s.error ? " failed" : " staged") : ""),
+      role: "button", tabindex: "0",
+      "data-rc": k.rc, "data-keycap": k.cap,
+      "data-code": code === undefined ? "" : "0x" + code.toString(16).toUpperCase().padStart(4, "0"),
+      "data-state": s ? (s.error ? "failed" : "staged") : "stored",
+      "aria-label": `${k.cap} key: ${code === undefined ? "unknown" : fn}${s ? (s.error ? " (failed)" : " (staged)") : ""}`,
+    });
+    const title = svgEl("title", {});
+    title.textContent = `${k.cap} (${k.rc})${code === undefined ? "" : ": " + fn + " 0x" + code.toString(16).padStart(4, "0")}`;
+    g.appendChild(title);
+    g.appendChild(keyShape(k));
+    const cx = (k.x + k.w / 2) * U, cy = (k.y + Math.min(k.h, 1) / 2) * U;
+    const cap = svgEl("text", { class: "cap", x: (k.second ? k.second.x : k.x) * U + 9, y: k.y * U + 17 });
+    cap.textContent = k.cap.replace(/ \((left|right|logo)\)$/, "");
+    g.appendChild(cap);
+    if (fn && fn !== cap.textContent) {
+      const t = svgEl("text", { class: "fn", x: cx, y: cy + 12, "text-anchor": "middle" });
+      t.textContent = fn.length > 12 ? fn.slice(0, 11) + "…" : fn;
+      g.appendChild(t);
+    }
+    g.addEventListener("click", () => { selected = k.rc; render(); });
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { selected = k.rc; render(); } });
+    plate.appendChild(g);
+  });
+  board.appendChild(svg);
   $("layers").innerHTML = "";
   for (let l = 0; l < layers; l++) {
     const b = document.createElement("button");
@@ -105,6 +145,18 @@ function stage(code) {
 }
 
 const same = (a, b) => a === b || (a <= 1 && b <= 1); // dmk stores KC_NO as transparent
+
+// A change is critical when its old or new keycode reaches a hardware function (as the firmware decides it:
+// ikarosu_vial.c): layer keys and layer-taps, Bluetooth/USB/ANSI/system keycodes, bootloader, power/sleep. Critical
+// changes need a fresh A S D F hold on every send, even while Vial is unlocked.
+const criticalCode = (c) => (c >= 0x4000 && c <= 0x5fff) || (c >= 0x7000 && c <= 0x7fff) || c === 0x66 || (c >= 0xa5 && c <= 0xa7);
+const isCritical = (id, code) => criticalCode(code) || criticalCode(keymap[id] ?? 0);
+
+let sendCount = 0;
+function status(text) {
+  const t = new Date().toLocaleTimeString();
+  $("status").textContent = `[${t}] ${text}`;
+}
 
 function buildPalette() {
   const p = $("palette");
@@ -161,13 +213,14 @@ async function connect() {
   dev = found[0];
   if (!dev.opened) await dev.open();
   dev.addEventListener("inputreport", onReport);
-  $("status").textContent = "Reading the keymap…";
+  status("Reading the keymap…");
   try {
     layers = (await request([0x11]))[1] || 4;
     await readKeymap();
-    $("status").textContent = `Connected: ${dev.productName}, ${layers} layers.`;
+    status(`Connected: ${dev.productName}, ${layers} layers.`);
+    refreshLease();
   } catch (err) {
-    $("status").textContent = "Couldn't read the keymap: " + err.message;
+    status("Couldn't read the keymap: " + err.message);
   }
   render();
 }
@@ -195,7 +248,7 @@ async function unlock() {
   if ((await request([0xfe, 0x05]))[0] === 1) return true;
   const dlg = $("confirm");
   cancelled = false;
-  $("hold").value = 0;
+  $("hold").setAttribute("value", "0");
   $("confirm-msg").textContent = "Waiting for the keys…";
   dlg.showModal();
   await request([0xfe, 0x06]);
@@ -215,18 +268,46 @@ async function unlock() {
 }
 $("confirm-cancel").onclick = () => { cancelled = true; };
 
+async function writeKey(id, code) {
+  const [l, rc] = id.split(":"), [r, c] = rc.split(",").map(Number);
+  const w = await request([0x05, +l, r, c, code >> 8, code & 0xff]);
+  if (w[0] === 0xff) return null; // refused: locked, or a critical change without a fresh hold
+  const got = await getKey(+l, r, c);
+  keymap[id] = got;
+  return got;
+}
+
+// Critical changes: the keyboard refuses them until the user holds A S D F for this send; retried every 400 ms.
+async function writeCritical(id, code) {
+  const dlg = $("confirm");
+  const end = Date.now() + 60000;
+  cancelled = false;
+  while (Date.now() < end && !cancelled) {
+    const got = await writeKey(id, code);
+    if (got !== null) return got;
+    if (!dlg.open) {
+      $("hold").removeAttribute("value"); // indeterminate: the keyboard reports no progress for this one
+      $("confirm-msg").textContent = "This send changes a key that reaches a hardware function (Fn, layers, Bluetooth/USB, " +
+        "ANSI mode, system keys): it needs a fresh A S D F hold every time, even while Vial is unlocked.";
+      dlg.showModal();
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return null;
+}
+
 async function send() {
   $("send").disabled = true;
+  const n = ++sendCount;
   try {
-    if (!(await unlock())) { $("status").textContent = "Not unlocked: nothing was sent. The changes stay staged."; return; }
+    if (!(await unlock())) { status(`Send #${n}: not unlocked, nothing was sent. The changes stay staged.`); return; }
     let ok = 0, bad = 0;
-    for (const [id, s] of [...staged]) {
-      const [l, rc] = id.split(":"), [r, c] = rc.split(",").map(Number);
+    // normal changes first, then the critical ones (one fresh hold covers them all for 10 s)
+    const entries = [...staged].sort(([a, x], [b, y]) => isCritical(a, x.code) - isCritical(b, y.code));
+    for (const [id, s] of entries) {
       try {
-        const w = await request([0x05, +l, r, c, s.code >> 8, s.code & 0xff]);
-        if (w[0] === 0xff) throw new Error("the keyboard refused it (Vial locked again?)");
-        const got = await getKey(+l, r, c);
-        keymap[id] = got;
+        const got = isCritical(id, s.code) ? await writeCritical(id, s.code) : await writeKey(id, s.code);
+        if (got === null) throw new Error(isCritical(id, s.code) ? "not confirmed on the keyboard (A S D F)" : "the keyboard refused it (Vial locked again?)");
         if (!same(got, s.code)) throw new Error(`the keyboard reports ${keyName(got)} (0x${got.toString(16)})`);
         staged.delete(id);
         ok++;
@@ -237,15 +318,30 @@ async function send() {
       save();
       render();
     }
-    $("status").textContent = bad
-      ? `${ok} change(s) stored, ${bad} failed and stay staged: send again to retry.`
-      : `${ok} change(s) stored and read back. The keyboard saves them to its EEPROM within a second.`;
+    if ($("confirm").open) setTimeout(() => $("confirm").close(), 400);
+    status(bad
+      ? `Send #${n}: ${ok} change(s) stored, ${bad} failed and stay staged; send again to retry.`
+      : `Send #${n}: ${ok} change(s) stored and read back. The keyboard saves them to its EEPROM within a second.`);
   } catch (err) {
-    $("status").textContent = "Lost the keyboard: " + err.message + ". The changes stay staged; reconnect and send again.";
+    status(`Send #${n}: lost the keyboard (${err.message}). The changes stay staged; reconnect and send again.`);
   } finally {
     renderStaged();
+    refreshLease();
   }
 }
+
+// The unlock lease (Vial stays unlocked 10 min after the last write), shown next to Send.
+async function refreshLease() {
+  if (!dev) { $("lease").textContent = ""; return; }
+  try {
+    const r = await request([0xfe, 0x05]);
+    const left = (r[30] << 8) | r[31];
+    $("lease").textContent = r[0] === 1
+      ? `Unlocked: ${Math.ceil(left / 60)} min left without a hold for ordinary keys (Fn/layer/Bluetooth/system keys always ask).`
+      : "Locked: sending asks you to hold A S D F.";
+  } catch { /* busy: next time */ }
+}
+setInterval(() => { if (dev && !pending && !$("confirm").open) refreshLease(); }, 5000);
 
 // ---- export / import (ikarosu-remap/1, as `ikarosu remap`) ------------------------------------------------------------
 function exportFile() {
@@ -260,7 +356,7 @@ function exportFile() {
 
 async function importFile(file) {
   const f = JSON.parse(await file.text());
-  if (f.format !== "ikarosu-remap/1") { $("status").textContent = "Not an ikarosu-remap/1 file."; return; }
+  if (f.format !== "ikarosu-remap/1") { status("Not an ikarosu-remap/1 file."); return; }
   const valid = new Set(layout.map((k) => k.rc));
   for (const ch of f.changes) {
     const rc = `${ch.row},${ch.col}`;
@@ -275,7 +371,7 @@ async function importFile(file) {
 }
 
 // ---- wiring -------------------------------------------------------------------------------------------------------
-$("connect").onclick = () => connect().catch((e) => ($("status").textContent = e.message));
+$("connect").onclick = () => connect().catch((e) => status(e.message));
 $("send").onclick = send;
 $("discard").onclick = () => { staged.clear(); save(); render(); };
 $("export").onclick = exportFile;
@@ -283,11 +379,11 @@ $("import").onchange = (e) => e.target.files[0] && importFile(e.target.files[0])
 window.addEventListener("resize", render);
 if ("hid" in navigator) {
   navigator.hid.addEventListener("disconnect", (e) => {
-    if (e.device === dev) { dev = null; $("status").textContent = "Keyboard disconnected. Staged changes are kept."; renderStaged(); }
+    if (e.device === dev) { dev = null; status("Keyboard disconnected. Staged changes are kept."); renderStaged(); }
   });
 } else {
   $("connect").disabled = true;
-  $("status").textContent = "This browser has no WebHID: use Chrome or Edge, or `ikarosu remap` on the command line.";
+  status("This browser has no WebHID: use Chrome or Edge, or `ikarosu remap` on the command line.");
 }
 await loadLayout();
 buildPalette();

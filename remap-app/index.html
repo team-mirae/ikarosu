@@ -33,6 +33,7 @@
     <ul id="staged"></ul>
     <div class="actions">
       <button id="send" disabled>Send to keyboard</button>
+      <span id="lease" class="small"></span>
       <button id="discard">Discard all</button>
       <button id="export">Export</button>
       <label class="file">Import <input type="file" id="import" accept=".json,application/json"></label>
@@ -76,12 +77,15 @@ Page state
 - #connect: button "Connect keyboard". The user picks "HHKB-Hybrid" in the browser dialog.
 - Layer tabs: #layer-0 (Base), #layer-1 (Fn), #layer-2 (Bluetooth, reached with Fn+Control), #layer-3 (ANSI
   compatibility mode, entered with Fn+right Shift). The active tab has class "on".
-- #board: the keyboard. Each key is a div.key with
+- #board: the keyboard, drawn as an inline SVG. Each key is an SVG <g class="key"> (focusable; click it, or focus it
+  and press Enter) with
     id = "key-<row>-<col>" (the key's position in the keyboard matrix, same on every layer)
     data-keycap = what is printed on the physical key
     data-code = the VIA keycode currently shown on this layer (hex)
     data-state = "stored" (on the keyboard), "staged" (waiting to be sent, orange) or "failed" (red)
     aria-label = "<keycap> key: <current function>"
+    class also contains "mod" (gray keycap) or "alpha" (light keycap), and "sel" / "staged" / "failed"
+  Each key shows its printed keycap legend small in the top-left corner and its current function in the middle.
   Clicking a key selects it (class "sel"); #sel-title then says which key and layer is selected.
 
 Changing a key
@@ -94,16 +98,34 @@ Changing a key
    Picking the key's current code again unstages it.
 
 Sending
-4. Click #send ("Send to keyboard"). The dialog #confirm opens: tell the user to hold A S D F together, with every
-   other key released, for 2 seconds. The progress bar #hold fills while they hold. #confirm-cancel aborts.
+4. Click #send ("Send to keyboard").
+   - Ordinary changes need Vial unlocked. If it's locked, the dialog #confirm opens: tell the user to hold A S D F
+     together, with every other key released, for 2 seconds (#hold fills while they hold; #confirm-cancel aborts).
+     After that Vial stays unlocked for 10 minutes after the last write (a lease), so a later send of ordinary
+     changes goes through with NO dialog and NO hold. #lease shows "Unlocked: N min left ..." or "Locked ...".
+   - Critical changes need a fresh hold on EVERY send, lease or not: any change whose old or new keycode reaches
+     a hardware function (MO/TG/layer-tap keys and Fn, 0x4000-0x5FFF; Bluetooth/USB/ANSI/system keycodes,
+     0x7000-0x7FFF; Power 0x0066; system power/sleep/wake 0x00A5-0x00A7). The page sends them after the ordinary
+     ones and opens #confirm with an explanation; the keyboard accepts them for 10 s after the hold.
+   - Only ask the user to hold A S D F while #confirm is open.
 5. The page writes each staged key, reads it back, and removes it from #staged when the keyboard confirms it.
    Anything left in #staged failed. Its text says why (data-state="failed" on the key).
+   #status starts with the time and "Send #N", so you can tell one send's result from the previous one.
 6. The keyboard saves to its EEPROM within about a second; nothing else is needed. A replug keeps the changes.
 
 Other buttons
 - #discard: drop all staged changes. #export: download the staged changes as an ikarosu-remap/1 JSON file.
 - #import (file input): load an ikarosu-remap/1 file as staged changes.
 - The same file works with the command line: `ikarosu remap --target <serial> <file>`.
+
+Physical keycaps vs. functions (important)
+- Stock bottom row keycaps, left to right: Fn, HHKB (logo), ◇, Alt/Opt, 無変換, Space, 変換, Kana, Alt/Opt, Fn,
+  ←, ↓, →. There is no right ◇.
+- ikarosu's default keymap follows the factory Mac mode, which swaps Cmd and Opt relative to those keycaps: the
+  ◇ key (#key-1-3) sends Opt/Alt and the left Alt/Opt key (#key-0-1) sends Cmd/GUI. The HHKB key (#key-1-1) sends
+  半角/全角, 無変換 (#key-3-1) sends 英数, 変換 (#key-1-11) sends かな, Kana (#key-1-8) sends カタカナ, and the right
+  Alt/Opt (#key-1-9) sends right Opt. When the user names a key, ask whether they mean the printed keycap or what
+  it does now (data-code / aria-label), if it's ambiguous.
 
 Keys (id, matrix position, physical keycap)
 {{KEYS}}

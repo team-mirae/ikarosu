@@ -8,12 +8,20 @@ h1 { margin: 0; font-size: 22px; } h2 { font-size: 15px; margin: 8px 0; }
 button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid #8884; background: var(--key); color: var(--keyfg); cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
 #layers button.on { background: var(--sel); color: #fff; }
-#board { position: relative; margin: 10px 0 16px; }
-.key { position: absolute; box-sizing: border-box; border: 1px solid #8885; border-radius: 6px; background: var(--key); color: var(--keyfg);
-  font-size: 11px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 2px; cursor: pointer; overflow: hidden; }
-.key.sel { outline: 3px solid var(--sel); z-index: 2; }
-.key.staged { background: var(--staged); color: #000; }
-.key.failed { background: var(--bad); color: #fff; }
+#board { margin: 10px 0 16px; }
+#board svg { width: 100%; height: auto; display: block; }
+#board .case { fill: #e8e6df; stroke: #c9c6bc; stroke-width: 1.5; }
+#board .key { cursor: pointer; }
+#board .key > rect, #board .key > path { stroke: #b9b5aa; stroke-width: 1.2; }
+#board .alpha > rect, #board .alpha > path { fill: #f6f5f0; }
+#board .mod > rect, #board .mod > path { fill: #c9c7c0; }
+#board .staged > rect, #board .staged > path { fill: var(--staged); }
+#board .failed > rect, #board .failed > path { fill: var(--bad); }
+#board .sel > rect, #board .sel > path { stroke: var(--sel); stroke-width: 4; }
+#board .cap { font: 11px -apple-system, "Hiragino Sans", sans-serif; fill: #6b675d; }
+#board .fn { font: 600 15px -apple-system, "Hiragino Sans", sans-serif; fill: #222; }
+#board .failed .fn, #board .failed .cap { fill: #fff; }
+#board .key:focus { outline: none; } #board .key:focus-visible > rect, #board .key:focus-visible > path { stroke: var(--sel); stroke-width: 3; }
 #panel { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
 #palette .group { margin-bottom: 8px; } #palette .group h3 { font-size: 12px; color: #888; margin: 6px 0 4px; }
 #palette button { padding: 3px 7px; margin: 0 4px 4px 0; font-size: 12px; }

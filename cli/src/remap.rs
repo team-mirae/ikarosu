@@ -38,6 +38,31 @@ pub fn dump(dev: &HidDevice) -> Result<Value> {
     Ok(json!({"format": "ikarosu-remap/1", "changes": changes}))
 }
 
+/// Keycodes that reach a hardware function (as ikarosu_vial.c decides): layer keys and layer-taps, Bluetooth/USB/
+/// ANSI/system keycodes, Power, system power/sleep/wake. A change from or to one needs a fresh A S D F hold each time.
+fn critical(code: u16) -> bool {
+    (0x4000..=0x5FFF).contains(&code) || (0x7000..=0x7FFF).contains(&code) || code == 0x0066 || (0x00A5..=0x00A7).contains(&code)
+}
+
+/// Writes one critical change, retrying every 400 ms for 60 s while the keyboard waits for the hold.
+fn set_critical(dev: &HidDevice, c: &Change, told: &mut bool) -> Result<()> {
+    let start = std::time::Instant::now();
+    loop {
+        match via::set_keycode(dev, c.layer, c.row, c.col, c.code) {
+            Ok(()) => return Ok(()),
+            Err(_) if start.elapsed() < std::time::Duration::from_secs(60) => {
+                if !*told {
+                    println!("this change reaches a hardware function (Fn, layers, Bluetooth/USB, ANSI, system keys):");
+                    println!("confirm it on the keyboard: hold A S D F (and nothing else) for 2 seconds");
+                    *told = true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            Err(e) => return Err(e.context("not confirmed on the keyboard within 60 s")),
+        }
+    }
+}
+
 struct Change {
     layer: u8,
     row: u8,
@@ -88,11 +113,26 @@ pub fn apply(dev: &HidDevice, file: &Value) -> Result<usize> {
         return Ok(0);
     }
     println!("{} key(s) to change", todo.len());
-    via::unlock(dev)?;
-    let mut failed = 0;
+    let mut olds = Vec::new();
     for c in &todo {
-        let res = via::set_keycode(dev, c.layer, c.row, c.col, c.code)
-            .and_then(|_| via::get_keycode(dev, c.layer, c.row, c.col));
+        olds.push(via::get_keycode(dev, c.layer, c.row, c.col)?);
+    }
+    // Critical changes first: their hold also unlocks Vial, so the ordinary ones follow without another hold.
+    let mut order: Vec<usize> = (0..todo.len()).collect();
+    order.sort_by_key(|&i| !(critical(todo[i].code) || critical(olds[i])));
+    if !order.iter().any(|&i| critical(todo[i].code) || critical(olds[i])) {
+        via::unlock(dev)?;
+    }
+    let mut failed = 0;
+    let mut told = false;
+    for &i in &order {
+        let c = todo[i];
+        let write = if critical(c.code) || critical(olds[i]) {
+            set_critical(dev, c, &mut told)
+        } else {
+            via::set_keycode(dev, c.layer, c.row, c.col, c.code)
+        };
+        let res = write.and_then(|_| via::get_keycode(dev, c.layer, c.row, c.col));
         match res {
             Ok(got) if via::same_key(got, c.code) => {}
             Ok(got) => {

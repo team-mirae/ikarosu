@@ -11,6 +11,7 @@ typedef enum {
     PRESENCE_E0 = 1,   /* hand over to PFU's updater (install firmware) */
     PRESENCE_PAIR = 2, /* bada-tide pairing / unpairing; tag = the request's key fingerprint */
     PRESENCE_VIAL = 3, /* Vial unlock (keymap and settings writes) */
+    PRESENCE_VIAL_CRITICAL = 4, /* a Vial write that adds, changes or removes a way to reach a hardware function */
 } presence_kind_t;
 
 #define PRESENCE_HOLD_MS 2000U      /* chord hold time */
