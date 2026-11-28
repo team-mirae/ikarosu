@@ -134,6 +134,17 @@ the same file with PFU's keymap tool. If the keyboard can't be reached, use DIP 
 
 More on the CLI: [docs/cli.md](docs/cli.md).
 
+## Editing the keymap
+
+- **[ikarosu.teammirae.com](https://ikarosu.teammirae.com)** (the [remap app](remap-app/README.md), Chrome or
+  Edge): stage your changes, click **Send to keyboard**, and hold **A S D F** (nothing else) for 2 seconds when it
+  asks. Or from the command line: `ikarosu remap`.
+- **[vial.rocks](https://vial.rocks/)** works too, after unlocking: **Security → Unlock**, then hold **A S D F** for
+  2 seconds. Edits stick for 10 minutes after the last one. Without the unlock, vial.rocks shows your edits but
+  the keyboard doesn't store them (reload to see what it really has).
+- Changes to keys that reach a hardware function (Fn and layer keys, Bluetooth, USB, ANSI mode, power) ask for a
+  fresh A S D F hold every time, unlocked or not. See [docs/presence.md](docs/presence.md).
+
 ## Checking installation
 
 Open the PFU keymap tool. You should see the version number, `IKAROSU`, `.TEAMMIRAE`, and `.COM`.
