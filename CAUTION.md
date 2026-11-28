@@ -60,7 +60,7 @@ In order of preference. Each has been used on the test keyboard.
    keyboard comes up in PFU's updater. Set SW6 back OFF, then install the official file. Works even when the
    image can't be seen by the tool.
 3. **ROM DFU** (case open): bridge R6's right pad and R85's right pad (R85 is an empty footprint) while plugging
-   in. Read-only backups only; never write flash or option bytes this way unless you know exactly what you are
+   in. Step-by-step with photos: [docs/rom-dfu-backup.md](docs/rom-dfu-backup.md). Read-only backups only; never write flash or option bytes this way unless you know exactly what you are
    restoring.
 
 PFU's updater (Bank 1) is never written by ikarosu. Never erase or write it, and never touch option bytes.
