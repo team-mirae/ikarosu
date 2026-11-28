@@ -381,3 +381,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   (`remap-app/`, Vercel project `ikarosu-remap`) and `ikarosu remap`, and patches/0013 (dmk's `from_via_mods` fix,
   so LSFT(kc) reads back as written). Splash: `.teammirae` on the A row, `.com` on , . / ろ.
 - Pending: install that build; remap app and `ikarosu remap` on hardware.
+- 2026-11-28: `8082dae` main installed on the test keyboard (chord). User: every key works; PFU's keymap tool shows
+  the new splash (A2.00 / IKAROSU / .TEAMMIRAE / .COM; `docs/images/official-tool-ikarosu.png` replaced). Pending:
+  remap through the web app (ikarosu.teammirae.com).

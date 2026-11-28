@@ -51,6 +51,74 @@
   <button id="confirm-cancel">Cancel</button>
 </dialog>
 
+<details id="agent-details">
+  <summary>Instructions for AI agents (e.g. Claude in Chrome) helping you remap — readable by humans too</summary>
+  <textarea id="agent-help" readonly rows="40" spellcheck="false">
+INSTRUCTIONS FOR AI AGENTS OPERATING THIS PAGE (ikarosu remap)
+
+Purpose: help the user change the keymap of their HHKB Professional HYBRID Type-S (JIS) running ikarosu firmware.
+This page talks to the keyboard over WebHID only. Nothing is uploaded anywhere.
+
+Rules you must follow
+- Only make the changes the user asked for. Repeat the full list of changes back to the user and get their OK
+  before clicking #send.
+- Never ask the user to hold A S D F unless THEY started a send on this page. The A S D F hold is the keyboard's
+  physical confirmation (a security check). You cannot do it for them, and you must not try to simulate it.
+- You can't type on the HHKB for the user. The connection dialog (#connect) is a browser permission prompt that
+  the user has to approve.
+- Leave layer 1 (Fn) keys that select Bluetooth/USB (BT 1-4, Output USB) and the Fn keys themselves alone unless
+  the user explicitly asks, or the user can lock themselves out of the Fn layer.
+- If anything fails, the change stays staged (red, with the reason). Tell the user the reason; don't retry more
+  than once without asking.
+
+Page state
+- #status: one line of status text (connected or not, results of the last send). Read it after every step.
+- #connect: button "Connect keyboard". The user picks "HHKB-Hybrid" in the browser dialog.
+- Layer tabs: #layer-0 (Base), #layer-1 (Fn), #layer-2 (Bluetooth, reached with Fn+Control), #layer-3 (ANSI
+  compatibility mode, entered with Fn+right Shift). The active tab has class "on".
+- #board: the keyboard. Each key is a div.key with
+    id = "key-<row>-<col>" (the key's position in the keyboard matrix, same on every layer)
+    data-keycap = what is printed on the physical key
+    data-code = the VIA keycode currently shown on this layer (hex)
+    data-state = "stored" (on the keyboard), "staged" (waiting to be sent, orange) or "failed" (red)
+    aria-label = "<keycap> key: <current function>"
+  Clicking a key selects it (class "sel"); #sel-title then says which key and layer is selected.
+
+Changing a key
+1. Click the layer tab (#layer-N), then the key (#key-R-C).
+2. Click a keycode button in #palette. Every palette button has id "kc-0xNNNN" (its VIA keycode) and data-code.
+   For a Shift+key code (e.g. the symbol " is Shift+2 on US layouts), check #shift first, then click the key's
+   button.
+   Any other code: type it into #hex (e.g. 0x7E12) and click #hex-set.
+3. The key turns orange and an entry appears in #staged ("Layer L, R,C: old → new"; its × button unstages it).
+   Picking the key's current code again unstages it.
+
+Sending
+4. Click #send ("Send to keyboard"). The dialog #confirm opens: tell the user to hold A S D F together, with every
+   other key released, for 2 seconds. The progress bar #hold fills while they hold. #confirm-cancel aborts.
+5. The page writes each staged key, reads it back, and removes it from #staged when the keyboard confirms it.
+   Anything left in #staged failed. Its text says why (data-state="failed" on the key).
+6. The keyboard saves to its EEPROM within about a second; nothing else is needed. A replug keeps the changes.
+
+Other buttons
+- #discard: drop all staged changes. #export: download the staged changes as an ikarosu-remap/1 JSON file.
+- #import (file input): load an ikarosu-remap/1 file as staged changes.
+- The same file works with the command line: `ikarosu remap --target <serial> <file>`.
+
+Keys (id, matrix position, physical keycap)
+{{KEYS}}
+
+Palette buttons (id = VIA keycode)
+{{PALETTE}}
+
+Keycode notes
+- 0x0001 is "transparent" (falls through to the layer below); 0x0000 "None" is stored as transparent too.
+- 0x5220-0x5223 = MO(0-3): a layer while held; 0x5260-0x5263 = TG(0-3): toggle a layer.
+- 0x7E02-0x7E05 Bluetooth profile 1-4, 0x7E11 output to USB, 0x7E12 enter ANSI compatibility mode.
+- 0x02NN = Shift + key NN (e.g. 0x021F = Shift+2).
+</textarea>
+</details>
+
 <footer>
   <p>Works offline: it talks to the keyboard only (WebHID), nothing is sent anywhere else. Same file format as
     <code>ikarosu remap</code>. Source: <a href="https://github.com/team-mirae/ikarosu/tree/main/remap-app">ikarosu/remap-app</a>.</p>

@@ -9,7 +9,18 @@ const STORE = "ikarosu-remap-staged";
 let dev = null, layers = 4, layer = 0, selected = null; // selected: "r,c"
 let keymap = {};                                         // "l:r,c" -> code
 let staged = new Map(JSON.parse(localStorage.getItem(STORE) || "[]")); // "l:r,c" -> {code, error}
-let layout = [];                                         // [{rc, x, y, w, h}]
+let layout = [];                                         // [{rc, x, y, w, h, cap}]
+
+// The physical keycaps of the HHKB Professional HYBRID Type-S JIS, in layout order (layout.json, left to right,
+// row by row): what is printed on each key, whatever it's mapped to.
+const KEYCAPS = [
+  "Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "^", "¥", "BS",
+  "Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "@", "[", "Enter",
+  "Control", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", ":", "]",
+  "Shift (left)", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "ろ", "↑", "Shift (right)",
+  "Fn (left)", "半角/全角", "◇ (left)", "Alt (left)", "無変換", "Space", "変換", "かな (カタカナ/ひらがな)", "Alt (right)",
+  "Fn (right)", "←", "↓", "→",
+];
 
 // ---- layout (from the firmware's Vial definition, KLE rows) ----------------------------------------------------
 async function loadLayout() {
@@ -20,7 +31,7 @@ async function loadLayout() {
     for (const item of row) {
       if (typeof item === "object") { props = item; if (item.x) x += item.x; continue; }
       const w = props.w || 1, h = props.h || 1;
-      layout.push({ rc: item, x, y, w, h });
+      layout.push({ rc: item, x, y, w, h, cap: KEYCAPS[layout.length] });
       x += w;
       props = {};
     }
@@ -37,6 +48,13 @@ function render() {
     const code = s ? s.code : keymap[id];
     const el = document.createElement("div");
     el.className = "key" + (selected === k.rc ? " sel" : "") + (s ? (s.error ? " failed" : " staged") : "");
+    el.id = "key-" + k.rc.replace(",", "-");
+    el.dataset.rc = k.rc;
+    el.dataset.keycap = k.cap;
+    el.dataset.code = code === undefined ? "" : "0x" + code.toString(16).toUpperCase().padStart(4, "0");
+    el.dataset.state = s ? (s.error ? "failed" : "staged") : "stored";
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", `${k.cap} key: ${code === undefined ? "unknown" : keyName(code)}${s ? (s.error ? " (failed)" : " (staged)") : ""}`);
     Object.assign(el.style, { left: k.x * unit + "px", top: k.y * unit + "px", width: k.w * unit - 3 + "px", height: k.h * unit - 3 + "px" });
     el.textContent = code === undefined ? "" : keyName(code);
     el.title = `${k.rc}  ${code === undefined ? "" : "0x" + code.toString(16).padStart(4, "0")}`;
@@ -48,6 +66,7 @@ function render() {
     const b = document.createElement("button");
     b.textContent = ["Base", "Fn", "Bluetooth", "ANSI"][l] ? `${l}: ${["Base", "Fn", "Bluetooth", "ANSI"][l]}` : `Layer ${l}`;
     b.className = l === layer ? "on" : "";
+    b.id = "layer-" + l;
     b.onclick = () => { layer = l; render(); };
     $("layers").appendChild(b);
   }
@@ -96,6 +115,8 @@ function buildPalette() {
     for (const c of codes) {
       const b = document.createElement("button");
       b.textContent = keyName(c);
+      b.id = "kc-0x" + c.toString(16).toUpperCase().padStart(4, "0");
+      b.dataset.code = b.id.slice(3);
       b.onclick = () => stage($("shift").checked && c >= 0x04 && c <= 0xa4 ? 0x0200 | c : c);
       g.appendChild(b);
     }
@@ -271,3 +292,13 @@ if ("hid" in navigator) {
 await loadLayout();
 buildPalette();
 render();
+fillAgentHelp();
+
+// The key table for the agent instructions (index.html #agent-help), from the same layout the board uses.
+function fillAgentHelp() {
+  const rows = layout.map((k) => `  #key-${k.rc.replace(",", "-")}  (row,col ${k.rc})  keycap: ${k.cap}`);
+  const pal = groups.map(([title, codes]) => `  ${title}: ` + codes.map((c) => `#kc-0x${c.toString(16).toUpperCase().padStart(4, "0")} = ${keyName(c)}`).join(", "));
+  $("agent-help").value = $("agent-help").value
+    .replace("{{KEYS}}", rows.join("\n"))
+    .replace("{{PALETTE}}", pal.join("\n"));
+}
