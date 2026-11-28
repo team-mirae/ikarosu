@@ -23,9 +23,9 @@ until you physically release it.
 the keyboard, every session is authenticated, and the key events are encrypted, so other programs on the computer
 can neither claim the link nor listen in. See [docs/tide.md](docs/tide.md).
 
-**Physical presence** - installing firmware, pairing and Vial edits need your hand on the keyboard: hold
-A S D F (nothing else) for 2 seconds. No program on the computer can do that for you. See
-[docs/presence.md](docs/presence.md).
+**Second factor of authentication** - before a critical change or keymap rewrite, physical ownership of
+the keyboard is confirmed with a [presence check](docs/presence.md), proven by holding down `A`, `S`, `D`,
+`F` for 2 seconds, with all other keys remaining released.
 
 **US-ANSI compatibility mode** - some hosts read every keyboard as US ANSI, so a JIS keyboard types the wrong
 symbols. In this mode ikarosu sends whatever US keycode produces the symbol printed on the key: Shift+`2`
@@ -34,10 +34,6 @@ by default, and keys such as Esc, `英数` and `かな` exit it. See [docs/ansi-
 
 **Bluetooth support** - thanks to [dmk](https://github.com/aroum/dmk) (the base image, MIT),
 Bluetooth is fully supported.
-
-**Second factor of authentication** - before a critical change or keymap rewrite, physical ownership of
-the keyboard is confirmed with a [presence check](docs/presence.md), proven by holding down `A`, `S`, `D`,
-`F` for 2 seconds, with all other keys remaining released.
 
 ## Limitations
 
