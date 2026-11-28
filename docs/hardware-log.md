@@ -390,3 +390,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   (transparent → ordinary key) is not critical: the rule is keycode-based, not layer-based.
 - Overnight from 2026-11-28: `2d29571` main on the test keyboard. User: the host woke from overnight sleep with
   the HHKB (overnight USB wake confirmed for this build).
+- 2026-11-28: `2d29571` main installed on the production keyboard (A7) from `ikarosu build --version 2d29571`
+  (Bank 2 56,904 B), `ikarosu flash` with the chord; bada's tide link paused during the install. Back as A2.00,
+  same serial. bada still has the tide v1 translator, so bada has no link to this build until it gets tide v2.
+  Pending: every-key and calibration check by the user.
