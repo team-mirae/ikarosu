@@ -29,6 +29,37 @@ work or undo a decision.
 | `da763dd7`, `866126fb`, `129a8fb1`, `83acc8ee`, `2346ac9c`, `c3569af2` | merged | n/a | WebHID flasher, USB/TinyUSB/FreeRTOS refactors, test harness changes |
 | the rest of the 72 (`efed36ee..226c3fc8`) | merged | n/a | Docs, formatting, the web editor and DIA configurator, other keyboards (nizkoteno, kabarga, le_capybara), analog fixes for other boards |
 
+## 2026-12-01: pin bumped to team-mirae/dmk `dev` (`226c3fc8`, branch `rebase-dmk-dev`)
+
+REENGINEER.md Phase 1, steps 1-3. The submodule URL is now team-mirae/dmk (`226c3fc8` is a merge commit there).
+Not on a keyboard yet; the per-commit table rows (Phase 1 step 5) are still to be written.
+
+- **Dropped, now upstream:** `0004` (FreeRTOS heap: the L072 build has no heap), `0006` (`usb_current_mods`),
+  `0008` (remote wakeup; `pfu_usb.c` keeps the flag and now also calls `keyboard_usb_resume_cb()` on resume, as
+  dmk's own callback does), `0013` (`from_via_mods`). From `0011`: the heap, matrix-queue and system-selector
+  hunks (the selectors are gone with `633d6f57`, so is the "system 2" layer). From `0014`: everything but the
+  JIS `populated[]` table in SRAM and the endpoint table 7.
+- **TinyUSB event queue:** upstream's 8. The tree has the L072 USB-task wake clamp (1 ms unmounted, 2 ms
+  mounted) that `75a6429c` assumes.
+- **Redone by hand:** `0001` (USB glue), `0002` (calibration hooks now in the pipelined scanner's per-key step,
+  which runs while C57 discharges), `0003` (NKRO and press-order slots, with dmk's new slot ownership counts),
+  `0009` (the LED override, plus a refresh on every tick: dmk now skips LED updates when its own inputs are
+  unchanged), `0010` (with dmk's modifier counts), `0011`, `0014`, `0015`.
+- **New:** `0016` turns SW1 paranoid mode off and compiles the SW5+SW6 erase only with compact storage, which
+  ikarosu doesn't use; `0017` removes ST's LL drivers (BSD-3-Clause; images unchanged apart from the order of two
+  linker veneers).
+- **`b209eb96` (Vial from `via.json`) needs no patch:** dmk applies the `via.json` rule only when the keyboard
+  directory is named `hhkb`. Ours is `build/keyboard`, so dmk's generic path embeds our `vial.json` (the blob is
+  byte-identical to aa7f271's).
+- **Scan timing is upstream's** (the base has `86fba293`, `1afeba47`, `e2f6cee6` and the pipelined scanner they
+  build on); SOF lock stays off (`HHKB_SOF_LOCK` is not set in our `config.h`). Undecided (REENGINEER.md).
+- **Settings record** at `0x08081500`: same layout and magic; new fields in former spare bits (Grave Escape in
+  `scan_rate` bits 3-4 and `led_mode[1]`'s high nibble, the RT bottom dead zone in the old padding byte, flagged
+  by `debug_flags` bit 6). Records written by aa7f271 load unchanged.
+- **dmk's own tests** (`tests/run_all_tests.sh`) pass on the pinned tree. On the patched tree, three
+  `test_core.c` assertions expect dmk's slot-0 reuse (`0003` keeps press order) and
+  `test_sw56_clears_before_recovery_and_stops_on_write_failure` expects the SW5 path `0016` compiles out.
+
 ## Ported: remote wakeup (`70b61f74`)
 
 The host tells the keyboard at suspend whether it armed remote wakeup. Upstream records it and, when armed,
