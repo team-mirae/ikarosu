@@ -158,9 +158,11 @@ the code alone.
   `third_party/dmk`, `patches/` and dmk's repositories). Specs describe what the HHKB Professional HYBRID JIS
   must do, not how dmk does it, so the implementation can be built for this one board.
 - **The new tree is `firmware/`.**
-- **Equivalence first** (2026-12-01): the first `firmware/` build reproduces the reference (`ref-dmk-6cdd1ce`)
-  exactly, quirks included, so Phase 4's equivalence tests mean something. Every improvement the specs' open
-  questions suggest goes on a list (`docs/spec/README.md`, "Later") and lands afterwards, one flash each.
+- **Equivalence for intended behaviour, not for bugs** (2026-12-01): the first `firmware/` build reproduces what the
+  reference is meant to do (`ref-dmk-6cdd1ce`). Bugs and accidental behaviour (junk sent for unhandled keycodes,
+  hangs on faults, unset interrupt priorities, wasted EEPROM writes, and the like) are not kept: the spec says the
+  correct behaviour and marks it as a deliberate difference, so Phase 4's equivalence tests expect it. Changes to
+  intended behaviour (new features, different policies) go on the "Later" list in `docs/spec/README.md`.
 - **Scan timing:** the reference keeps upstream's timing (accepted on hardware 2026-12-01).
 - **The recovery variant stays as it is** (built from dmk with `patches/`) until the new firmware has been proven
   reliable on hardware. It is the fallback during the whole rollout; it moves to the new tree last, if at all.
