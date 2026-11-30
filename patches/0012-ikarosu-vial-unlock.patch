@@ -1,7 +1,10 @@
-diff -ruN a/dmk_core/features/vial.c b/dmk_core/features/vial.c
---- a/dmk_core/features/vial.c	2026-11-28 10:16:50
-+++ b/dmk_core/features/vial.c	2026-11-28 10:16:50
-@@ -734,7 +734,16 @@
+ikarosu: Vial unlock is the presence chord (ikarosu_vial.c).
+
+diff --git a/dmk_core/features/vial.c b/dmk_core/features/vial.c
+index 485bf2bd..de97afc3 100644
+--- a/dmk_core/features/vial.c
++++ b/dmk_core/features/vial.c
+@@ -841,7 +841,16 @@ __attribute__((weak)) bool via_custom_value_command_kb(uint8_t const *request, u
      return false;
  }
  

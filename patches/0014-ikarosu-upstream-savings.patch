@@ -1,191 +1,35 @@
-ikarosu: upstream dmk savings, ported to the pinned tree (docs/upstream-sync.md):
-  3d7fbcaa flash prefetch; ad14041d + a750efb9 scan tables in SRAM, computed mux address (also JIS populated[]);
-  4a7b8176 one consumer-keycode table for Vial; 79aa9efa no FreeRTOS mutexes on L072;
-  75a6429c TinyUSB endpoint table sized to 7 (ours: Vial OUT 0x06), event queue unchanged.
+ikarosu: what is left of the upstream savings port (the rest is upstream now): the JIS populated[] table in SRAM,
+TinyUSB endpoint table 7 (Vial OUT 0x06).
 
-diff --git a/dmk_core/config/FreeRTOSConfig.h b/dmk_core/config/FreeRTOSConfig.h
-index 89d708c..cea001a 100644
---- a/dmk_core/config/FreeRTOSConfig.h
-+++ b/dmk_core/config/FreeRTOSConfig.h
-@@ -91,8 +91,19 @@
- #define configIDLE_SHOULD_YIELD 1
- 
- /* Synchronization Related */
-+#if defined(MCU_stm32l072)
-+// No mutex is created in an stm32l072 build: every user is an opt-in
-+// driver (i2c, spi, rgb, split) that this platform does not pull in, and
-+// TinyUSB selects osal_none because CFG_TUSB_OS is never set. Dropping
-+// both removes the priority-inheritance paths from the queue code. The
-+// two must move together: FreeRTOS.h errors if recursive mutexes are
-+// enabled while plain mutexes are not.
-+#define configUSE_MUTEXES 0
-+#define configUSE_RECURSIVE_MUTEXES 0
-+#else
- #define configUSE_MUTEXES 1
- #define configUSE_RECURSIVE_MUTEXES 1
-+#endif
- #define configUSE_APPLICATION_TASK_TAG 0
- #define configUSE_COUNTING_SEMAPHORES 0
- #define configQUEUE_REGISTRY_SIZE 8
-diff --git a/dmk_core/features/vial.c b/dmk_core/features/vial.c
-index 73fb498..b6c3f67 100644
---- a/dmk_core/features/vial.c
-+++ b/dmk_core/features/vial.c
-@@ -161,38 +161,24 @@ static uint8_t from_via_mods(uint8_t via_mod) {
-     return (via_mod & 0x10) ? (uint8_t)(mask << 4) : mask;
- }
- 
-+// VIA 0x00A8..0x00BE <-> consumer-page usage. One table serves both directions, replacing two mirrored
-+// 23-case switches (upstream 4a7b8176).
-+static const uint16_t via_consumer_usage[] = {
-+    0xE2,  0xE9,  0xEA,  0xB5,  0xB6,  0xB7,  0xCD,  0x183, 0xB8,  0x18A, 0x192, 0x194, /* 0x00A8..0x00B3 */
-+    0x221, 0x223, 0x224, 0x225, 0x226, 0x227, 0x22A, 0xB3,  0xB4,  0x6F,  0x70,         /* 0x00B4..0x00BE */
-+};
-+#define VIA_CONSUMER_FIRST 0x00A8
-+#define VIA_CONSUMER_COUNT (sizeof(via_consumer_usage) / sizeof(via_consumer_usage[0]))
-+
- // Helper function to map DMK 32-bit keycodes to VIA 16-bit keycodes
- uint16_t to_via_keycode(uint32_t dmk_key) {
-     if (dmk_key == K_TRNS)
-         return 0x0001;
-     if ((dmk_key & 0xFF000000) == DMK_CONSUMER) {
-         uint16_t usage = (uint16_t)(dmk_key & 0xFFFF);
--        switch (usage) {
--            case 0xE2: return 0x00A8; // KC_AUDIO_MUTE
--            case 0xE9: return 0x00A9; // KC_AUDIO_VOL_UP
--            case 0xEA: return 0x00AA; // KC_AUDIO_VOL_DOWN
--            case 0xB5: return 0x00AB; // KC_MEDIA_NEXT_TRACK
--            case 0xB6: return 0x00AC; // KC_MEDIA_PREV_TRACK
--            case 0xB7: return 0x00AD; // KC_MEDIA_STOP
--            case 0xCD: return 0x00AE; // KC_MEDIA_PLAY_PAUSE
--            case 0x183: return 0x00AF; // KC_MEDIA_SELECT
--            case 0xB8: return 0x00B0; // KC_MEDIA_EJECT
--            case 0x18A: return 0x00B1; // KC_MAIL
--            case 0x192: return 0x00B2; // KC_CALCULATOR
--            case 0x194: return 0x00B3; // KC_MY_COMPUTER
--            case 0x221: return 0x00B4; // KC_WWW_SEARCH
--            case 0x223: return 0x00B5; // KC_WWW_HOME
--            case 0x224: return 0x00B6; // KC_WWW_BACK
--            case 0x225: return 0x00B7; // KC_WWW_FORWARD
--            case 0x226: return 0x00B8; // KC_WWW_STOP
--            case 0x227: return 0x00B9; // KC_WWW_REFRESH
--            case 0x22A: return 0x00BA; // KC_WWW_FAVORITES
--            case 0xB3: return 0x00BB; // KC_MEDIA_FAST_FORWARD
--            case 0xB4: return 0x00BC; // KC_MEDIA_REWIND
--            case 0x6F: return 0x00BD; // KC_BRIGHTNESS_UP
--            case 0x70: return 0x00BE; // KC_BRIGHTNESS_DOWN
--            default: return 0x0000;
--        }
-+        for (uint16_t i = 0; i < VIA_CONSUMER_COUNT; i++)
-+            if (via_consumer_usage[i] == usage) return (uint16_t)(VIA_CONSUMER_FIRST + i);
-+        return 0x0000;
-     }
-     if (dmk_key == K_PWR)
-         return 0x00A5; // KC_SYSTEM_POWER
-@@ -251,31 +237,10 @@ uint32_t from_via_keycode(uint16_t via_key) {
-         case 0x00A5: return K_PWR;
-         case 0x00A6: return K_SLEP;
-         case 0x00A7: return K_WAKE;
--        case 0x00A8: return K_MUTE;
--        case 0x00A9: return K_VOLU;
--        case 0x00AA: return K_VOLD;
--        case 0x00AB: return K_MNXT;
--        case 0x00AC: return K_MPRV;
--        case 0x00AD: return K_MSTP;
--        case 0x00AE: return K_MPLY;
--        case 0x00AF: return K_MSEL;
--        case 0x00B0: return K_EJCT;
--        case 0x00B1: return K_MAIL;
--        case 0x00B2: return K_CALC;
--        case 0x00B3: return K_MYCM;
--        case 0x00B4: return K_WSCH;
--        case 0x00B5: return K_WHOM;
--        case 0x00B6: return K_WBAK;
--        case 0x00B7: return K_WFWD;
--        case 0x00B8: return K_WSTP;
--        case 0x00B9: return K_WREF;
--        case 0x00BA: return K_WFAV;
--        case 0x00BB: return K_MFFD;
--        case 0x00BC: return K_MRWD;
--        case 0x00BD: return K_BRIU;
--        case 0x00BE: return K_BRID;
-         default: break;
-     }
-+    if (via_key >= VIA_CONSUMER_FIRST && via_key < VIA_CONSUMER_FIRST + VIA_CONSUMER_COUNT)
-+        return DMK_CONSUMER | via_consumer_usage[via_key - VIA_CONSUMER_FIRST];
- 
-     if ((via_key >= 0x00CD && via_key <= 0x00D5) || (via_key >= 0x00D9 && via_key <= 0x00DF))
-         return from_via_mouse_keycode((uint8_t)via_key);
 diff --git a/keyboards/hhkb/modules/ec/classic_matrix.c b/keyboards/hhkb/modules/ec/classic_matrix.c
-index d196f1b..40b475b 100644
+index 612bd6c9..1d1e98d4 100644
 --- a/keyboards/hhkb/modules/ec/classic_matrix.c
 +++ b/keyboards/hhkb/modules/ec/classic_matrix.c
-@@ -156,13 +156,11 @@ bool hhkb_matrix_scan_raw(matrix_row_t current_matrix[]) {
- 
-     bool changed = false;
-     uint16_t row_settle_us = (ADC1->CFGR1 & ADC_CFGR1_AUTOFF) ? 25 : 3;
--    static const uint16_t row_pins[MATRIX_ROWS] = HHKB_ROW_BITS;
--    static const uint32_t col_mux_bsrr[MATRIX_COLS] = {
--        0x70000000, 0x60001000, 0x50002000, 0x40003000,
--        0x30004000, 0x20005000, 0x10006000, 0x7000,
--        0x70000000, 0x60001000, 0x50002000, 0x40003000,
--        0x30004000, 0x20005000, 0x10006000
--    };
-+    // Read on every cell by a .RamFunc scanner, so the tables must live in SRAM too: a section attribute
-+    // covers code only, and `static const` otherwise lands in flash .rodata, which stalls like flash code
-+    // while the data EEPROM is programmed. The linker's .data collects .RamFunc* (upstream ad14041d). The
-+    // multiplexer address is computed, not looked up (upstream a750efb9).
-+    static const uint16_t row_pins[MATRIX_ROWS] __attribute__((section(".RamFunc.scan_tables"))) = HHKB_ROW_BITS;
- 
-     GPIOB->BSRR = HHKB_ROW_MASK;    // Deselect all rows
-     GPIOC->BSRR = (1U << 7); // Enable OpAmp
-@@ -196,12 +194,14 @@ bool hhkb_matrix_scan_raw(matrix_row_t current_matrix[]) {
-             GPIOB->BSRR = (1U << 15);
-         }
- 
--        GPIOB->BSRR = col_mux_bsrr[col];
-+        // B12-B14 carry the low three column bits on both multiplexers.
-+        uint32_t mux_address = col & 7U;
-+        GPIOB->BSRR = (mux_address << 12) | ((mux_address ^ 7U) << 28);
-         uint16_t settle_start = (uint16_t)TIM2->CNT;
+@@ -355,7 +355,9 @@ __attribute__((section(".RamFunc"), optimize("O2"))) bool hhkb_matrix_scan_raw(m
  
          for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
  #ifdef HHKB_JIS
 -            static const uint8_t populated[MATRIX_COLS] = {29, 27, 29, 31, 29, 29, 31, 29, 31, 31, 31, 31, 31, 31, 31};
-+            static const uint8_t populated[MATRIX_COLS] __attribute__((section(".RamFunc.scan_tables"))) = {29, 27, 29, 31, 29, 29, 31, 29, 31, 31, 31, 31, 31, 31, 31};
-             if (!(populated[col] & (1U << row))) continue;
++            // ikarosu: in SRAM like row_pins (read on every cell by the .RamFunc scanner).
++            static const uint8_t populated[MATRIX_COLS] __attribute__((section(".RamFunc.scan_tables"))) = {
++                29, 27, 29, 31, 29, 29, 31, 29, 31, 31, 31, 31, 31, 31, 31};
+             if (!(populated[col] & (1U << row)))
+                 continue;
  #endif
-             matrix_row_t prev_row = current_matrix[row];
-diff --git a/platforms/stm32l072/include/tusb_config.h b/platforms/stm32l072/include/tusb_config.h
-index 0d7860d..f51fcab 100644
---- a/platforms/stm32l072/include/tusb_config.h
-+++ b/platforms/stm32l072/include/tusb_config.h
-@@ -10,7 +10,10 @@ extern "C" {
- #define CFG_TUSB_MCU OPT_MCU_STM32L0
- #define CFG_TUSB_RHPORT0_MODE OPT_MODE_DEVICE
- #define CFG_TUD_ENDPOINT0_SIZE 64
--#define CFG_TUD_ENDPPOINT_MAX 8
-+/* Sizes two [N][2] tables in usbd.c (16 B per entry). The highest endpoint number any ikarosu build uses is 6
-+ * (Vial OUT 0x06 in the main build), so 7, not 8 (upstream 75a6429c picks 6, which fits dmk's own interfaces but
-+ * not ours). The event queue stays at its default: the pinned USB task has no 2 ms wake clamp. */
+diff --git a/platforms/stm32_common/include/tusb_config.h b/platforms/stm32_common/include/tusb_config.h
+index 744b70a6..c3f872af 100644
+--- a/platforms/stm32_common/include/tusb_config.h
++++ b/platforms/stm32_common/include/tusb_config.h
+@@ -17,7 +17,12 @@ extern "C" {
+ // CFG_TUSB_FSDEV_PMA_SIZE and the driver's own FSDEV_EP_COUNT and are
+ // unaffected. The event queue is drained on every USB task wake, at
+ // most 2 ms apart on this MCU, so 8 entries replace the default 16.
++#ifdef IKAROSU_USB
++/* ikarosu: our interfaces reach endpoint 6 (Vial OUT 0x06 in the main build), so 7. */
 +#define CFG_TUD_ENDPPOINT_MAX 7
- 
- #if defined(IKAROSU_USB) && defined(VIAL)
- #define CFG_TUD_HID 4 /* ikarosu main: stock keyboard, Multi-Media, vendor + Vial interfaces */
-diff --git a/platforms/stm32l072/platform.c b/platforms/stm32l072/platform.c
-index 7bfff2c..3ae3fe2 100644
---- a/platforms/stm32l072/platform.c
-+++ b/platforms/stm32l072/platform.c
-@@ -100,8 +100,10 @@ void platform_init(void) {
-     PWR->CR = (PWR->CR & ~PWR_CR_VOS) | PWR_CR_VOS_0; // Range 1
-     while (PWR->CSR & PWR_CSR_VOSF);
- 
--    // Flash latency: 1 wait state for 32MHz Range 1
--    FLASH->ACR |= FLASH_ACR_LATENCY;
-+    // Flash latency: 1 wait state for 32MHz Range 1. Enable the prefetch
-+    // buffer with it: at one wait state the buffer is what keeps sequential
-+    // flash fetches from paying that state on every line (upstream 3d7fbcaa).
-+    FLASH->ACR |= FLASH_ACR_LATENCY | FLASH_ACR_PRFTEN;
-     while (!(FLASH->ACR & FLASH_ACR_LATENCY));
- 
-     // PLL configuration: HSI16 (16MHz) * 4 / 2 = 32MHz
++#else
+ #define CFG_TUD_ENDPPOINT_MAX 6
++#endif
+ #define CFG_TUD_TASK_QUEUE_SZ 8
+ #else
+ #define CFG_TUD_ENDPPOINT_MAX 8

@@ -515,8 +515,8 @@ void tud_mount_cb(void) {
 
 void tud_umount_cb(void) { usb_mounted = false; }
 
-/* Whether the host armed remote wakeup for the current suspend (dmk upstream 70b61f74, patches/0008): a keypress
- * then wakes the host, and the sensors stay powered while suspended so that keypress is seen. */
+/* Whether the host armed remote wakeup for the current suspend (dmk upstream 70b61f74, in the pinned tree): a
+ * keypress then wakes the host, and the sensors stay powered while suspended so that keypress is seen. */
 static volatile bool s_remote_wakeup_en;
 bool usb_remote_wakeup_enabled(void) { return s_remote_wakeup_en; }
 
@@ -532,6 +532,8 @@ void tud_resume_cb(void) {
     led_resume();
     rgb_resume();
     USB_HID_ResyncKeyboard();
+    extern void keyboard_usb_resume_cb(void);
+    keyboard_usb_resume_cb(); /* dmk: wakes the matrix task (ec/matrix.c), as dmk's own tud_resume_cb does */
 }
 
 #ifdef VIAL

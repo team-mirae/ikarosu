@@ -1,25 +1,27 @@
-diff -ruN a/dmk_core/drivers/app_usb_tinyusb.c b/dmk_core/drivers/app_usb_tinyusb.c
---- a/dmk_core/drivers/app_usb_tinyusb.c	2026-11-26 20:58:01
-+++ b/dmk_core/drivers/app_usb_tinyusb.c	2026-11-26 20:58:01
-@@ -70,9 +70,17 @@
-     queued_key_report_t report;
-     if (!s_keyboard_queue || !tud_mounted() || tud_suspended() || !tud_hid_ready() ||
-         xQueuePeek(s_keyboard_queue, &report, 0) != pdTRUE) return;
+ikarosu: our USB identity and HID callbacks (modules/pfu) instead of dmk's descriptors; reports go out through
+ikarosu_usb_send_*; CFG_TUD_HID for our interfaces.
+
+diff --git a/dmk_core/drivers/app_usb_tinyusb.c b/dmk_core/drivers/app_usb_tinyusb.c
+index 029ba5e3..cde5d26e 100644
+--- a/dmk_core/drivers/app_usb_tinyusb.c
++++ b/dmk_core/drivers/app_usb_tinyusb.c
+@@ -113,8 +113,15 @@ static void usb_keyboard_flush(void) {
+                 report.keyboard.Keycodes[i] = 0;
+     }
+ #endif
 +#ifdef IKAROSU_USB
 +    extern bool ikarosu_usb_send_keyboard(const USB_HID_KeyboardReport_TypeDef *report);
 +    extern bool ikarosu_usb_send_consumer(uint16_t usage);
-     bool sent = report.report_id == 1
-+        ? ikarosu_usb_send_keyboard(&report.keyboard)
-+        : ikarosu_usb_send_consumer(report.consumer);
++    bool sent = report.report_id == 1 ? ikarosu_usb_send_keyboard(&report.keyboard)
++                                      : ikarosu_usb_send_consumer(report.consumer);
 +#else
-+    bool sent = report.report_id == 1
-         ? tud_hid_keyboard_report(1, report.keyboard.Modifier, report.keyboard.Keycodes)
-         : tud_hid_report(2, &report.consumer, sizeof(report.consumer));
+     bool sent = report.report_id == 1 ? tud_hid_keyboard_report(1, report.keyboard.Modifier, report.keyboard.Keycodes)
+                                       : tud_hid_report(2, &report.consumer, sizeof(report.consumer));
 +#endif
-     if (sent) xQueueReceive(s_keyboard_queue, &report, 0);
- }
- 
-@@ -192,6 +200,10 @@
+ #ifdef HHKB_USB_REPORT_DIAGNOSTICS
+     if (sent)
+         ++s_report_diag.submitted;
+@@ -259,6 +266,10 @@ static void usb_device_task(void *param) {
              no_host_suspended = false;
          }
          usb_keyboard_flush();
@@ -30,35 +32,36 @@ diff -ruN a/dmk_core/drivers/app_usb_tinyusb.c b/dmk_core/drivers/app_usb_tinyus
  #if defined(MIDI_USB) && !defined(MCU_milandr)
          extern void tud_midi_rx_cb(uint8_t itf);
          while (tud_midi_available()) {
-diff -ruN a/dmk_core/drivers/usb_descriptors.c b/dmk_core/drivers/usb_descriptors.c
---- a/dmk_core/drivers/usb_descriptors.c	2026-11-26 20:58:01
-+++ b/dmk_core/drivers/usb_descriptors.c	2026-11-26 20:58:01
-@@ -1,4 +1,7 @@
+diff --git a/dmk_core/drivers/usb_descriptors.c b/dmk_core/drivers/usb_descriptors.c
+index 5abdbf85..f33c86bf 100644
+--- a/dmk_core/drivers/usb_descriptors.c
++++ b/dmk_core/drivers/usb_descriptors.c
+@@ -1,4 +1,6 @@
 +/* ikarosu: the recovery image supplies its own USB identity and HID callbacks. */
  #include "config.h"
 +#ifndef IKAROSU_USB
-+#include "config.h"
+ #include "dmk_fmt.h"
  #include "led.h"
  #include "tusb.h"
- #include "vial.h"
-@@ -576,3 +579,4 @@
+@@ -863,3 +865,4 @@ void debug_console_flush(void) {
      }
  #endif
  }
 +#endif /* IKAROSU_USB */
-diff -ruN a/platforms/stm32l072/include/tusb_config.h b/platforms/stm32l072/include/tusb_config.h
---- a/platforms/stm32l072/include/tusb_config.h	2026-11-26 20:58:01
-+++ b/platforms/stm32l072/include/tusb_config.h	2026-11-26 20:58:01
-@@ -12,7 +12,11 @@
- #define CFG_TUD_ENDPOINT0_SIZE 64
- #define CFG_TUD_ENDPPOINT_MAX 8
- 
+diff --git a/platforms/stm32_common/include/tusb_config.h b/platforms/stm32_common/include/tusb_config.h
+index f9cc9b10..744b70a6 100644
+--- a/platforms/stm32_common/include/tusb_config.h
++++ b/platforms/stm32_common/include/tusb_config.h
+@@ -32,7 +32,11 @@ extern "C" {
+ #else
+ #define DMK_USB_EXTRA_HID_COUNT 0
+ #endif
 -#if defined(DEBUG_CONSOLE_ENABLE) && defined(VIAL)
 +#if defined(IKAROSU_USB) && defined(VIAL)
 +#define CFG_TUD_HID 4 /* ikarosu main: stock keyboard, Multi-Media, vendor + Vial interfaces */
 +#elif defined(IKAROSU_USB)
 +#define CFG_TUD_HID 3 /* ikarosu: stock keyboard, Multi-Media and vendor interfaces */
 +#elif defined(DEBUG_CONSOLE_ENABLE) && defined(VIAL)
- #define CFG_TUD_HID 3
+ #define CFG_TUD_HID (3 + DMK_USB_EXTRA_HID_COUNT)
  #elif defined(VIAL)
- #define CFG_TUD_HID 2
+ #define CFG_TUD_HID (2 + DMK_USB_EXTRA_HID_COUNT)

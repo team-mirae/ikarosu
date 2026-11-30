@@ -1,19 +1,20 @@
---- a/keyboards/hhkb/modules/ec/ec_settings.c	2026-11-28 00:10:12
-+++ b/keyboards/hhkb/modules/ec/ec_settings.c	2026-11-28 00:10:12
-@@ -801,7 +801,15 @@
-     }
+ikarosu: no automatic sleep (IKAROSU_NO_SLEEP).
+
+diff --git a/keyboards/hhkb/modules/ec/ec_settings.c b/keyboards/hhkb/modules/ec/ec_settings.c
+index f4320432..bebafa02 100644
+--- a/keyboards/hhkb/modules/ec/ec_settings.c
++++ b/keyboards/hhkb/modules/ec/ec_settings.c
+@@ -1084,7 +1084,13 @@ bool hhkb_bt_set_deep_minutes(uint8_t minutes) {
      return false;
  }
--uint8_t hhkb_bt_sleep_minutes(void) { return s_bt_sleep_minutes; }
-+uint8_t hhkb_bt_sleep_minutes(void) {
+ uint8_t hhkb_bt_sleep_minutes(void) {
 +#ifdef IKAROSU_NO_SLEEP
 +    // ikarosu: never sleep by itself (inactivity, or a Bluetooth link down for a minute): a sleeping
 +    // keyboard on USB looked dead until replugged. The power button and a critical battery still do.
 +    return 0;
 +#else
-+    return s_bt_sleep_minutes;
+     return s_bt_sleep_minutes;
 +#endif
-+}
- uint8_t hhkb_bt_sleep_hz(void) { return s_bt_sleep_hz; }
- bool hhkb_bt_set_sleep_hz(uint8_t hz) {
-     if (hz < 1 || hz > 10) return false;
+ }
+ uint8_t hhkb_bt_sleep_hz(void) {
+     return s_bt_sleep_hz;
