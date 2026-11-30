@@ -4,6 +4,7 @@
     uv run --no-project --with 'hidapi==0.14.0.post4' python tools/tide.py            session + lease check
     ... tools/tide.py --events            hold a lease, print decrypted key events (Ctrl+C to stop)
     ... tools/tide.py --events --take     the same, taking all language keys (they don't reach the OS meanwhile)
+    ... tools/tide.py --forget            erase only this test key's slot (v2.1, no chord) and the key file
     ... tools/tide.py --unpair            erase every pairing on the keyboard (hold A S D F 2 s)
 The pairing key is kept in local/tide-test-key.bin (gitignored). It is a test key: bada pairs with its own."""
 import hashlib
@@ -118,6 +119,14 @@ if r[3]:
 nk = bytes(r[11:27])
 if bytes(r[27:31]) != nh[:4]:
     sys.exit("hello reply is for someone else's challenge: retry")
+if "--forget" in sys.argv:
+    if not r[8] & 0x40:
+        sys.exit("this firmware has no unpair one (features bit 6)")
+    r = tide(0x22, bytes([slot]) + H(key, b"tide-unpair", nk, nh)[:16])
+    if r[3]:
+        sys.exit(f"unpair one refused: {STATUS.get(r[3], r[3])}")
+    KEYFILE.unlink()
+    sys.exit(f"slot {slot} erased; {KEYFILE} removed")
 r = tide(0x02, bytes([slot]) + H(key, b"tide-auth", nk, nh)[:16])
 print(f"auth: {STATUS.get(r[3], r[3])}")
 if r[3]:

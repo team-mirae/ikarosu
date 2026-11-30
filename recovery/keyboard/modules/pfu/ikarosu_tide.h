@@ -5,8 +5,8 @@
 #include <stdint.h>
 
 #define TIDE_MAJOR 2
-#define TIDE_MINOR 0
-#define TIDE_FEATURES 0x31 /* bit 0 key events, bit 4 take, bit 5 paired sessions with encrypted events */
+#define TIDE_MINOR 1
+#define TIDE_FEATURES 0x71 /* bit 0 key events, 4 take, 5 paired sessions with encrypted events, 6 unpair one */
 #define TIDE_LEASE_MS 3000U
 #define TIDE_BLOCK_MS 10000U /* backstop: hello refused this long after another program used the channel */
 #define TIDE_QUEUE 6

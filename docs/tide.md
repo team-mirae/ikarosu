@@ -6,7 +6,7 @@ keyboard reports. v1 was bada's open contract (`docs/bada-tide-v1.md` in team-mi
 on the computer could claim the link. **v2 (this page) accepts only paired harnesses** and encrypts what the
 keyboard sends. ikarosu no longer speaks v1. Main build only (`IKAROSU_TIDE`).
 
-Hardware check: `tools/tide.py` (`--pair`, then a session, `--events`, `--take`, `--unpair`). It opens the
+Hardware check: `tools/tide.py` (`--pair`, then a session, `--events`, `--take`, `--forget`, `--unpair`). It opens the
 channel with hidapi, which on macOS takes it exclusively: quit bada while it runs.
 
 ## Security model
@@ -78,6 +78,7 @@ On the PFU vendor interface, framed like the keymap tool's commands (`AA AA <cmd
 |---|---|---|
 | `AA AA F1 20 20 <K 32>` | pair: store K. Status 5 until the presence chord confirms it; retry every 500 ms | `<slot>` |
 | `AA AA F1 21 00` | unpair all (presence chord): erase every key, end the lease | — |
+| `AA AA F1 22 11 <slot> <tag 16>` | unpair one: `tag = HMAC(K, "tide-unpair" ‖ Nk ‖ Nh)[0..16]` after a `hello`; erases that slot, ends the lease (v2.1) | — |
 | `AA AA F1 01 12 02 00 <Nh 16>` | hello: a new challenge (Nh random from the harness) | `<major> <minor> <features> <lease ms 16> <Nk 16> <Nh[0..4]>` |
 | `AA AA F1 02 11 <slot> <tag 16>` | auth: `tag = HMAC(K, "tide-auth" ‖ Nk ‖ Nh)[0..16]` | `<remaining ms 16>` |
 | `AA AA F1 03 14 <ctr 32> <mode> <profile> <caps> <take> <tag 12>` | state: `tag = HMAC(Kmac, 03 ‖ ctr ‖ mode profile caps take)[0..12]`; `ctr` starts at 1 and must increase | `E_R(<mode> <profile> <caps> <take> <remaining ms 16>)` |
@@ -98,12 +99,17 @@ On the PFU vendor interface, framed like the keymap tool's commands (`AA AA <cmd
 - **Take:** bit 0 半角/全角, 1 無変換, 2 変換, 3 カタカナ, 4 英数, 5 かな, 6 Caps Lock (bit 7 must be 0). Taken keys are
   left out of the USB keyboard reports while the lease holds.
 - `mode`: 0 muhenkan, 1 henkan. `profile`: index in the harness's cycle, `0xFF` none. `caps`: bit 0 on.
-- `features` (v2.0) `0x31`: bit 0 key events, bit 4 take, bit 5 paired sessions with encryption.
+- `features` (v2.1) `0x71`: bit 0 key events, bit 4 take, bit 5 paired sessions with encryption, bit 6 unpair
+  one. v2.0 keyboards answer `0x31` and have no unpair one.
+- **Unpair one** needs no presence chord: only a holder of the slot's key can make the tag, and it can only take
+  that computer's pairing away. It uses the challenge like `auth` (one try per `hello`, status 2 without one, 6
+  for a wrong tag). A harness sends it on "Forget this keyboard", so that pairing again doesn't use up a new slot.
 
 ## Steps
 
 1. v1: lease, key events, backstop, take (2026-11-27). Superseded.
 2. v2: pairing with the presence chord, authenticated sessions, encrypted events; v1 removed (2026-11-28).
+   v2.1: unpair one (2026-12-01).
 3. bada: v2 support in the harness (bada repository), then its contract document.
 
 Code: `recovery/keyboard/modules/pfu/ikarosu_tide.c`, `ikarosu_crypto.c`; host tests:

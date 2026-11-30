@@ -394,3 +394,9 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   (Bank 2 56,904 B), `ikarosu flash` with the chord; bada's tide link paused during the install. Back as A2.00,
   same serial. bada still has the tide v1 translator, so bada has no link to this build until it gets tide v2.
   Pending: every-key and calibration check by the user.
+- 2026-12-01: tide v2.1 (unpair one, `AA AA F1 22`; uncommitted tree on `6a800ee`, Bank 2 57,044 B) main installed
+  on the test keyboard from `ikarosu build --variant main`, `ikarosu flash` with the chord; bada's tide link paused
+  during the install. Back as A2.00, same serial. Pending: every-key and calibration check by the user; then
+  pair → Forget → pair again in bada (`dev-tide-v2`) should reuse the same slot.
+- 2026-12-01: tide v2.1 on the test keyboard with bada `dev-tide-v2` (installed): erase all (chord) → pair → slot 0
+  → Forget (unpair one, no chord) → pair again → **slot 0** again. Forget frees the slot.

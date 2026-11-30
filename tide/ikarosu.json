@@ -1,7 +1,7 @@
 {
   "format": "bada-tide-translator/1",
   "id": "ikarosu",
-  "name": "ikarosu (HHKB Professional HYBRID Type-S, JIS)",
+  "name": "ikarosu on the HHKB Professional HYBRID Type-S, JIS, tide v2 (team-mirae/ikarosu 8082dae, main)",
   "match": {
     "vendor_id": 1278,
     "product_id": 34,
@@ -11,32 +11,37 @@
   },
   "version": {
     "major": 2,
-    "minor": 0
+    "minor": 1
   },
   "security": {
     "scheme": "paired-hmac-sha256-chacha20",
-    "pairing": "presence chord (A S D F held 2 s)",
+    "pairing": "A S D F held 2 s, nothing else",
+    "slots": 4,
     "spec": "https://github.com/team-mirae/ikarosu/blob/main/docs/tide.md"
   },
   "pair": {
     "send": "AA AA F1 20 20 {key:32}",
-    "reply": "55 55 F1 {status} 20 01 {slot}"
+    "reply": "55 55 F1 {status} 20 {len} {slot}"
   },
   "unpair_all": {
     "send": "AA AA F1 21 00",
-    "reply": "55 55 F1 {status} 21 00"
+    "reply": "55 55 F1 {status} 21 {len}"
+  },
+  "unpair": {
+    "send": "AA AA F1 22 11 {slot} {tag:16}",
+    "reply": "55 55 F1 {status} 22 {len}"
   },
   "hello": {
     "send": "AA AA F1 01 12 {major} {minor} {nh:16}",
-    "reply": "55 55 F1 {status} 01 19 {major} {minor} {features} {lease_ms:le16} {nk:16} {nh_echo:4}"
+    "reply": "55 55 F1 {status} 01 {len} {major} {minor} {features} {lease_ms:le16} {nk:16} {nh_echo:4}"
   },
   "auth": {
     "send": "AA AA F1 02 11 {slot} {tag:16}",
-    "reply": "55 55 F1 {status} 02 02 {remaining_ms:le16}"
+    "reply": "55 55 F1 {status} 02 {len} {remaining_ms:le16}"
   },
   "state": {
     "send": "AA AA F1 03 14 {ctr:le32} {mode} {profile} {caps} {take} {tag:12}",
-    "reply": "55 55 F1 {status} 03 06 {enc:6}"
+    "reply": "55 55 F1 {status} 03 {len} {enc:6}"
   },
   "key": {
     "recv": "55 55 F1 00 10 0C {seq:le32} {enc:8}"
@@ -57,9 +62,10 @@
     },
     "profile_none": 255,
     "features": {
-      "key": 1,
+      "keys": 1,
       "take": 16,
-      "paired": 32
+      "paired": 32,
+      "unpair": 64
     },
     "usage": {
       "Backquote": 53,
@@ -98,6 +104,11 @@
         "macos": {
           "bundle_id": [
             "jp.co.pfu.hhkb-keymap-tool"
+          ]
+        },
+        "windows": {
+          "process": [
+            "HHKBKeymapTool.exe"
           ]
         }
       }

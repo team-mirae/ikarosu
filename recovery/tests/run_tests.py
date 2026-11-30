@@ -435,7 +435,7 @@ def test_tide():
         return a, H(key, b"tide-mac", nk, nh), H(key, b"tide-enc", nk, nh), r
 
     r = hello(30, bytes(16))
-    check(r[3] == 0 and r[5] == 25 and r[6:9] == bytes([2, 0, 0x31]), "hello: v2.0, features 0x31, 25 bytes")
+    check(r[3] == 0 and r[5] == 25 and r[6:9] == bytes([2, 1, 0x71]), "hello: v2.1, features 0x71, 25 bytes")
     _, r = t(31, "aaaaf10112" + "0100" + "00" * 16)
     check(r[3] == 1, "hello for major 1: unsupported (v1 is gone)")
     _, r = t(32, "aaaaf10204" + "00010000")
@@ -498,6 +498,39 @@ def test_tide():
     check(r[3] == 0 and cmd("n 20002")[0] == "0", "unpair all after the chord: slots erased")
     a, _, _, _ = auth(20100, K)
     check(a[3] == 6, "the old key no longer authenticates")
+
+    # unpair one (0x22): the slot's key proves the right to erase it; no chord
+    K2, K3 = bytes(range(140, 172)), bytes(range(180, 212))
+    cmd("p 30000 1")
+    _, r = t(30000, pair(K))
+    cmd("p 30001 1")
+    _, r2 = t(30001, pair(K2))
+    check(r[6] == 0 and r2[6] == 1 and cmd("n 30001")[0] == "2", "two computers paired: slots 0 and 1")
+
+    def unpair(now, key, slot):
+        nh = bytes([0xC0 + (now % 50)]) * 16
+        nk = hello(now, nh)[11:27]
+        _, u = t(now + 1, "aaaaf12211" + f"{slot:02x}" + H(key, b"tide-unpair", nk, nh)[:16].hex())
+        return u
+
+    _, u = t(30010, "aaaaf12211" + "00" * 17)
+    check(u[3] == 2 and u[4] == 0x22, "unpair one without a challenge: status 2")
+    check(unpair(30020, K2, 0)[3] == 6, "unpair one with another slot's key: refused")
+    check(unpair(30030, bytes(32), 0)[3] == 6 and cmd("n 30031")[0] == "2", "a wrong tag erases nothing")
+    nh = bytes([0xD0]) * 16
+    nk = hello(30040, nh)[11:27]
+    _, u = t(30041, "aaaaf10211" + "00" + H(K, b"tide-unpair", nk, nh)[:16].hex())
+    check(u[3] == 6, "an unpair tag doesn't authenticate a session")
+    a, kmac, kenc, _ = auth(30050, K2, slot=1)
+    check(a[3] == 0 and state(30052, 1, 0, 0, 0, 8)[3] == 0, "slot 1 holds a lease")
+    u = unpair(30060, K2, 1)
+    check(u[3] == 0 and u[4] == 0x22 and cmd("n 30061")[0] == "1", "unpair one: slot 1 erased, slot 0 kept")
+    check(state(30062, 2, 0, 0, 0, 8)[3] == 2, "and its lease ended")
+    check(unpair(30070, K2, 1)[3] == 6, "unpair one again: nothing left to erase (6)")
+    check(auth(30080, K)[0][3] == 0, "the other computer still authenticates")
+    cmd("p 30090 1")
+    _, r = t(30090, pair(K3))
+    check(r[3] == 0 and r[6] == 1, "pairing again reuses the freed slot 1")
     p.stdin.close()
     p.wait()
 

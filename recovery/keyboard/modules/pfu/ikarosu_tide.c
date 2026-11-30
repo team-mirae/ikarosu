@@ -10,6 +10,8 @@
  *   AA AA F1 20 20 <K 32>                    pair: store K (refused with 5 until the presence chord confirms it)
  *       reply 55 55 F1 <st> 20 01 <slot>
  *   AA AA F1 21 00                           unpair all (presence chord): erase every slot, end the lease
+ *   AA AA F1 22 11 <slot> <tag 16>           unpair one: tag = HMAC(K, "tide-unpair" Nk Nh)[0..16] for that slot's
+ *       reply 55 55 F1 <st> 22 00              key; one try per hello (as auth); erases the slot, ends the lease
  *   AA AA F1 01 12 <major> <minor> <Nh 16>   hello: a new challenge; doesn't end a running session
  *       reply 55 55 F1 <st> 01 19 <major> <minor> <features> <lease ms LE16> <Nk 16> <Nh[0..4]>
  *   AA AA F1 02 11 <slot> <tag 16>           auth: tag = HMAC(K, "tide-auth" Nk Nh)[0..16]; one try per hello
@@ -168,7 +170,7 @@ int ikarosu_tide_handle(const uint8_t *req, unsigned req_len, uint8_t *reply, ui
             n = 25;
             st = 0;
         }
-    } else if (sub == 0x02 && len == 17) {
+    } else if ((sub == 0x02 || sub == 0x22) && len == 17) { /* auth, unpair one: the same proof, other label */
         uint8_t k[32], tag[32];
         if (blocked(now)) {
             st = 4;
@@ -178,9 +180,16 @@ int ikarosu_tide_handle(const uint8_t *req, unsigned req_len, uint8_t *reply, ui
             s_challenge = 0; /* one try per challenge */
             st = 6;
             if (in[0] < TIDE_SLOTS && ikarosu_pair_load(in[0], k)) {
-                static const char la[] = "tide-auth", lm[] = "tide-mac", le[] = "tide-enc";
-                ik_hmac(k, (const uint8_t *)la, sizeof la - 1, s_nk, 16, s_nh, 16, tag);
-                if (ik_equal(tag, in + 1, 16)) {
+                static const char la[] = "tide-auth", lu[] = "tide-unpair", lm[] = "tide-mac", le[] = "tide-enc";
+                if (sub == 0x22)
+                    ik_hmac(k, (const uint8_t *)lu, sizeof lu - 1, s_nk, 16, s_nh, 16, tag);
+                else
+                    ik_hmac(k, (const uint8_t *)la, sizeof la - 1, s_nk, 16, s_nh, 16, tag);
+                if (ik_equal(tag, in + 1, 16) && sub == 0x22) {
+                    static const uint8_t zero[32];
+                    end_session();
+                    st = ikarosu_pair_store(in[0], zero) ? 0 : 1;
+                } else if (ik_equal(tag, in + 1, 16)) {
                     end_session();
                     ik_hmac(k, (const uint8_t *)lm, sizeof lm - 1, s_nk, 16, s_nh, 16, s_kmac);
                     ik_hmac(k, (const uint8_t *)le, sizeof le - 1, s_nk, 16, s_nh, 16, s_kenc);
