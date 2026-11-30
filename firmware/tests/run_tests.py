@@ -54,6 +54,36 @@ def host_c_tests():
         check(r.returncode == 0, "host C tests failed")
 
 
+def host_scan_tests():
+    """EC scan module (scan/): decision rules, settings record, the pass on a register model."""
+    cc = os.environ.get("CC", "cc")
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = os.path.join(tmp, "host_scan_test")
+        srcs = ["tests/host_scan_test.c"] + [f"scan/{n}.c" for n in
+                                             ("scan_ram", "scan_logic", "scan_hw", "settings_record")]
+        cmd = [cc, "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-DPLATFORM_HOST_MODEL",
+               "-Iplatform", "-Iscan", *srcs, "-o", exe]
+        r = subprocess.run(cmd, cwd=FW, capture_output=True, text=True)
+        if r.returncode:
+            print(r.stdout + r.stderr)
+            check(False, "host scan tests: compile failed")
+            return
+        r = subprocess.run([exe], capture_output=True, text=True)
+        print(r.stdout.rstrip())
+        check(r.returncode == 0, "host scan tests failed")
+
+
+def scan_image_tests(elf, data):
+    """ec-scan.md "State and lifetime": the pass, its decision code and its two tables run from SRAM."""
+    if not elf.symbol("scan_pass_cells"):
+        return
+    for name in ("scan_pass_cells", "scan_decide", "scan_row_mask", "scan_populated"):
+        s = elf.symbol(name)
+        check(s and data["addr"] <= s["value"] < data["addr"] + data["size"], f"{name} is RAM-resident")
+    s = elf.symbol("TIM2_IRQHandler")
+    check(s and s["bind"] != STB_WEAK, "TIM2_IRQHandler defined by the scan module")
+
+
 def handler(elf, name):
     s = elf.symbol(name)
     return s
@@ -150,6 +180,8 @@ def image_tests(elf_path):
         check(s and data["addr"] <= s["value"] < data["addr"] + data["size"], f"{name} is RAM-resident")
     check(not any(s["name"] in ("malloc", "_sbrk", "pvPortMalloc") for s in elf.symbols), "no heap linked")
 
+    scan_image_tests(elf, data)
+
     # --- RAM-code rule (test vector 5) ---
     check(check_ramcode.main(elf_path) == 0, "RAM code calls flash code outside the allow-list")
 
@@ -157,7 +189,12 @@ def image_tests(elf_path):
 def main():
     elf_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(FW, "build", "ikarosu-fw.elf")
     host_c_tests()
+    host_scan_tests()
     image_tests(elf_path)
+    # keys/usb/vial suite (its own runner: per-variant C harness, ported recovery tests, image checks)
+    import subprocess
+    if subprocess.run([sys.executable, os.path.join(FW, "tests", "test_kuv.py"), os.path.dirname(elf_path)]).returncode:
+        failures.append("keys/usb/vial suite")
     if failures:
         print(f"{len(failures)} failure(s)")
         return 1

@@ -866,4 +866,24 @@ typedef struct {
 #define NVIC_PRIO_BITS        2u
 #define NVIC_PRIO_VALUE(p)    ((uint32_t)(p) << (8u - NVIC_PRIO_BITS))
 
+/* ------------------------------------------------------------------------------------------------ */
+/* RNG (RM0376 section 20.8), clocked from HSI48 (RCC_CCIPR.HSI48SEL); bada-tide nonces (usb/). Added by the
+ * keys/usb/vial implementer. */
+
+#define RNG_BASE              (AHB_BASE + 0x5000u)
+typedef struct {
+    volatile uint32_t CR;     /* 0x00 */
+    volatile uint32_t SR;     /* 0x04 */
+    volatile uint32_t DR;     /* 0x08 */
+} rng_regs_t;
+#define RNG PERIPH(rng_regs_t, RNG_BASE)
+
+#define RNG_CR_RNGEN          (1u << 2)
+#define RNG_CR_IE             (1u << 3)
+#define RNG_SR_DRDY           (1u << 0)
+#define RNG_SR_CECS           (1u << 1)
+#define RNG_SR_SECS           (1u << 2)
+#define RNG_SR_CEIS           (1u << 5)
+#define RNG_SR_SEIS           (1u << 6)
+
 #endif /* STM32L072_REGS_H */

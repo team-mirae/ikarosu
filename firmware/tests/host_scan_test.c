@@ -1,0 +1,1040 @@
+/*
+ * Host tests for the EC scan module (firmware/scan), compiled with the host compiler and PLATFORM_HOST_MODEL.
+ * Register accesses land in a model (host_mem) that host_model_step() advances like the hardware: GPIO
+ * BSRR/BRR into ODR, a 4 MHz TIM2 counter (one tick per step), and an ADC (enable, disable, calibration,
+ * conversions that return a per-cell reading chosen by the test, fault injection).
+ *
+ * Covers the test vectors of docs/spec/ec-scan.md (tables, scan order, multiplexer writes, timer compare,
+ * divider, publishing, invalid samples, oversampling, timing minimums, interrupt masking, ADC timeouts and
+ * the 3-strike rule), calibration.md (factory rule, rest learning, classic fallback, rapid trigger) and
+ * eeprom.md (record CRC, load rules, the built records, writable check).
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cm0plus.h"
+#include "platform.h"
+#include "scan.h"
+#include "scan_internal.h"
+#include "settings_record.h"
+#include "stm32l072_regs.h"
+
+static int failures, checks;
+#define CHECK(cond, ...)                                \
+    do {                                                \
+        checks++;                                       \
+        if (!(cond)) {                                  \
+            failures++;                                 \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                        \
+            printf("\n");                               \
+        }                                               \
+    } while (0)
+
+/* ---- Platform stubs ------------------------------------------------------------------------------- */
+
+volatile uint32_t platform_core_clock_hz = PLATFORM_CORE_CLOCK_USB_HZ;
+static int delay_calls;
+static uint32_t delay_last_us;
+void platform_delay_us_at(uint32_t hz, uint32_t us)
+{
+    (void)hz;
+    delay_calls++;
+    delay_last_us = us;
+}
+void platform_reset(void)
+{
+    printf("unexpected platform_reset\n");
+    exit(2);
+}
+
+static uint32_t primask;
+void cpu_irq_disable(void) { primask = 1u; }
+void cpu_irq_enable(void) { primask = 0u; }
+uint32_t cpu_primask_get(void) { return primask; }
+void cpu_primask_set(uint32_t v) { primask = v & 1u; }
+
+/* ---- Register model --------------------------------------------------------------------------------- */
+
+static struct {
+    rcc_regs_t rcc;
+    gpio_regs_t gpio[4];
+    adc_regs_t adc;
+    uint32_t adc_ccr;
+    tim_regs_t tim2;
+    uint8_t eeprom[DATA_EEPROM_SIZE];
+} m;
+
+void *host_mem(uintptr_t a)
+{
+    struct { uintptr_t base; void *p; size_t size; } map[] = {
+        {RCC_BASE, &m.rcc, sizeof m.rcc},
+        {GPIOA_BASE, &m.gpio[0], sizeof m.gpio[0]},
+        {GPIOB_BASE, &m.gpio[1], sizeof m.gpio[1]},
+        {GPIOC_BASE, &m.gpio[2], sizeof m.gpio[2]},
+        {GPIOD_BASE, &m.gpio[3], sizeof m.gpio[3]},
+        {ADC1_BASE, &m.adc, sizeof m.adc},
+        {ADC_COMMON_BASE, &m.adc_ccr, 4},
+        {TIM2_BASE, &m.tim2, sizeof m.tim2},
+        {DATA_EEPROM_BASE, m.eeprom, sizeof m.eeprom},
+    };
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++) {
+        if (a >= map[i].base && a < map[i].base + map[i].size) {
+            return (uint8_t *)map[i].p + (a - map[i].base);
+        }
+    }
+    fprintf(stderr, "unmodelled register access at 0x%08lx\n", (unsigned long)a);
+    abort();
+}
+
+/* Published register values carry a marker bit the code never writes, so a write is always detected. */
+#define CR_MARK  (1u << 16)  /* ADC_CR reserved bit */
+#define ISR_MARK (1u << 31)  /* ADC_ISR reserved bit */
+
+static uint32_t cr_hw, isr_hw;
+static int cal_left, en_left, dis_left, conv_left;
+static uint16_t reading[SCAN_COLS][SCAN_ROWS];
+static bool battery_mode_expected;
+
+/* Fault injection */
+static bool stuck_adrdy, stuck_adstp;
+static int eoc_fail_col = -1, eoc_fail_row = -1;
+
+/* Observations */
+typedef struct {
+    uint8_t col, row, addr, sela, selb;
+    uint16_t t;
+} strobe_t;
+static strobe_t strobes[200];
+static unsigned n_strobes, n_conversions, n_adstart_aden0, timing_errors, mask_errors, select_errors;
+static unsigned cur_col = 99, cur_row = 99;
+static bool strobing;
+static uint16_t t_dis_on, t_ref_release, t_strobe;
+static uint16_t min_discharge = 0xFFFF, min_settle = 0xFFFF;
+
+static uint16_t now(void) { return (uint16_t)m.tim2.CNT; }
+
+static void gpio_apply(gpio_regs_t *g)
+{
+    if (g->BSRR) {
+        uint32_t v = g->BSRR;
+        g->ODR = (g->ODR & ~(v >> 16)) | (v & 0xFFFFu);
+        g->BSRR = 0;
+    }
+    if (g->BRR) {
+        g->ODR &= ~(g->BRR & 0xFFFFu);
+        g->BRR = 0;
+    }
+}
+
+static void adc_reset_model(void)
+{
+    cr_hw = isr_hw = 0;
+    cal_left = en_left = dis_left = conv_left = 0;
+    m.adc.CR = CR_MARK;
+    m.adc.ISR = ISR_MARK;
+}
+
+void host_model_step(void)
+{
+    m.tim2.CNT = (m.tim2.CNT + 1u) & 0xFFFFu;
+    uint16_t t = now();
+
+    /* ADC clock gated: the ADC is reset. */
+    if (!(m.rcc.APB2ENR & RCC_APB2ENR_ADCEN)) {
+        adc_reset_model();
+    }
+
+    uint32_t ob = m.gpio[1].ODR, oc = m.gpio[2].ODR;
+    for (int i = 0; i < 4; i++) {
+        gpio_apply(&m.gpio[i]);
+    }
+    uint32_t nb = m.gpio[1].ODR, nc = m.gpio[2].ODR;
+
+    if ((ob ^ nb) & SCAN_MUX_ADDR_MASK) {
+        t_ref_release = t; /* the multiplexer address write is the battery discharge reference */
+    }
+    if (!(oc & SCAN_PC_DISCHARGE) && (nc & SCAN_PC_DISCHARGE)) {
+        t_dis_on = t;
+        if (primask) {
+            mask_errors++; /* the previous cell's decision runs with interrupts on */
+        }
+    }
+    if ((oc & SCAN_PC_DISCHARGE) && !(nc & SCAN_PC_DISCHARGE)) {
+        uint16_t d = battery_mode_expected ? (uint16_t)(t - t_ref_release) : (uint16_t)(t - t_dis_on);
+        uint16_t need = battery_mode_expected ? SCAN_BAT_DISCHARGE_TICKS : SCAN_USB_DISCHARGE_TICKS;
+        if (d < need) {
+            timing_errors++;
+        }
+        if (d < min_discharge) {
+            min_discharge = d;
+        }
+        if (!primask) {
+            mask_errors++;
+        }
+    }
+    uint32_t fall = ob & ~nb & SCAN_ROW_PINS_MASK, rise = ~ob & nb & SCAN_ROW_PINS_MASK;
+    if (fall) {
+        unsigned row = 99;
+        for (unsigned r = 0; r < SCAN_ROWS; r++) {
+            if (fall == scan_row_mask[r]) {
+                row = r;
+            }
+        }
+        unsigned addr = (nb >> SCAN_MUX_ADDR_POS) & 7u;
+        unsigned sela = (nc >> 6) & 1u, selb = (nb >> 15) & 1u;
+        if (sela == selb) {
+            select_errors++;
+        }
+        cur_row = row;
+        cur_col = addr + (selb ? 8u : 0u);
+        if (n_strobes < 200) {
+            strobes[n_strobes] = (strobe_t){(uint8_t)cur_col, (uint8_t)row, (uint8_t)addr, (uint8_t)sela,
+                                            (uint8_t)selb, t};
+        }
+        n_strobes++;
+        strobing = true;
+        t_strobe = t;
+        if (!primask || (nc & SCAN_PC_DISCHARGE) || row == 99) {
+            mask_errors++;
+        }
+    }
+    if (rise) {
+        strobing = false;
+        t_ref_release = t;
+        if (!battery_mode_expected && !primask) {
+            mask_errors++; /* USB: masked until the row is released */
+        }
+    }
+
+    /* ADC */
+    if (m.adc.ISR != (isr_hw | ISR_MARK)) {
+        isr_hw &= ~m.adc.ISR; /* write 1 to clear */
+    }
+    if (m.adc.CR != (cr_hw | CR_MARK)) {
+        uint32_t w = m.adc.CR;
+        cr_hw = (cr_hw & ~ADC_CR_ADVREGEN) | (w & ADC_CR_ADVREGEN);
+        if (w & ADC_CR_ADCAL) {
+            cr_hw |= ADC_CR_ADCAL;
+            cal_left = 3;
+        }
+        if ((w & ADC_CR_ADEN) && !(cr_hw & ADC_CR_ADEN)) {
+            cr_hw |= ADC_CR_ADEN;
+            en_left = 3;
+        }
+        if ((w & ADC_CR_ADDIS) && (cr_hw & ADC_CR_ADEN)) {
+            cr_hw |= ADC_CR_ADDIS;
+            dis_left = 2;
+        }
+        if (w & ADC_CR_ADSTART) {
+            if (!(cr_hw & ADC_CR_ADEN)) {
+                n_adstart_aden0++;
+                if (!(m.adc.CFGR1 & ADC_CFGR1_AUTOFF)) {
+                    timing_errors++; /* never without AUTOFF */
+                }
+            }
+            if (!strobing) {
+                timing_errors++;
+            }
+            uint16_t s = (uint16_t)(t - t_strobe);
+            uint16_t need = battery_mode_expected ? SCAN_BAT_SETTLE_TICKS : SCAN_USB_SETTLE_TICKS;
+            if (s < need) {
+                timing_errors++;
+            }
+            if (s < min_settle) {
+                min_settle = s;
+            }
+            cr_hw |= ADC_CR_ADSTART;
+            conv_left = 3;
+            n_conversions++;
+        }
+    }
+    if (cal_left && !--cal_left) {
+        cr_hw &= ~ADC_CR_ADCAL;
+    }
+    if (en_left && !--en_left && !stuck_adrdy) {
+        isr_hw |= ADC_ISR_ADRDY;
+    }
+    if (dis_left && !--dis_left) {
+        cr_hw &= ~(ADC_CR_ADEN | ADC_CR_ADDIS);
+    }
+    if (conv_left && !--conv_left) {
+        if (battery_mode_expected && primask) {
+            mask_errors++; /* battery: interrupts restored right after ADSTART, during the conversion */
+        }
+        cr_hw &= ~ADC_CR_ADSTART;
+        if (!((int)cur_col == eoc_fail_col && (int)cur_row == eoc_fail_row)) {
+            isr_hw |= ADC_ISR_EOC;
+            m.adc.DR = cur_col < SCAN_COLS && cur_row < SCAN_ROWS ? reading[cur_col][cur_row] : 0xFFFFu;
+        }
+    }
+    if (stuck_adstp) {
+        cr_hw |= ADC_CR_ADSTP;
+    } else {
+        cr_hw &= ~ADC_CR_ADSTP;
+    }
+    m.adc.CR = cr_hw | CR_MARK;
+    m.adc.ISR = isr_hw | ISR_MARK;
+}
+
+static void obs_reset(void)
+{
+    n_strobes = n_conversions = n_adstart_aden0 = timing_errors = mask_errors = select_errors = 0;
+    min_discharge = min_settle = 0xFFFF;
+}
+
+static void set_all_readings(uint16_t v)
+{
+    for (unsigned c = 0; c < SCAN_COLS; c++) {
+        for (unsigned r = 0; r < SCAN_ROWS; r++) {
+            reading[c][r] = v;
+        }
+    }
+}
+
+static void eeprom_w16(uint32_t addr, uint16_t v)
+{
+    m.eeprom[addr - DATA_EEPROM_BASE] = (uint8_t)v;
+    m.eeprom[addr - DATA_EEPROM_BASE + 1] = (uint8_t)(v >> 8);
+}
+
+static void factory_tables(uint16_t valid, int16_t f1)
+{
+    for (unsigned i = 0; i < 128; i++) {
+        eeprom_w16(SCAN_FACTORY_F1_ADDR + 2 * i, (uint16_t)f1);
+    }
+    eeprom_w16(SCAN_FACTORY_VALID_ADDR, valid);
+}
+
+static void keys_reset(void)
+{
+    memset(scan_keys, 0, sizeof(scan_key_t) * SCAN_CELLS);
+}
+
+/* ---- Tests: tables and pure logic --------------------------------------------------------------------- */
+
+static void test_tables(void)
+{
+    const uint8_t row_bytes[10] = {0x01, 0x00, 0x02, 0x00, 0x04, 0x00, 0x00, 0x04, 0x00, 0x08};
+    uint8_t got[10];
+    for (unsigned r = 0; r < 5; r++) {
+        got[2 * r] = (uint8_t)scan_row_mask[r];
+        got[2 * r + 1] = (uint8_t)(scan_row_mask[r] >> 8);
+    }
+    CHECK(!memcmp(got, row_bytes, 10), "row masks");
+    const uint8_t pop[15] = {0x1d, 0x1b, 0x1d, 0x1f, 0x1d, 0x1d, 0x1f, 0x1d, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f};
+    CHECK(!memcmp(scan_populated, pop, 15), "populated map");
+    unsigned n = 0;
+    for (unsigned c = 0; c < 15; c++) {
+        n += (unsigned)__builtin_popcount(scan_populated[c]);
+    }
+    CHECK(n == 69, "69 populated cells, got %u", n);
+    const unsigned holes[6][2] = {{0, 1}, {1, 2}, {2, 1}, {4, 1}, {5, 1}, {7, 1}};
+    for (unsigned i = 0; i < 6; i++) {
+        CHECK(!(scan_populated[holes[i][0]] & (1u << holes[i][1])), "cell (%u,%u) unpopulated", holes[i][0],
+              holes[i][1]);
+    }
+    const uint8_t per[14] = {0x10, 0x27, 0x40, 0x1f, 0xa0, 0x0f, 0xd0, 0x07, 0xe8, 0x03, 0x88, 0x13, 0xf8, 0x2a};
+    for (unsigned i = 0; i < 7; i++) {
+        CHECK((scan_period_us[i] & 0xFF) == per[2 * i] && (scan_period_us[i] >> 8) == per[2 * i + 1],
+              "period %u", i);
+    }
+}
+
+static void test_timer_math(void)
+{
+    /* ec-scan.md test vector 4 */
+    CHECK(scan_next_compare(0xFF00, 0xFF10, 4000) == 0x0EA0, "compare wraps to 0x0EA0");
+    CHECK(scan_next_compare(0xFF00, 0x0F00, 4000) == 0x1EA0, "late interrupt re-bases: 0x1EA0");
+    CHECK(scan_next_compare(0x1000, 0x1000, 4000) == 0x1FA0, "on time");
+    /* test vector 5: divider */
+    CHECK(scan_rate_divider(0) == 2 && scan_rate_divider(4) == 1 && scan_rate_divider(6) == 1, "divider");
+    unsigned phase = 0, notes = 0, div = scan_rate_divider(0);
+    for (unsigned compare = 1; compare <= 6; compare++) {
+        if (++phase >= div) {
+            phase = 0;
+            notes |= 1u << compare;
+        }
+    }
+    CHECK(notes == ((1u << 2) | (1u << 4) | (1u << 6)), "index 0 notifies on compares 2, 4, 6");
+    /* periods and effective rates */
+    CHECK(scan_period_ticks(4) == 4000 && scan_period_ticks(6) == 44000 && scan_period_ticks(0) == 40000,
+          "period ticks");
+    CHECK(scan_effective_rate(true, 4) == 6 && scan_effective_rate(false, 3) == 3 &&
+              scan_effective_rate(false, 5) == 4 && scan_effective_rate(false, 7) == 4,
+          "effective rate");
+    CHECK(scan_timer_psc(32000000u) == 7 && scan_timer_psc(4000000u) == 0, "TIM2 prescaler 7 / 0");
+    /* Timing constants in ticks of 0.25 µs */
+    CHECK(SCAN_USB_SETTLE_TICKS == 8 && SCAN_BAT_SETTLE_TICKS == 100 && SCAN_USB_DISCHARGE_TICKS == 8 &&
+              SCAN_BAT_DISCHARGE_TICKS == 16 && SCAN_ADC_WAIT_TICKS == 4000,
+          "timing constants");
+    /* ADC strikes */
+    uint8_t s = 0;
+    CHECK(!scan_adc_strike(&s, true) && !scan_adc_strike(&s, true) && scan_adc_strike(&s, true), "3rd strike");
+    s = 0;
+    CHECK(!scan_adc_strike(&s, true) && !scan_adc_strike(&s, true) && !scan_adc_strike(&s, false) &&
+              !scan_adc_strike(&s, true) && s == 1,
+          "a completed pass clears the strikes");
+}
+
+static void test_oversampling_rule(void)
+{
+    /* ec-scan.md test vector 8 */
+    CHECK(scan_oversampling_wanted(true, 6, false, true), "battery + battery OS -> on");
+    CHECK(!scan_oversampling_wanted(true, 6, true, false), "battery uses the battery request");
+    CHECK(!scan_oversampling_wanted(false, 4, true, false), "USB index 4 -> off");
+    CHECK(scan_oversampling_wanted(false, 3, true, false), "USB index 3 -> on");
+    CHECK(!scan_oversampling_wanted(false, 3, false, true), "USB uses the USB request");
+}
+
+typedef struct {
+    unsigned cap, used, n;
+    unsigned row[8];
+    uint16_t cols[8];
+    bool first[8];
+} fake_queue_t;
+
+static bool fake_send(unsigned row, uint16_t cols, bool first, void *ctx)
+{
+    fake_queue_t *q = ctx;
+    if (q->used >= q->cap) {
+        return false;
+    }
+    q->used++;
+    q->row[q->n] = row;
+    q->cols[q->n] = cols;
+    q->first[q->n] = first;
+    q->n++;
+    return true;
+}
+
+static void test_publishing(void)
+{
+    /* ec-scan.md test vector 6 */
+    uint16_t live[5] = {0, 0, 0, 0x2000, 0}, pub[5] = {0};
+    fake_queue_t q = {.cap = 48};
+    CHECK(scan_publish_rows(live, pub, fake_send, &q) == 1, "one message");
+    CHECK(q.n == 1 && q.row[0] == 3 && q.cols[0] == 0x2000 && q.first[0], "row 3, 0x2000, first");
+    q.n = 0;
+    CHECK(scan_publish_rows(live, pub, fake_send, &q) == 0 && q.n == 0, "unchanged: no message");
+
+    /* tasks.md test vector 2: capacity 1 */
+    uint16_t l2[5] = {1, 2, 0, 0, 0}, p2[5] = {0};
+    fake_queue_t q2 = {.cap = 1};
+    scan_publish_rows(l2, p2, fake_send, &q2);
+    CHECK(q2.n == 1 && q2.row[0] == 0 && q2.first[0], "only row 0 sent");
+    q2.used = 0;
+    scan_publish_rows(l2, p2, fake_send, &q2);
+    CHECK(q2.n == 2 && q2.row[1] == 1 && q2.cols[1] == 2 && q2.first[1], "row 1 next pass (first of its pass)");
+    l2[1] = 3;
+    p2[1] = 0; /* pretend row 1 was refused, then changed again */
+    q2.used = 0;
+    scan_publish_rows(l2, p2, fake_send, &q2);
+    CHECK(q2.n == 3 && q2.row[2] == 1 && q2.cols[2] == 3, "newest state sent");
+}
+
+/* ---- Tests: decision rules (calibration.md test vectors) ------------------------------------------- */
+
+static bool feed(unsigned col, unsigned row, uint16_t v) { return scan_decide(col, row, v, true); }
+
+static void test_factory_rule(void)
+{
+    settings_defaults(&g_settings);
+    scan_calib_init();
+
+    /* 1. Rest 180, F1 1667 (¥ = col 13, row 4), validity 0xAAAA -> T = 1847 */
+    factory_tables(0xAAAA, 1667);
+    keys_reset();
+    for (int i = 0; i < 16; i++) {
+        feed(13, 4, 180);
+    }
+    CHECK(scan_keys[SCAN_CELL(13, 4)].threshold == 1847, "T = 1847, got %u", scan_keys[SCAN_CELL(13, 4)].threshold);
+    const uint16_t in[10] = {180, 1846, 1847, 1848, 1900, 1798, 1797, 1796, 1848, 0};
+    const bool want[10] = {0, 0, 0, 1, 1, 1, 0, 0, 1, 0};
+    for (int i = 0; i < 10; i++) {
+        bool got = feed(13, 4, in[i]);
+        CHECK(got == want[i], "factory rule reading %u -> %d", in[i], want[i]);
+    }
+
+    /* 2. 175/185 alternating -> rest 180; 0 x 15 + 15 -> rest 0 */
+    keys_reset();
+    for (int i = 0; i < 16; i++) {
+        feed(0, 0, (i & 1) ? 185 : 175);
+    }
+    CHECK(scan_keys[0].threshold == 180 + 1667, "rest 180");
+    keys_reset();
+    for (int i = 0; i < 15; i++) {
+        feed(0, 0, 0);
+    }
+    feed(0, 0, 15);
+    CHECK(scan_keys[0].threshold == 1667, "rest 0");
+
+    /* 3. bounds */
+    keys_reset();
+    for (int i = 0; i < 16; i++) {
+        feed(0, 0, 701);
+    }
+    CHECK(scan_keys[0].threshold == 0, "rest 701 -> no T");
+    factory_tables(0xAAAA, 1900);
+    keys_reset();
+    for (int i = 0; i < 16; i++) {
+        feed(0, 0, 700);
+    }
+    CHECK(scan_keys[0].threshold == 2600, "rest 700 + F1 1900 -> 2600");
+    int16_t bad[2] = {799, 2601};
+    for (int b = 0; b < 2; b++) {
+        factory_tables(0xAAAA, bad[b]);
+        keys_reset();
+        for (int i = 0; i < 16; i++) {
+            feed(0, 0, 100);
+        }
+        CHECK(scan_keys[0].threshold == 0, "F1 %d -> no T", bad[b]);
+    }
+    factory_tables(0xAAAB, 1667);
+    keys_reset();
+    for (int i = 0; i < 16; i++) {
+        feed(0, 0, 100);
+    }
+    CHECK(scan_keys[0].threshold == 0, "validity 0xAAAB -> no T");
+    factory_tables(0x0000, 1667);
+    keys_reset();
+    for (int i = 0; i < 40; i++) {
+        feed(0, 0, 100);
+    }
+    CHECK(scan_keys[0].threshold == 0 && scan_keys[0].rest_n == 16, "no re-learning after the 16th sample");
+
+    /* 4. invalid samples don't count */
+    factory_tables(0xAAAA, 1667);
+    keys_reset();
+    for (int i = 0; i < 15; i++) {
+        feed(0, 0, 180);
+    }
+    scan_decide(0, 0, 0, false);
+    CHECK(scan_keys[0].threshold == 0, "invalid sample not counted");
+    feed(0, 0, 180);
+    CHECK(scan_keys[0].threshold == 1847, "T set on the 17th sample");
+
+    /* 5. before T, the classic fallback with defaults */
+    keys_reset();
+    CHECK(feed(0, 0, 2578) == 1, "2578 presses");
+    keys_reset();
+    CHECK(feed(0, 0, 2577) == 0, "2577 doesn't");
+    keys_reset();
+    feed(0, 0, 3000);
+    CHECK(feed(0, 0, 2343) == 1, "2343 stays pressed");
+    CHECK(feed(0, 0, 2342) == 0, "2342 releases");
+
+    /* 7 (ec-scan.md): invalid sample for a pressed key keeps it pressed */
+    keys_reset();
+    feed(0, 0, 3000);
+    CHECK(scan_decide(0, 0, 0, false) == 1, "invalid sample keeps pressed");
+
+    /* A key down when its T appears: judged with the down rule */
+    keys_reset();
+    for (int i = 0; i < 15; i++) {
+        feed(1, 0, 3000); /* pressed by the fallback; rest will be > 700 -> no T */
+    }
+    feed(1, 0, 3000);
+    CHECK(scan_keys[SCAN_CELL(1, 0)].threshold == 0, "held at power-up -> no T");
+}
+
+static void test_classic_table(void)
+{
+    /* calibration.md classic fallback table (A 750, H 100, Z 50) */
+    const struct { uint16_t b, p; uint32_t scale; uint16_t press, rel; } t[4] = {
+        {800, 3170, 27652, 2578, 2342},
+        {150, 2900, 23831, 2213, 1940},
+        {20, 4095, 16082, 3077, 2672},
+        {2000, 4095, 31282, 3572, 3363},
+    };
+    factory_tables(0, 0);
+    for (int i = 0; i < 4; i++) {
+        uint32_t sc = scan_scale_for(t[i].b, t[i].p);
+        CHECK(sc == t[i].scale, "scale %u/%u = %u, got %u", t[i].b, t[i].p, t[i].scale, sc);
+        unsigned press = 0, rel = 0;
+        for (unsigned r = 0; r < 4096; r++) {
+            if (!press && scan_travel((uint16_t)r, t[i].b, sc) >= 750) {
+                press = r;
+            }
+            if (scan_travel((uint16_t)r, t[i].b, sc) <= 650) {
+                rel = r;
+            }
+        }
+        CHECK(press == t[i].press && rel == t[i].rel, "range %u/%u: press %u rel %u", t[i].b, t[i].p, press, rel);
+        /* the same through scan_decide on one key with this range */
+        settings_defaults(&g_settings);
+        g_settings.baseline[0] = t[i].b;
+        g_settings.peak[0] = t[i].p;
+        scan_calib_init();
+        CHECK(feed(0, 0, t[i].press - 1) == 0 && feed(0, 0, t[i].press) == 1 && feed(0, 0, t[i].rel + 1) == 1 &&
+                  feed(0, 0, t[i].rel) == 0,
+              "decide at the range %u/%u boundaries", t[i].b, t[i].p);
+    }
+    CHECK(scan_scale_for(800, 900) == 65536 && scan_scale_for(900, 800) == 65536, "range < 150 -> 1000");
+    CHECK(scan_travel(4095, 0, 65536) == 1100, "travel capped at 1100");
+}
+
+static uint16_t reading_for_travel(uint16_t travel)
+{
+    uint32_t sc = scan_scale_for(800, 3170);
+    if (travel == 0) {
+        return 0;
+    }
+    for (unsigned r = 0; r < 4096; r++) {
+        if (scan_travel((uint16_t)r, 800, sc) >= travel) {
+            return (uint16_t)r;
+        }
+    }
+    return 4095;
+}
+
+static void test_rapid_trigger(void)
+{
+    settings_defaults(&g_settings);
+    g_settings.rapid_trigger = 1;
+    scan_calib_init();
+    factory_tables(0, 0);
+    keys_reset();
+    CHECK(reading_for_travel(750) == 2578 && reading_for_travel(1000) == 3171, "readings for travel");
+    const uint16_t tr[19] = {0, 500, 749, 750, 900, 1000, 860, 851, 850, 849, 824, 850, 874, 875, 600, 60, 50, 700, 750};
+    const uint8_t down[19] = {0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1};
+    const uint16_t ext[19] = {0, 500, 749, 750, 875, 875, 875, 875, 850, 849, 824, 850, 874, 875, 600, 60, 50, 700, 750};
+    for (int i = 0; i < 19; i++) {
+        bool d = feed(2, 0, reading_for_travel(tr[i]));
+        CHECK(d == down[i] && scan_keys[SCAN_CELL(2, 0)].extreme == ext[i], "RT step %d travel %u: down %d ext %u",
+              i, tr[i], d, scan_keys[SCAN_CELL(2, 0)].extreme);
+    }
+
+    /* Per-pass snapshot: RT with custom calibration clear raises p and r to 100; caps at 1000 */
+    scan_params_t p;
+    g_settings.custom_calibration = false;
+    scan_params_snapshot(&p);
+    CHECK(p.rapid_trigger && p.rt_press == 100 && p.rt_release == 100, "RT without custom calibration: >= 100");
+    g_settings.custom_calibration = true;
+    g_settings.actuation = 1125;
+    g_settings.rt_press = 1100;
+    scan_params_snapshot(&p);
+    CHECK(p.actuation == 1000 && p.rt_press == 1000 && p.dead_edge == 875, "capped at 1000; E = 875");
+    g_settings.rapid_trigger = 0;
+    g_settings.actuation = 750;
+    g_settings.classic_release = 100;
+    scan_params_snapshot(&p);
+    CHECK(!p.rapid_trigger && p.press_point == 750 && p.release_point == 650, "classic P 750 R 650");
+    g_settings.actuation = 75;
+    scan_params_snapshot(&p);
+    CHECK(p.release_point == 50, "A <= H: R = Z");
+    g_settings.actuation = 120;
+    scan_params_snapshot(&p);
+    CHECK(p.release_point == 50, "R = max(Z, A - H)");
+    settings_defaults(&g_settings);
+    scan_calib_init();
+}
+
+/* ---- Tests: settings record ---------------------------------------------------------------------------- */
+
+static const uint8_t tail_p1[28] = {0x00, 0x05, 0xee, 0x02, 0x19, 0x00, 0x19, 0x00, 0x32, 0x00,
+                                    0x84, 0x16, 0x0f, 0x89, 0x64, 0x00, 0x00, 0x0f, 0x32, 0x50,
+                                    0x28, 0x0a, 0x12, 0x03, 0xc0, 0x9f, 0x3e, 0xa6};
+
+static void test_settings_record(void)
+{
+    CHECK(settings_crc16((const uint8_t *)"123456789", 9) == 0x29B1, "CRC check value");
+
+    settings_t s, r;
+    uint8_t rec[SETTINGS_RECORD_SIZE];
+    settings_defaults(&s);
+    s.last_profile = 1;
+    settings_record_build(&s, rec);
+    const uint8_t head[8] = {0x45, 0x4a, 0x4b, 0x48, 0x02, 0x4b, 0x55, 0x15};
+    CHECK(!memcmp(rec, head, 8), "header, CRC 0x1555");
+    bool body_ok = true;
+    for (unsigned i = 0; i < 75; i++) {
+        body_ok &= rec[8 + 2 * i] == 0x20 && rec[9 + 2 * i] == 0x03;
+        body_ok &= rec[158 + 2 * i] == 0x62 && rec[159 + 2 * i] == 0x0c;
+    }
+    CHECK(body_ok, "baseline 800 x 75, peak 3170 x 75");
+    CHECK(!memcmp(rec + 308, tail_p1, 28), "bytes 308-335 (profile 1)");
+    s.last_profile = 0;
+    settings_record_build(&s, rec);
+    CHECK(rec[335] == 0x86 && rec[6] == 0x37 && rec[7] == 0x31, "profile 0: byte 335 0x86, CRC 0x3137");
+
+    /* Round trip */
+    s.last_profile = 2;
+    settings_record_build(&s, rec);
+    CHECK(settings_parse(&r, rec), "built record parses");
+    CHECK(r.record_valid && r.last_profile == 2 && r.actuation == 750 && r.scan_rate == 4 && r.power_saving &&
+              r.custom_calibration && r.permissive_hold && r.tapping_term == 22 && r.led_mode[0] == 2 &&
+              r.led_mode[1] == 3 && r.indicator_flags == 0x0F && r.short_action == 1 && r.deep_index == 2 &&
+              r.sleep_minutes == 30 && r.peak[74] == 3170,
+          "round trip");
+
+    /* Bad CRC / magic / version: defaults */
+    rec[100] ^= 1;
+    CHECK(!settings_parse(&r, rec) && !r.record_valid && r.last_profile == 0, "bad CRC -> defaults");
+    rec[100] ^= 1;
+    rec[4] = 1;
+    CHECK(!settings_parse(&r, rec), "version 1 -> defaults");
+    rec[4] = 2;
+
+#define REBUILD_CRC()                                                       \
+    do {                                                                    \
+        uint16_t c_ = settings_crc16(rec + 8, SETTINGS_RECORD_SIZE - 8);     \
+        rec[6] = (uint8_t)c_;                                               \
+        rec[7] = (uint8_t)(c_ >> 8);                                        \
+    } while (0)
+
+    /* Load rules */
+    settings_defaults(&s);
+    settings_record_build(&s, rec);
+    rec[308] = 2;                       /* RT: any non-zero is on */
+    rec[310] = 40; rec[311] = 0;        /* actuation 40 */
+    rec[316] = 50; rec[317] = 0;        /* reset zone 50 -> actuation 75 */
+    rec[312] = 10; rec[313] = 0;        /* press 10: out of range */
+    rec[318] = 0x07;                    /* rate 7: out of range -> 4; power saving off */
+    rec[319] = 51;                      /* tapping 51 -> 22 */
+    rec[320] = 50;
+    rec[330] = 0xB5;                    /* LED0 5 -> 2; probe 11 -> 1 */
+    rec[331] = 0x24;                    /* LED1 4, GE overrides 2 */
+    rec[309] = 11;                      /* BDZ 11: out of range */
+    rec[324] = 2;                       /* curve enable 2 -> 0 */
+    rec[328] = 45;                      /* depth 45 ok */
+    REBUILD_CRC();
+    CHECK(settings_parse(&r, rec), "valid");
+    CHECK(r.rapid_trigger == 2 && r.actuation == 75 && r.reset_zone == 50 && r.rt_press == 25 && r.scan_rate == 4 &&
+              !r.power_saving && r.tapping_term == 22 && r.quick_tap_term == 50 && r.led_mode[0] == 2 &&
+              r.led_mode[1] == 4 && r.sleep_probe_hz == 1 && r.grave_esc_overrides == 2 &&
+              r.bottom_dead_zone == 5 && r.curve[0] == 0 && r.curve[4] == 45,
+          "load rules");
+    g_settings = r;
+    scan_params_t p;
+    scan_params_snapshot(&p);
+    CHECK(p.rapid_trigger == 1, "byte 308 = 2 -> rapid trigger on");
+    rec[332] = 0x00; /* BDZ byte not valid, older Hybrid format */
+    rec[309] = 7;
+    REBUILD_CRC();
+    settings_parse(&r, rec);
+    CHECK(r.bottom_dead_zone == 5 && r.deep_index == 2 && r.long_action == ((rec[335] >> 3) & 3), "bit 6 / bit 7 clear");
+    rec[332] = 0x40;
+    REBUILD_CRC();
+    settings_parse(&r, rec);
+    CHECK(r.bottom_dead_zone == 7, "BDZ with bit 6");
+
+    /* Custom calibration ranges */
+    settings_defaults(&s);
+    settings_record_build(&s, rec);
+    rec[8] = 19; rec[9] = 0;            /* cell 0 baseline 19 -> 800 */
+    rec[10] = 0xD0; rec[11] = 0x07;     /* cell 1 baseline 2000 */
+    rec[160] = 0x66; rec[161] = 0x08;   /* cell 1 peak 2150: not > 2000 + 150 -> 3170 */
+    rec[12] = 100; rec[13] = 0;         /* cell 2 baseline 100 */
+    rec[162] = 0xFF; rec[163] = 0x0F;   /* cell 2 peak 4095 */
+    REBUILD_CRC();
+    settings_parse(&r, rec);
+    CHECK(r.baseline[0] == 800 && r.baseline[1] == 2000 && r.peak[1] == 3170 && r.baseline[2] == 100 &&
+              r.peak[2] == 4095,
+          "stored ranges");
+    rec[321] &= (uint8_t)~0x08;         /* custom calibration clear: defaults for every cell */
+    REBUILD_CRC();
+    settings_parse(&r, rec);
+    CHECK(!r.custom_calibration && r.baseline[1] == 800 && r.peak[2] == 3170, "custom calibration clear");
+
+    /* Bluetooth fields */
+    settings_defaults(&s);
+    settings_record_build(&s, rec);
+    rec[333] = 0xC0 | 62;               /* sleep minutes field 62: out of range; BT OS on */
+    rec[334] = 0x01 | (3 << 1) | (5 << 5);
+    REBUILD_CRC();
+    settings_parse(&r, rec);
+    CHECK(r.bt_oversampling && r.sleep_minutes == 30 && !r.matrix_wake && r.indicator_flags == 0x0F, "BT gate");
+    rec[333] = 0x80 | 11;
+    rec[335] = 0x80 | (3 << 5) | 31;    /* packed 31: deep 10 -> deep/long default, others taken */
+    REBUILD_CRC();
+    settings_parse(&r, rec);
+    CHECK(!r.bt_oversampling && r.sleep_minutes == 10 && r.matrix_wake && r.indicator_flags == 3 &&
+              r.short_action == 5 && r.last_profile == 3 && r.deep_index == 2 && r.long_action == 0,
+          "BT fields");
+    rec[335] = 0x80 | (1 << 5) | 29;    /* deep 9, long 2 */
+    REBUILD_CRC();
+    settings_parse(&r, rec);
+    CHECK(r.deep_index == 9 && r.long_action == 2 && r.last_profile == 1, "packed deep/long");
+    rec[335] = 0x00 | 0x1F;             /* bit 7 clear: none of the extended fields */
+    REBUILD_CRC();
+    settings_parse(&r, rec);
+    CHECK(r.last_profile == 0 && r.short_action == 1 && r.indicator_flags == 0x0F, "extended fields need bit 7");
+
+    /* Writable check (eeprom.md test vector 5) */
+    uint8_t cur[SETTINGS_RECORD_SIZE] = {0};
+    CHECK(settings_record_writable(cur), "all zero -> writable");
+    cur[0] = 0x45; cur[1] = 0x43; cur[2] = 0x4B; cur[3] = 0x48;
+    CHECK(!settings_record_writable(cur), "ANSI magic -> not writable");
+    cur[1] = 0x4A;
+    cur[4] = 1;
+    cur[330] = 1;
+    CHECK(!settings_record_writable(cur), "JIS v1 with byte 330 set -> not writable");
+    cur[330] = 0;
+    CHECK(settings_record_writable(cur), "JIS v1, tail zero -> writable");
+    settings_record_build(&s, cur);
+    CHECK(settings_record_writable(cur), "our record -> writable");
+    memset(cur, 0, sizeof cur);
+    cur[200] = 1;
+    CHECK(!settings_record_writable(cur), "magic 0 with data -> not writable");
+
+    /* Profile setter */
+    settings_defaults(&g_settings);
+    CHECK(!settings_record_set_last_profile(0) && settings_record_set_last_profile(1) && g_settings.last_profile == 1,
+          "profile setter reports a change");
+
+    /* Load from the EEPROM model */
+    settings_defaults(&s);
+    s.scan_rate = 2;
+    settings_record_build(&s, m.eeprom + (SETTINGS_RECORD_ADDR - DATA_EEPROM_BASE));
+    CHECK(settings_record_load() && g_settings.scan_rate == 2, "load from 0x08081500");
+    memset(m.eeprom + (SETTINGS_RECORD_ADDR - DATA_EEPROM_BASE), 0, SETTINGS_RECORD_SIZE);
+    CHECK(!settings_record_load() && g_settings.scan_rate == 4, "no record -> defaults");
+}
+
+/* ---- Tests: the pass on the register model ------------------------------------------------------- */
+
+static void boot(void)
+{
+    memset(&m, 0, sizeof m);
+    adc_reset_model();
+    m.rcc.APB2ENR = 0;
+    factory_tables(0xAAAA, 1667);
+    scan_on_battery = false;
+    scan_timer_running = false;
+    scan_adc_needs_recovery = false;
+    platform_core_clock_hz = PLATFORM_CORE_CLOCK_USB_HZ;
+    delay_calls = 0;
+    platform_matrix_hw_init(); /* before the scheduler: no TIM2 yet */
+    scan_timer_running = true; /* the scan task's TIM2 (the model counts one tick per step) */
+    battery_mode_expected = false;
+}
+
+static void test_init(void)
+{
+    boot();
+    CHECK((m.rcc.IOPENR & 0xF) == 0xF, "GPIO A-D clocks");
+    gpio_regs_t *b = &m.gpio[1], *c = &m.gpio[2], *a = &m.gpio[0];
+    for (unsigned pin = 0; pin < 16; pin++) {
+        bool out = (0xFC07u >> pin) & 1u;
+        if (out) {
+            CHECK(((b->MODER >> (2 * pin)) & 3) == 1 && ((b->OSPEEDR >> (2 * pin)) & 3) == 3, "PB%u output, very high", pin);
+        }
+    }
+    CHECK((b->ODR & 0x0C07) == 0x0C07 && (b->ODR & 0xF000) == 0, "rows high, PB12-15 at reset level");
+    CHECK((c->ODR & (1u << 14)) && !(c->ODR & ((1u << 6) | (1u << 7) | (1u << 8))), "PC14 high, PC6-8 low");
+    CHECK(((a->MODER >> 2) & 3) == 3, "PA1 analog");
+    CHECK(delay_calls == 1 && delay_last_us >= 2000, "ADC regulator wait >= 2 ms, timed");
+    CHECK((cr_hw & ADC_CR_ADEN) && (cr_hw & ADC_CR_ADVREGEN) && (isr_hw & ADC_ISR_ADRDY), "ADC enabled");
+    CHECK(m.adc.CFGR1 == 0 && m.adc.CFGR2 == SCAN_CFGR2_CKMODE_USB && m.adc.CHSELR == 2 && m.adc.SMPR == 0,
+          "ADC configuration");
+    CHECK(g_settings.scan_rate == 4 && !g_settings.record_valid, "settings: defaults without a record");
+}
+
+static void test_pass_order_and_timing(void)
+{
+    boot();
+    set_all_readings(180);
+    uint16_t mat[5] = {0};
+    obs_reset();
+    scan_pass_result_t r = scan_pass(mat);
+    CHECK(r == SCAN_PASS_SAME, "pass ok, nothing pressed (%d)", r);
+    CHECK(n_strobes == 69 && n_conversions == 69, "69 strobes and conversions, got %u/%u", n_strobes, n_conversions);
+    /* order: columns 0..14, rows 0..4, populated only */
+    unsigned i = 0;
+    bool order_ok = true;
+    for (unsigned col = 0; col < 15; col++) {
+        for (unsigned row = 0; row < 5; row++) {
+            if (!(scan_populated[col] & (1u << row))) {
+                continue;
+            }
+            order_ok &= strobes[i].col == col && strobes[i].row == row;
+            i++;
+        }
+    }
+    CHECK(order_ok, "scan order");
+    CHECK(strobes[0].col == 0 && strobes[0].row == 0 && strobes[1].row == 2 && strobes[4].col == 1 &&
+              strobes[5].row == 1 && strobes[68].col == 14 && strobes[68].row == 4,
+          "starts (0,0),(0,2)..., ends (14,4)");
+    for (i = 0; i < 69; i++) {
+        if (strobes[i].col == 7 && strobes[i].row == 4) {
+            CHECK(strobes[i].sela == 1 && strobes[i].selb == 0 && strobes[i + 1].col == 8 && strobes[i + 1].row == 0 &&
+                      strobes[i + 1].sela == 0 && strobes[i + 1].selb == 1,
+                  "select lines switch between (7,4) and (8,0)");
+        }
+        if (strobes[i].col == 13) {
+            CHECK(strobes[i].addr == 5 && strobes[i].sela == 0 && strobes[i].selb == 1,
+                  "column 13: PB12=1 PB13=0 PB14=1, PC6=0, PB15=1");
+        }
+        if (strobes[i].col < 8) {
+            CHECK(strobes[i].addr == strobes[i].col && strobes[i].sela == 1 && strobes[i].selb == 0, "column %u mux",
+                  strobes[i].col);
+        }
+    }
+    CHECK(select_errors == 0, "select lines never equal at a strobe");
+    CHECK(timing_errors == 0, "USB timing: discharge >= 2 µs, settle >= 2 µs (min %u / %u ticks)", min_discharge,
+          min_settle);
+    CHECK(mask_errors == 0, "interrupt masking: discharge end to row release");
+    CHECK(min_settle >= 8 && min_discharge >= 8, "minimums in ticks %u %u", min_discharge, min_settle);
+    CHECK(!(m.gpio[2].ODR & SCAN_PC_OPAMP) && (m.gpio[2].ODR & SCAN_PC_SENSOR_PWR) && !(m.gpio[3].ODR & SCAN_PD_PD2),
+          "after the pass: op-amp off, sensor on, PD2 low");
+    CHECK((m.gpio[1].ODR & 0x0C07) == 0x0C07 && !(m.gpio[2].ODR & SCAN_PC_DISCHARGE), "rows released, discharge off");
+    CHECK((m.gpio[2].ODR & SCAN_PC_SELA) == 0 && (m.gpio[1].ODR & SCAN_PB_SELB) && ((m.gpio[1].ODR >> 12) & 7) == 6,
+          "idle: last column's address and selects");
+    CHECK(cr_hw & ADC_CR_ADEN, "USB: ADC stays enabled between passes");
+}
+
+static void test_pass_decisions(void)
+{
+    boot();
+    set_all_readings(180);
+    uint16_t mat[5] = {0};
+    for (int i = 0; i < 16; i++) {
+        scan_pass(mat);
+    }
+    CHECK(scan_keys[SCAN_CELL(13, 4)].threshold == 1847 && scan_keys[SCAN_CELL(0, 0)].threshold == 1847,
+          "16 passes: factory thresholds");
+    CHECK(scan_keys[SCAN_CELL(0, 1)].rest_n == 0, "unpopulated cell never sampled");
+    reading[13][4] = 1848;
+    reading[13][3] = 2000;
+    CHECK(scan_pass(mat) == SCAN_PASS_CHANGED && mat[4] == (1u << 13) && mat[3] == (1u << 13), "¥ and RShift pressed");
+    CHECK(scan_pass(mat) == SCAN_PASS_SAME, "unchanged");
+    /* invalid sample (EOC never comes) for a pressed key: bit stays */
+    eoc_fail_col = 13;
+    eoc_fail_row = 4;
+    reading[13][4] = 0;
+    CHECK(scan_pass(mat) == SCAN_PASS_SAME && (mat[4] & (1u << 13)), "invalid sample keeps the key pressed");
+    eoc_fail_col = eoc_fail_row = -1;
+    CHECK(scan_pass(mat) == SCAN_PASS_CHANGED && !(mat[4] & (1u << 13)), "valid reading releases it");
+    /* ADSTP stuck: every sample invalid, nothing changes, the pass completes */
+    stuck_adstp = true;
+    reading[13][3] = 0;
+    obs_reset();
+    CHECK(scan_pass(mat) == SCAN_PASS_SAME && mat[3] == (1u << 13) && n_conversions == 0, "ADSTP stuck: no conversions");
+    stuck_adstp = false;
+}
+
+static void test_battery_and_oversampling(void)
+{
+    boot();
+    set_all_readings(180);
+    uint16_t mat[5] = {0};
+    scan_pass(mat);
+
+    /* Switch to battery (hybrid.md 3): ADC off, clock 4 MHz, finish. */
+    CHECK(scan_power_prepare_switch() && !(cr_hw & ADC_CR_ADEN), "prepare: ADC disabled");
+    platform_core_clock_hz = 4000000u;
+    m.tim2.CNT = 0x1234;
+    CHECK(scan_power_finish_switch(true), "finish to battery");
+    CHECK(m.tim2.PSC == 0 && m.tim2.CNT >= 0x1234 && m.tim2.CNT < 0x1240, "TIM2 PSC 0, count kept");
+    CHECK((m.adc.CFGR2 & ADC_CFGR2_CKMODE) == SCAN_CFGR2_CKMODE_BAT && (m.adc.CFGR1 & ADC_CFGR1_AUTOFF) &&
+              !(cr_hw & ADC_CR_ADEN),
+          "battery ADC: PCLK/4, AUTOFF, not enabled");
+    battery_mode_expected = true;
+    obs_reset();
+    CHECK(scan_pass(mat) == SCAN_PASS_SAME && n_conversions == 69, "battery pass");
+    CHECK(timing_errors == 0, "battery timing: discharge >= 4 µs since release, settle >= 25 µs (min %u / %u)",
+          min_discharge, min_settle);
+    CHECK(min_settle >= 100 && min_discharge >= 16, "battery minimums %u %u", min_discharge, min_settle);
+    CHECK(mask_errors == 0, "battery: interrupts restored after ADSTART");
+    CHECK(n_adstart_aden0 == 69, "reference behaviour: ADSTART with ADEN = 0 and AUTOFF (open question 1)");
+    CHECK(!(cr_hw & ADC_CR_ADEN), "battery: ADC disabled after the pass");
+    CHECK(!(m.adc.CFGR2 & ADC_CFGR2_OVSE), "no oversampling by default");
+
+    g_settings.bt_oversampling = true;
+    scan_pass(mat);
+    CHECK((m.adc.CFGR2 & SCAN_CFGR2_OVS_BITS) == SCAN_CFGR2_OVS_4X && scan_os_applied, "battery OS: 4x, shift 2");
+    CHECK((m.adc.CFGR2 & ADC_CFGR2_CKMODE) == SCAN_CFGR2_CKMODE_BAT, "CKMODE untouched by OS change");
+
+    /* Back to USB */
+    CHECK(scan_power_prepare_switch(), "prepare");
+    platform_core_clock_hz = PLATFORM_CORE_CLOCK_USB_HZ;
+    CHECK(scan_power_finish_switch(false), "finish to USB");
+    CHECK(m.tim2.PSC == 7 && !(m.adc.CFGR1 & ADC_CFGR1_AUTOFF) &&
+              (m.adc.CFGR2 & ADC_CFGR2_CKMODE) == SCAN_CFGR2_CKMODE_USB && (cr_hw & ADC_CR_ADEN),
+          "USB again: PSC 7, AUTOFF off, PCLK/2, enabled");
+    battery_mode_expected = false;
+    g_settings.oversampling = true;
+    g_settings.scan_rate = 4;
+    scan_pass(mat);
+    CHECK(!(m.adc.CFGR2 & ADC_CFGR2_OVSE) && (cr_hw & ADC_CR_ADEN), "USB index 4: OS off, ADC re-enabled");
+    g_settings.scan_rate = 3;
+    scan_pass(mat);
+    CHECK((m.adc.CFGR2 & ADC_CFGR2_OVSE) && (cr_hw & ADC_CR_ADEN), "USB index 3: OS on, ADC re-enabled");
+    settings_defaults(&g_settings);
+}
+
+static void test_adc_timeouts(void)
+{
+    boot();
+    set_all_readings(180);
+    uint16_t mat[5] = {0};
+    reading[0][0] = 3000;
+    scan_pass(mat);
+    CHECK(mat[0] == 1, "Ctrl pressed");
+    /* Something disabled the ADC and ADRDY never comes: the start-of-pass wait gives up after 1 ms. */
+    scan_power_prepare_switch();
+    stuck_adrdy = true;
+    reading[0][0] = 0;
+    obs_reset();
+    uint16_t t0 = now();
+    scan_pass_result_t r = scan_pass(mat);
+    uint16_t took = (uint16_t)(now() - t0);
+    CHECK(r == SCAN_PASS_ADC_TIMEOUT && n_strobes == 0 && mat[0] == 1, "timeout: pass ends, keys keep state");
+    CHECK(took >= 4000 && took < 4100, "gave up after 1 ms (%u ticks)", took);
+    CHECK(scan_adc_needs_recovery, "recovery pending");
+    /* Recovery: ADDIS, clock off, reset, init again */
+    stuck_adrdy = false;
+    scan_adc_recover();
+    CHECK(!scan_adc_needs_recovery && (cr_hw & ADC_CR_ADEN) && (isr_hw & ADC_ISR_ADRDY) &&
+              m.adc.CFGR2 == SCAN_CFGR2_CKMODE_USB && !scan_os_applied,
+          "ADC re-initialised");
+    CHECK(scan_pass(mat) == SCAN_PASS_CHANGED && mat[0] == 0, "next pass works");
+    /* Without the scan timer (boot), the bound is a poll count */
+    scan_timer_running = false;
+    scan_power_prepare_switch();
+    stuck_adrdy = true;
+    CHECK(scan_pass(mat) == SCAN_PASS_ADC_TIMEOUT, "poll-bounded timeout before the timer runs");
+    stuck_adrdy = false;
+    scan_timer_running = true;
+    scan_adc_recover();
+}
+
+static void test_sensor_power(void)
+{
+    boot();
+    scan_sensor_off(true);
+    CHECK(!(m.gpio[2].ODR & (SCAN_PC_SENSOR_PWR | SCAN_PC_OPAMP | SCAN_PC_DISCHARGE | SCAN_PC_SELA)) &&
+              !(m.gpio[1].ODR & SCAN_PB_ALL_OFF) && !(cr_hw & ADC_CR_ADEN),
+          "power-off pins and ADC");
+    scan_sensor_on();
+    host_model_step();
+    host_model_step();
+    host_model_step();
+    CHECK((m.gpio[2].ODR & SCAN_PC_SENSOR_PWR) && (cr_hw & ADC_CR_ADEN), "power-on: PC14, ADEN");
+    m.gpio[2].IDR = 1u << 13;
+    CHECK(scan_battery_pin(), "PC13 high = battery");
+}
+
+int main(void)
+{
+    test_tables();
+    test_timer_math();
+    test_oversampling_rule();
+    test_publishing();
+    test_factory_rule();
+    test_classic_table();
+    test_rapid_trigger();
+    test_settings_record();
+    test_init();
+    test_pass_order_and_timing();
+    test_pass_decisions();
+    test_battery_and_oversampling();
+    test_adc_timeouts();
+    test_sensor_power();
+    printf("host scan tests: %d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}
