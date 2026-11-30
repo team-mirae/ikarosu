@@ -83,7 +83,7 @@ the encoding is an external interface: keymaps written by the reference must mea
 
 | Value (hex) | Class | Meaning when pressed (section 6) |
 |---|---|---|
-| `00000000` | transparent / none | fall through to the next active layer below; if nothing below, no key. There is no separate "no key": Vial's KC_NO is stored as 0 too |
+| `00000000` | transparent | fall through to the next active layer below; if nothing below, no key |
 | `00000001`-`000000BF` | HID keyboard usage (page 0x07) | key in the report |
 | `000000E0`-`000000E7` | HID modifier | modifier bit 0-7 (LCtrl, LShift, LAlt, LGUI, RCtrl, RShift, RAlt, RGUI) |
 | `000000E8`-`000000FF` | (usage numbers above modifiers; Vial's mouse keys land in F0-FF) | nothing (6.4) |
@@ -101,7 +101,7 @@ the encoding is an external interface: keymaps written by the reference must mea
 | `8xxxxxxx` (top nibble 8), `04xxxxxx`, `40xxxxxx` | hold-tap (layer-tap, mod-tap) | nothing (6.4) |
 | `02xxxxxx` | one-shot layer/modifier | nothing (6.4) |
 | `00000081`-`00000083` | HID usages 0x81-0x83 (Keyboard Volume Down, Locking Caps Lock, Locking Num Lock) | key in the report, like any usage. Vial's System Power/Sleep/Wake are not stored as these (vial.md 5.1). Deliberate difference from the reference: the reference stored System Power/Sleep/Wake as these values, so they went out as these three keyboard usages |
-| `40000000` | recovery only: a key that does nothing (Fn+Q) | consumed, no effect |
+| `40000000` | no key (Vial's KC_NO), both variants | consumed: stops the fall-through, no effect. Deliberate difference from the reference: main stored KC_NO as 0 (transparent), so an upper-layer key could not be made dead, and only recovery had this value (Fn+Q) |
 | any other value | | nothing (6.4) |
 
 Encodings of hold-tap and one-shot are defined in vial.md (they only ever come from Vial writes).
@@ -538,7 +538,7 @@ Wire forms (usb.md 7.1): `A` alone in NKRO = `02 00 10 00 … 00` (31 bytes, byt
 - **K15** TO(2) on G, TO(0) on layer 2's `1`: tap G: active {2}; A: nothing (transparent on 2, nothing below);
   `1`: active {0}; A: 0x04.
 - **K16** DF(2) on G: tap G: active {2}; A: nothing; Fn: nothing; Esc: nothing.
-- **K17** layer 1 entry for A set to KC_NO (stored 0): Fn+A sends 0x04 (0 is transparent).
+- **K17** layer 1 entry for A set to KC_NO (stored `40000000`): Fn+A sends nothing. Set to KC_TRNS (stored 0): Fn+A sends 0x04.
 - **K18** G set to 0x04: A down `00 00 04`; G down: no change; A up: no change; G up: `00 00 00`.
 - **K19** A down, Fn down, A up: A released (`00 00 00`), active {0,1} until Fn up.
 - **K20** G set to 0x04, A and G in one scan: one change `00 00 04` (second add flushes nothing new); released in
@@ -562,8 +562,7 @@ Wire forms (usb.md 7.1): `A` alone in NKRO = `02 00 10 00 … 00` (31 bytes, byt
    feature of their own, or hide them from Vial (vial.md open question 1)?
 2. **DF and TO** make the keyboard partly unusable until reset with the main keymap (5.2, K15/K16) and are not
    persisted. This matches QMK's meaning of a default layer. Keep, or make DF also keep layer 0 below?
-3. **KC_NO stored as transparent**: Vial cannot make an upper-layer key dead. Keep (format compatibility) or give
-   KC_NO a distinct stored value (needs an EEPROM format decision, vial.md)?
+3. Settled (2026-12-01): KC_NO has its own stored value, `40000000` (section 4), from the first build.
 4. **Consumer release semantics**: releasing any consumer key releases whatever consumer usage is down. Stock
    behaviour unknown; keep unless measured otherwise.
 5. Whether the batch rule (6.3) should also cover modifiers (one report for Shift+A pressed in the same scan). The

@@ -179,9 +179,16 @@ defaults, oversampling is never on. Changing it: wait for ADSTART = 0, set ADDIS
 On USB the start of every pass also re-enables the ADC (waiting for any ADDIS to finish, then ADEN, wait ADRDY) if
 something left it disabled.
 
-Only the init-time polls and the two per-cell polls (steps 6 and 9) are bounded. Every other ADC wait in the
-reference is unbounded: ADSTART = 0, ADEN = 0 after ADDIS, ADDIS = 0 and ADRDY = 1, here and in the power-source
-switch. A stuck ADC hangs the scan task there (see open questions).
+Every ADC wait is bounded (decided 2026-12-01). Deliberate difference from the reference: only the init-time
+polls and the two per-cell polls (steps 6 and 9) were bounded; the waits for ADSTART = 0, ADEN = 0 after ADDIS,
+ADDIS = 0 and ADRDY = 1 (here and in the power-source switch) were not, and a stuck ADC hung the scan task.
+
+- Each of those waits gives up after 1 ms (measured with a timer, not a loop count).
+- On a timeout: the pass ends at once; every key keeps its decision state (as for an invalid sample); the ADC is
+  recovered: ADDIS if ADEN is set (bounded wait), then disable the ADC clock, pulse the ADC reset, and redo the ADC
+  part of initialisation (section on initialisation, step 5) before the next pass.
+- Three passes in a row that end in an ADC timeout reset the MCU (a reset cause the platform records,
+  platform.md). Any pass that completes clears the count.
 
 Switching between USB and battery power happens between passes, inside a critical section (hybrid.md, platform.md
 own the clock tree). For the ADC: the ADC is disabled first (ADDIS), CKMODE is set (01 USB / 10 battery), AUTOFF is
@@ -382,9 +389,7 @@ spare GPIO in a test build) should show discharge ≥ 2 µs, strobe-to-ADSTART �
    this timing has been checked only by feel ("it works").
 3. **Pass duration:** not measured for the reference. Measure (GPIO toggle or timer capture) before deciding
    whether a faster implementation may shorten discharge or settle; any change alters readings.
-4. **Unbounded ADC waits** ("ADC states"): a stuck ADC hangs the scan task, and with it scanning and the
-   Hybrid service, until a power cycle. Should the rewrite bound them, and then do what on timeout (skip the pass,
-   reset the ADC, or reset the MCU)? Needs a decision on the failure behaviour.
+4. Settled (2026-12-01): every ADC wait is bounded; recovery and reset rule in "ADC states".
 5. **Scan-rate settings:** nothing in ikarosu can change the stored scan rate or oversampling; they only come from
    a settings record left by an earlier firmware. Keep honouring them, or fix 1 kHz/off?
 6. **Index 0 = 20 ms** (divider 2 on a 10 ms period) looks unintended upstream; keep for equivalence or treat

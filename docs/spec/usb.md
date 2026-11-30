@@ -527,5 +527,5 @@ no earlier than 50 ms after the request, EEPROM words as in 7.4.
 4. A vendor request that arrives while replies are queued or a handoff is pending is dropped without a reply
    (7.4). Our module does this on purpose (the PFU tool waits for each reply), but it is silent. Keep, or hold the
    request off with NAK as the Vial channel now does (7.3)?
-5. The image also carries a 33-byte identity string `DMKHHKB1|AHJX01|26.11.30-dev|END` kept from dmk's platform
-   code. Is anything (dmk's hfb tool, our CLI) reading it? If not, the new firmware can drop it (platform.md).
+5. Settled (2026-12-01): our CLI reads the identity string (build commit), so it stays, as `IKAROSU|…`
+   (platform.md, Image identity).

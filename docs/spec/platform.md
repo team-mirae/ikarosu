@@ -248,10 +248,12 @@ Both end in a system reset (SCB_AIRCR.SYSRESETREQ, i.e. NVIC system reset). Afte
 
 ## Image identity
 
-A NUL-terminated ASCII string in read-only data, kept even though no code reads it:
-`DMKHHKB1|AHJX01|<version>|END`. The reference holds `DMKHHKB1|AHJX01|26.11.30-dev|END` *(ELF)*. `<version>` is
+A NUL-terminated ASCII string in read-only data, kept even though no firmware code reads it:
+`IKAROSU|AHJX01|<version>|END` (decided 2026-12-01). Deliberate difference from the reference, which holds
+`DMKHHKB1|AHJX01|26.11.30-dev|END` *(ELF)*; the CLI accepts both prefixes, because production keyboards run
+reference-era images. The string must occur exactly once in the image. `<version>` is
 `yy.mm.dd-<7+ hex commit>` (commit date and short hash of the ikarosu checkout), a tag name, or `yy.mm.dd-dev`
-when no commit is known. The ikarosu CLI (`cli/src/hfb.rs`) finds `DMKHHKB1|`, reads up to `|END`, and takes the
+when no commit is known. The ikarosu CLI (`cli/src/hfb.rs`) finds `IKAROSU|` or `DMKHHKB1|`, reads up to `|END`, and takes the
 part after the last `-` of the second field as the build commit when it is ≥ 7 hex digits. `AHJX01` is the
 HHKB Professional HYBRID JIS model ID. The 63-byte `IKAROSU-MANIFEST` record (ours) is specified with the USB
 identity (usb.md).
@@ -305,7 +307,7 @@ Host-checkable against a built image (no hardware):
    23, 29, 31, 41, 47 point at distinct handlers; every other non-zero entry points at one shared handler.
    Reference main: `00 50 00 20 05 9C 01 08` (SP `0x20005000`, reset `0x08019C05`).
 2. The packer's acceptance rule (above) passes for the `.bin`.
-3. The `.bin` contains exactly one `DMKHHKB1|AHJX01|` and it ends with `|END` + NUL within 64 bytes.
+3. The `.bin` contains exactly one `IKAROSU|AHJX01|`, no `DMKHHKB1|`, and the string ends with `|END` + NUL within 64 bytes.
 4. Image length ≤ 65,536; RAM end of zeroed data ≤ `0x20005000 − 2048`.
 5. Disassembly check: no RAM routine calls a flash routine outside the allow-list.
 6. Register-sequence test (host model of RCC/PWR/FLASH): starting from "Bank 1 left PLL on as SYSCLK with
@@ -320,13 +322,12 @@ Host-checkable against a built image (no hardware):
    vector checks; CRC tag at `0x08080370`?). Known only from behaviour.
 2. Is the IWDG ever running at hand-over (option byte IWDG_SW, or Bank 1 starting it)? The reference relies on
    "no". If it can be, the new firmware must refresh it.
-3. Should the new tree keep the `DMKHHKB1` marker (CLI compatibility) or move to an ikarosu marker and update
-   the CLI in the same change?
+3. Settled (2026-12-01): the marker is `IKAROSU|`; the CLI accepts both (Image identity).
 4. MSI is left running on USB power (the battery switch turns it off, the USB switch never turns it back on).
    Harmless, but worth an explicit decision.
 5. Bank 1 may hand over with interrupts enabled and with some of its own IRQs still enabled in the NVIC. The
    reference neither masks interrupts at reset nor clears Bank 1's NVIC enables, so such an IRQ would land in
    the default handler (now a reset). Which IRQs, if any, does Bank 1 leave enabled? If any, the rewrite should
    clear all NVIC enables and pending bits at reset.
-6. Clock-ready waits (HSI16, HSI48, PLL, VOSF) have no timeout. Keep, or time out and reset? A reset would
-   only repeat the same wait through Bank 1.
+6. Settled (2026-12-01): clock-ready waits (HSI16, HSI48, PLL, VOSF) keep no timeout. The oscillators are internal
+   and essentially always start; a reset would only repeat the wait through Bank 1. A fallback is on the Later list.

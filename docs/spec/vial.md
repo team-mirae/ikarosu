@@ -114,7 +114,8 @@ else (M & 0x0F) shifted left by 4 (right-hand modifiers).
 
 | VIA range | Stored |
 |---|---|
-| 0x0000, 0x0001 | `00000000` (KC_NO and KC_TRNS both become transparent) |
+| 0x0000 (KC_NO) | `40000000` (no key). Deliberate difference from the reference: it stored 0, the same as KC_TRNS |
+| 0x0001 (KC_TRNS) | `00000000` (transparent) |
 | 0x0002-0x00A4 | same value |
 | 0x00A5, 0x00A6, 0x00A7 (system power/sleep/wake) | 0 (unsupported: there is no system-control report). Deliberate difference from the reference: it stored them as `00000081`-`00000083`, the values of keyboard usages 0x81-0x83, so they went out as Keyboard Volume Down, Locking Caps Lock and Locking Num Lock |
 | 0x00A8-0x00BE | `20000000` + consumer usage from table 5.3 |
@@ -161,7 +162,7 @@ Rules, first match wins:
 1. One-shot class (`02xxxxxx`): modifier form (bit 16 set): the 8-bit mask must not mix left and right
    modifiers (else 0x0000); VIA = 0x52A0 + vmods, where vmods = mask if only left bits, else 0x10 + (mask >> 4).
    Layer form: 0x5280 + (v & 0x0F).
-2. 0 → 0x0001.
+2. 0 → 0x0001; `40000000` → 0x0000.
 3. Consumer class: the table index i of the usage → 0x00A8 + i; usage not in the table → 0x0000.
 4. 0x7820-0x782B → same; `00007C00` → 0x7C00.
 5. 0xC0-0xDF → 0x7700 + (v − 0xC0).
@@ -176,7 +177,7 @@ Rules, first match wins:
 11. 0xF0-0xFF → Vial mouse numbers (as in rule 8).
 12. ≤ 0xFF → same; anything else → 0x0000.
 
-Not round-tripping (VIA v → stored → VIA ≠ v): 0x0000 (→ 0x0001) and every code stored as 0 (→ 0x0001),
+Not round-tripping (VIA v → stored → VIA ≠ v): every unsupported code stored as 0 (→ 0x0001),
 0x00A5-0x00A7 included; 0x00C0-0x00CC and 0x00D6-0x00D8 (→ macro numbers 0x7700 + …); 0x00F0-0x00FF (→ mouse numbers); in the
 modified/mod-tap/layer-tap ranges, low bytes 0xF0-0xFF likewise; 0x1000-0x10FF (→ 0x00xx) and 0x3000-0x30FF
 (→ 0x20xx) (empty modifier field with the side bit); 0x5230-0x523F, 0x5270-0x527F, 0x5290-0x529F (layer ≥ 16
@@ -207,12 +208,13 @@ Raw (46 bytes, 23 little-endian 16-bit usages): `e200e900ea00b500b600b700cd00830
 ### 5.4 Whole-table check
 
 - Stored form of every VIA value 0x0000-0xFFFF, as 65,536 little-endian 32-bit words (VIA 0x0000 first):
-  SHA-256 `83de8458d89676af3d44487581a0b2d6ee952c2da3209a550c377e9e9618736e`.
+  SHA-256 `6f90838069b430ebc56235c4a1ede30657b5bc9298ec05eacf6ac32867026590`.
 - Round trip, VIA value → stored → VIA, as 65,536 little-endian 16-bit words:
-  SHA-256 `fee3361e1b03c809f316bc9e6cb95aba923f664de52a4f1d40f8b017c9c7495a`.
+  SHA-256 `caf48578359a08158cee1defd2017ff7a6680c87439be9e68931aab7cf72b902`.
 
 An implementation matches this spec's translation exactly if and only if both hashes match. They differ from the
-reference only by the system power/sleep/wake change in 5.1 (stored: VIA 0x00A5-0x00A7 give 0 instead of
+reference only by KC_NO (VIA 0x0000 stored as `40000000` and read back as 0x0000, one entry in each table) and by the
+system power/sleep/wake change in 5.1 (stored: VIA 0x00A5-0x00A7 give 0 instead of
 0x81-0x83; round trip: 0x0081-0x0083 read back as themselves, 0x00A5-0x00A7 as 0x0001). The reference's hashes
 were `9882265030ea2b9260f301a59636f02a2583608a6215e8f7603a43dfbcdf1685` and
 `fb6f981803f4fb95ef9bc8be809135cd30cc016344ac00f3128fbe6d075ca788`. Stored values `00000081`-`00000083` already
@@ -438,7 +440,7 @@ Conflict (fresh start):
    stable for stored values.
 2. **0x06 dynamic keymap reset** is gated as critical (it asks for a chord) but is not implemented (`FF`).
    Implement it (= 0x0A without clearing macros and combos?), or answer `FF` without involving the gate?
-3. The **KC_NO = transparent** identity (5.1) is inherited from the EEPROM format (keys.md open question 3).
+3. Settled (2026-12-01): KC_NO is stored as `40000000` (5.1).
 4. **System power/sleep/wake** (5.1) are now unsupported. If a system-control report is ever added (usb.md),
    give them distinct stored values and send them there.
 5. **Reset with a save pending**: 0x0B (and the reset key, keys.md) reset at once. A change made in the last

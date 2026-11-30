@@ -86,7 +86,10 @@ or writes them.
 | 300–315 | macro buffer: 64 B |
 
 - Keycodes are the firmware's 32-bit internal keycodes, the same encoding Vial's keycode translation maps to and
-  from (vial.md). The new firmware must use this encoding in EEPROM or migrate it (open question 4).
+  from (vial.md). The new firmware keeps this encoding and the "DMJ2" magic. One addition: `40000000` means
+  "no key" (Vial's KC_NO, keys.md section 4); the reference stored KC_NO as 0 (transparent). Existing slots need no
+  migration: their 0 entries stay transparent. The reference main firmware reads `40000000` as an empty key (HID
+  usage 0, nothing sent), so going back to it keeps the keymap.
 - Key index k (0–68) is the position in the physical layout table (row, column of the EC matrix):
 
   | k | (r,c) | k | (r,c) | k | (r,c) | k | (r,c) | k | (r,c) |
@@ -347,7 +350,6 @@ Host-checkable; computed for this spec.
    `0x0370` mean to Bank 1 on the Hybrid.
 3. A stock install clears ikarosu's areas on the test unit: is that the stock application or Bank 1, and does it
    also clear `0x1700` (tide)?
-4. Keep the 32-bit internal keycode encoding in the slots, or define a new slot format with a migration from
-   "DMJ2"? (Changing it loses keymaps on downgrade to the reference.)
+4. Settled (2026-12-01): keep the 32-bit encoding and "DMJ2"; KC_NO is `40000000` (see Layout).
 5. Data EEPROM endurance: every keymap save rewrites the slot header (commit word twice); settings saves happen
    on every Bluetooth profile change. Fine at datasheet endurance, but worth a number if profiles switch often.

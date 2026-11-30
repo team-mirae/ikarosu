@@ -116,6 +116,9 @@ the reference does → proposed change (why).
   Bluetooth), if the host's resend behaviour allows.
 - indicators.md 3: LED mode 4 shows "default layer is 2" → drop or redefine it.
 
+- platform.md 6: if a clock never becomes ready, fall back to HSI16 without USB and blink an error on the LEDs,
+  instead of waiting forever (a reset only repeats the wait through Bank 1).
+
 ## Needs an answer
 
 Facts only hardware or the user can supply, and real policy choices. Until answered, the first build follows the
@@ -143,22 +146,21 @@ From hardware or stock firmware:
   power-off.
 - usb.md 1: what stock answers to GET_REPORT, and on which interfaces.
 - usb.md 3: does stock lose keys pressed and released during USB suspend?
-- usb.md 5: does anything read the `DMKHHKB1|…` identity string in the image (dmk's hfb tool, our CLI)?
 - keys.md 4: stock's consumer-key release behaviour when two consumer keys overlap.
 
-Policy choices for the user:
-- keys.md 3, vial.md 3, eeprom.md 4: keep KC_NO stored as transparent (today's EEPROM format), or give it its own
-  stored value with a format change?
-- ec-scan.md 4: a stuck ADC hangs the scan task today. Bound the waits, and on timeout skip the pass, reset the
-  ADC or reset the MCU?
-- platform.md 6: clock-ready waits have no timeout. Keep, or time out and reset (which only repeats the wait
-  through Bank 1)?
-- platform.md 3: keep the `DMKHHKB1` marker for CLI compatibility, or move to an ikarosu marker and update the CLI
-  in the same change?
+Policy choices, settled by the user (2026-12-01):
+- KC_NO (keys.md 4, vial.md 5.1, eeprom.md): its own stored value, `40000000`, from the first build. Same
+  "DMJ2" format; existing 0 entries stay transparent; no migration.
+- ADC waits (ec-scan.md, ADC states): all bounded at 1 ms; a timeout ends the pass and re-initialises the ADC;
+  three such passes in a row reset the MCU.
+- Image marker (platform.md, Image identity): `IKAROSU|AHJX01|<version>|END`; the CLI accepts it and the old
+  `DMKHHKB1|`.
+- Clock-ready waits (platform.md 6): no timeout. These oscillators are internal and essentially always start, and
+  a reset would only repeat the same wait through Bank 1. A timeout is only useful with a fallback (Later).
 
 ## Comparing images
 
-Every build embeds the identity string `DMKHHKB1|AHJX01|<date>-<commit or dev>|END` (platform.md). Its length
+Every build embeds the identity string `DMKHHKB1|AHJX01|<date>-<commit or dev>|END` (`IKAROSU|…` in `firmware/`, platform.md). Its length
 changes with the date and commit (`26.11.30-dev` in the reference, `26.12.01-a7ecbf7` in a later build), which
 shifts everything after it, so two builds of the same tree are not byte-identical. Compare images with that string
 taken out, or compare extracted tables and symbols, as the reviews did.

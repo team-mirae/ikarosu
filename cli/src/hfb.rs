@@ -72,11 +72,13 @@ pub fn find_manifest(stm32: &[u8]) -> Option<Manifest> {
     })
 }
 
-/// The ikarosu commit (short hash) dmk stamped into the image: `DMKHHKB1|<model>|<yy.mm.dd>-<hash>|END`.
-/// None when the stamp has no hash (a tag, or `<date>-dev`).
+/// The ikarosu commit (short hash) stamped into the image: `IKAROSU|<model>|<yy.mm.dd>-<hash>|END` (firmware/),
+/// or `DMKHHKB1|…` in dmk-based images (stable builds on production keyboards). None when the stamp has no hash
+/// (a tag, or `<date>-dev`).
 pub fn build_commit(h: &[u8]) -> Option<String> {
-    const MARK: &[u8] = b"DMKHHKB1|";
-    let i = h.windows(MARK.len()).position(|w| w == MARK)? + MARK.len();
+    let i = [&b"IKAROSU|"[..], &b"DMKHHKB1|"[..]]
+        .iter()
+        .find_map(|m| h.windows(m.len()).position(|w| w == *m).map(|p| p + m.len()))?;
     let rest = &h[i..h.len().min(i + 64)];
     let end = rest.windows(4).position(|w| w == b"|END")?;
     let s = std::str::from_utf8(&rest[..end]).ok()?;
@@ -230,6 +232,8 @@ mod tests {
     fn build_commit_parses() {
         assert_eq!(build_commit(b"..DMKHHKB1|AHJX01|26.11.28-6dbf5e3|END.."), Some("6dbf5e3".into()));
         assert_eq!(build_commit(b"..DMKHHKB1|AHJX01|26.11.27-dev|END.."), None);
+        assert_eq!(build_commit(b"..IKAROSU|AHJX01|26.12.01-a7ecbf7|END.."), Some("a7ecbf7".into()));
+        assert_eq!(build_commit(b"..IKAROSU|AHJX01|26.12.01-dev|END.."), None);
         assert_eq!(build_commit(b"nothing"), None);
     }
 
