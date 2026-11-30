@@ -52,9 +52,12 @@ All switches close to GND when ON: a pin reads 0 when its switch is ON (active l
    left: roughly 100 ms per sample at 2.1 MHz, ~10 ms at 16 MHz, ~5 ms at 32 MHz.
 4. SW6 counts as ON only if **all 10 samples read PC4 low**. One high sample → normal boot, immediately.
 
-Requirement for the rewrite: at least 10 consecutive low samples spanning at least 20 ms of real time, measured
-against a clock the code knows (not a delay calibrated for a clock that may not be running). Must happen before
-anything is written, before USB connects, and before PD2 is touched.
+Requirement for the rewrite: a settle time of at least 1 ms after the pull-up is enabled, then at least 10
+consecutive low samples, 2 ms apart (at least 20 ms in all), timed against a clock the code knows: either read
+which clock Bank 1 left running from RCC and time the delay for it, or time it with a timer on a clock the code
+has selected itself. A delay calibrated for a clock that may not be running is not acceptable. Must happen before anything is written, before USB connects, and before PD2 is
+touched. Deliberate difference from the reference: its spacing is a busy loop sized for 2.1 MHz, so the real
+debounce time depends on the clock Bank 1 left (roughly 50 ms to 1 s in all).
 
 ### Action when ON
 
@@ -100,8 +103,8 @@ bytes 6–11 = 0; rest of the 64-byte report 0. The pins are read at request tim
 Pin configuration caveat: the reference configures **only PC4** (input, pull-up). PA3–PA7 are never configured by
 ikarosu; the reply relies on whatever mode Bank 1 left them in. On hardware (2026-11-27, docs/dmk-jis-report.md)
 the official tool showed DIP states matching the switches, so Bank 1 evidently leaves them readable. The rewrite
-should configure PA3–PA7 as inputs with pull-ups itself before reading them (input mode, so no conflict with
-Bank 1's settings).
+configures PA3–PA7 as inputs with pull-ups itself, once at boot, before any read. Deliberate difference from the
+reference: it relies on Bank 1's leftover pin modes.
 
 The keyboard-mode reply (`0x06`) is a constant `0x01` (Mac), independent of SW1/SW2 (usb.md).
 
@@ -112,7 +115,8 @@ lives in RAM until the reset that follows it.
 
 ## Timing and priorities
 
-- SW6: before every other platform step; tens of ms to ~1 s depending on Bank 1's clock (above).
+- SW6: before every other platform step; about 20 ms plus the settle time (the reference: tens of ms to ~1 s,
+  depending on Bank 1's clock).
 - `0x05` reply: USB task, on request.
 
 ## Edge cases and failure handling
@@ -148,7 +152,4 @@ Host-checkable (GPIO model):
 
 1. Does the HHKB Hybrid board have external pull-ups on the DIP lines, and what mode does Bank 1 leave PA3–PA7
    in? (Decides whether the rewrite's own pull-up configuration changes anything electrically.)
-2. Debounce timing: keep "10 samples" with a fixed real-time spacing (e.g. 2 ms with SysTick or a timer at a
-   known clock), or keep the reference's clock-dependent loop? CAUTION.md lists SW6 as used on the test keyboard,
-   but the real debounce time was never measured.
-3. Should SW1–SW5 ever mean something (e.g. SW2 for ANSI mode at boot)? Not today.
+2. Should SW1–SW5 ever mean something (e.g. SW2 for ANSI mode at boot)? Not today.

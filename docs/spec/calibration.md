@@ -101,7 +101,7 @@ the same values)*:
 
 | Parameter | Default | From the settings record if valid | Range check |
 |---|---|---|---|
-| rapid trigger enabled | off | byte at offset 308 | 0 = off, non-zero = on (see open questions) |
+| rapid trigger enabled | off | byte at offset 308 | 0 = off, non-zero = on (see below) |
 | bottom dead zone (steps of 25 permille) | 5 | byte 309, only if debug-flags bit 6 is set | ≤ 10 |
 | actuation point (permille) | 750 | u16 at 310 | 25…1125 |
 | RT press distance | 25 | u16 at 312 | 25…1125 |
@@ -110,6 +110,10 @@ the same values)*:
 | classic release hysteresis | 100 | u16 at 322 | 25…1125 |
 
 Out-of-range stored values keep the default. After loading: if actuation ≤ reset zone, actuation = reset zone + 25.
+
+Deliberate difference from the reference: the reference copies byte 308 into a C boolean without normalising it,
+so stored values other than 0 and 1 give undefined results. The requirement is 0 = off, any other value = on. No
+firmware writes values other than 0 and 1 there.
 
 Per pass, the snapshot used for every key of the pass:
 
@@ -149,6 +153,10 @@ zone) (0 if that would be negative), and anchor = min(*v*, E):
 
 Result = down. Rapid trigger is fixed for a boot (nothing in ikarosu can toggle it at run time).
 
+The extreme is only read while the key is latched, and steps 1 and 2 overwrite it before it can be read again. So
+its value while not latched is unobservable. (The reference stores 0 instead of *v* in step 1 once its per-key raw
+thresholds are built, a few dozen passes after boot; this changes no output.)
+
 ## Settings record (EEPROM 0x08081500, 336 bytes)
 
 The record holds the fallback ranges and parameters above plus other settings owned by other specs (hold-tap,
@@ -178,8 +186,10 @@ CRC: CRC-16/CCITT-FALSE (polynomial 0x1021, initial 0xFFFF, no reflection, no fi
 
 **Loading** (once, at scan initialisation, before the first pass): the record is used only if magic, version and
 CRC all match; otherwise every value is the default. When used: the curve bytes are each range-checked and kept
-only if valid (otherwise the built-in curve defaults `00 0f 32 50 28 0a` stay); calibration-related fields as in
-the tables above; the other fields per their owners' specs.
+only if valid, otherwise that byte keeps its built-in default (defaults `00 0f 32 50 28 0a`). Valid ranges, by
+offset: 324 enable 0–1, 325 point 1 2–94, 326 point 2 4–96, 327 point 3 6–98, 328 depth 31–45, 329 smoothing
+0–10. Each byte is checked on its own; no cross-check between points. Calibration-related fields are as in the
+tables above; the other fields are per their owners' specs (eeprom.md has the full decode).
 
 **Writing (main variant only; the recovery variant never writes it).** Any change to a stored setting marks the
 record dirty; in ikarosu the only thing that can is the Bluetooth last-profile byte (hybrid.md). 500 ms after the
@@ -296,10 +306,12 @@ expected (down, extreme) after each:
 
 (Readings for a given travel: the smallest reading with that travel, e.g. 750 → 2578, 1000 → 3171.)
 
-Settings record (CRC-16/CCITT-FALSE): the record ikarosu's main variant writes on a keyboard without one, after
-Bluetooth profile 0 is selected: header `45 4a 4b 48 02 4b 37 31` (CRC 0x3137), body = `20 03` × 75, `62 0c` × 75,
-then bytes 308–335 = `00 05 ee 02 19 00 19 00 32 00 84 16 0f 89 64 00 00 0f 32 50 28 0a 12 03 c0 9f 3e 86`. Same
-with last profile 1: byte 335 = `a6`, CRC 0x1555. (Field values from the defaults above and the Hybrid/LED
+Settings record (CRC-16/CCITT-FALSE): the records ikarosu's main variant writes on a keyboard that started without
+one. With last profile 0: header `45 4a 4b 48 02 4b 37 31` (CRC 0x3137), body = `20 03` × 75, `62 0c` × 75, then
+bytes 308–335 = `00 05 ee 02 19 00 19 00 32 00 84 16 0f 89 64 00 00 0f 32 50 28 0a 12 03 c0 9f 3e 86`. Same with
+last profile 1: byte 335 = `a6`, CRC 0x1555. The last profile starts at 0 and only a change marks the record
+dirty, so the first record written is never the profile-0 one: selecting profile 1 writes the `a6` record, and
+the profile-0 record appears only after a later switch back to 0. (Field values from the defaults above and the Hybrid/LED
 defaults in hybrid.md and indicators.md; the byte at 333 encodes the stored sleep minutes, 30, which ikarosu
 ignores.)
 
@@ -314,9 +326,7 @@ ignores.)
 3. **Rapid trigger and the settings record:** nothing in ikarosu can turn rapid trigger on or measure ranges. Drop
    the RT and stored-range paths (read the record only to preserve it), or keep them for equivalence with a record
    left by older firmware?
-4. **Rapid-trigger byte values other than 0/1:** the reference reads the byte as a C boolean (undefined for other
-   values). Specify non-zero = on?
-5. **Writing the whole record for a Bluetooth profile change** rewrites calibration ranges and settings too. Should
+4. **Writing the whole record for a Bluetooth profile change** rewrites calibration ranges and settings too. Should
    the new firmware keep the profile byte elsewhere (eeprom.md) and leave this record read-only?
-6. **T0 and T2:** unused. If T0 turns out to be the factory rest level, *T* could be T0 + F1 on the factory scale
+5. **T0 and T2:** unused. If T0 turns out to be the factory rest level, *T* could be T0 + F1 on the factory scale
    instead of a live rest (would need the scale offset, about +170 counts on the test keyboard).

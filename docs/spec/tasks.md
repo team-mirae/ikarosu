@@ -29,7 +29,7 @@ EEPROM written by one context only; USB stack touched by one context only.
 | Mutexes, counting semaphores, queue sets | off | |
 | Stack overflow check | method 2 (pattern check at every switch); hook = system reset | |
 | Malloc-failed hook | present, counts only (never called: no heap) | |
-| Assert | mask interrupts, loop forever | |
+| Assert | system reset | Deliberate difference from the reference: it masks interrupts and loops forever |
 | Priority set API | on (the scan task changes its own priority) | |
 | Task notifications | used as the wake mechanism everywhere | |
 
@@ -61,7 +61,8 @@ Once per pass (details of each step in ec-scan.md and hybrid.md):
    own retry when a baseline capture misses a sample, which can only happen during a run.
 2. Hybrid service: critical-battery poll, power-button poll; off / sleep / wake state machine. In those states
    the task waits on its notification with timeouts (50 ms in USB soft-off; 1 s or the wake-probe period while
-   sleeping) instead of scanning, and may switch the core clock.
+   sleeping, shorter while the power button is held: hybrid.md) instead of scanning, and may switch the core
+   clock.
 3. Select the core clock for the power source (4 MHz on battery, 32 MHz on USB): a single interrupt-masked
    critical section (PLL relock, TIM2 prescaler, ADC clock, SysTick).
 4. USB power saving (host gone or suspended without remote wakeup, not on Bluetooth output, not on battery):
@@ -98,9 +99,10 @@ Each pass, in this order:
 
 1. Battery transition (Hybrid): on battery and USB still up → mask the USB interrupt, publish "unplugged" to the
    device stack, run it once, de-initialise it, reset and power down the USB peripheral (USB_CNTR FRES | PDWN),
-   gate the USB and CRS clocks, turn HSI48 off, clear SYSCFG_CFGR3 ENREF_HSI48, ENBUF_VREFINT_ADC and
-   ENBUF_SENSOR_ADC; resume LEDs. Back on USB power → wait (1 ms steps) until the scan task has restored the
-   32 MHz clock, then ENREF_HSI48, HSI48 on (wait ready), USB and CRS clocks on, re-initialise the device stack.
+   gate the USB and CRS clocks, turn HSI48 off, enable the SYSCFG clock and clear SYSCFG_CFGR3 ENREF_HSI48,
+   ENBUF_VREFINT_ADC and ENBUF_SENSOR_ADC; resume LEDs. Back on USB power → until the scan task has restored the
+   32 MHz clock, each pass only checks the clock and waits 1 ms on the notification, skipping steps 2–7; then
+   ENREF_HSI48, HSI48 on (wait ready), USB and CRS clocks on, re-initialise the device stack.
 2. Run the device stack's event processing (non-blocking).
 3. Host-presence LED handling: when not mounted, not on battery and not on Bluetooth output, LEDs may be put to
    their suspended state, but only when power saving applies (step 4 of the scan loop): never in the main
@@ -108,8 +110,8 @@ Each pass, in this order:
 4. Report queue: if a resync is pending and the queue is empty, re-queue the latest keyboard and consumer state.
    Then send **at most one** queued report, only if mounted, not suspended and the HID endpoint is ready; remove
    it from the queue only once the stack accepted it.
-5. PFU vendor channel: send queued replies; perform the E0 handoff 50 ms after its acknowledgement once no reply
-   is waiting ([eeprom.md](eeprom.md)).
+5. PFU vendor channel: send queued replies; perform the E0 handoff once 50 ms have passed since the E0 request
+   was handled (its acknowledgement is queued at that moment) and no reply is waiting ([eeprom.md](eeprom.md)).
 6. Main variant: send a pending Vial reply; send one queued tide event if the vendor channel is idle;
    EEPROM service: settings record save (500 ms after the last change), keymap-slot save scheduling (500 ms after
    the last Vial change), one keymap-slot word per pass ([eeprom.md](eeprom.md)).
@@ -126,10 +128,14 @@ interrupt.
 |---|---|---|---|
 | USB | 2 | device-stack interrupt handling; queues events | USB task (notify) |
 | TIM2 | 3 | clear CC1IF, advance CCR1 by one period (restart from CNT if the compare was missed), every Nth fire notify | scan task |
-| SPI1 | 0 (unset) | one byte of the Bluetooth module protocol; on a link-up notification while asleep, notify | scan task |
+| SPI1 | 0 | one byte of the Bluetooth module protocol; on a link-up notification while asleep, notify | scan task |
 | EXTI4_15 | 3 | clear EXTI5/EXTI13 pending; notify if sleep wake is armed | scan task |
-| LPTIM1 | 0 (unset) | clear ARRM (only used around STOP) | none |
+| LPTIM1 | 3 | clear ARRM (only used around STOP) | none |
 | SysTick, PendSV | 3 | RTOS | |
+
+Every priority is written explicitly before the IRQ is enabled. Deliberate difference from the reference: it
+never writes the SPI1 and LPTIM1 priorities, so both run at the reset value 0 or whatever Bank 1 left
+([platform.md](platform.md), hybrid.md).
 
 All "notify" calls are FreeRTOS from-ISR task notifications with a yield-from-ISR when a higher-priority task
 was woken. The device stack's event hook also notifies the USB task when an event is raised from task context.
@@ -142,7 +148,8 @@ was woken. The device stack's event hook also notifies the USB task when an even
 | HID report queue | key task (and any task that sends a report, e.g. the Hybrid's output release in the scan task) → USB task | main 12, recovery 16 × 42 B (report kind + full keyboard report incl. NKRO bitmap, or a consumer usage) | producer tries up to 8 times with a 1 ms block each while mounted and not suspended; then drops the report and sets "resync pending" (the USB task later re-queues the latest full state). Not mounted or suspended: nothing is queued; if suspended and remote wakeup is allowed, a wakeup is signalled first. Bluetooth output bypasses this queue |
 | Device-stack event queue | USB ISR → USB task | 8 × 12 B | device-stack behaviour |
 | Vendor replies | USB task only | up to 3 × 64 B | a new request is ignored while replies or a handoff are pending |
-| Vial reply | USB task only | 1 × 32 B | overwritten by the next request |
+| Vial reply | USB task only | 1 × 32 B | no new request is taken while a reply waits (usb.md 7.3; deliberate difference from the reference, which overwrites it) |
+| Bluetooth input packets | key task (reports), scan task (output release) → SPI1 ISR | 8 × 8 B ring | when full, replaced by two packets: the latest keyboard state and the latest consumer state; packets offered while a radio control request is pending are dropped (hybrid.md); guarded by interrupt-masking critical sections |
 | Calibration request mailbox | any task → scan task | 1 byte | latest request wins |
 | Task notifications | TIM2/EXTI/SPI ISRs and the USB resume callback → scan task; USB ISR and report producers → USB task | counting | |
 
@@ -183,8 +190,10 @@ its own copy of each row and derives edges by difference, so a lost intermediate
 2. LED GPIO init (both LEDs off).
 3. USB init: create the HID report queue; initialise the device stack (USB peripheral, D+ pull-up: the host
    sees the device attach here); create the USB task. Clear the report state.
-4. Create the matrix event queue (failure: hang).
-5. Create the key task, then the scan task (failure of either: hang).
+4. Create the matrix event queue.
+5. Create the key task, then the scan task.
+   With static allocation these cannot fail; if one does anyway, system reset. Deliberate difference from the
+   reference: it hangs with interrupts masked.
 6. Early-init hooks: none in ikarosu.
 7. Start the scheduler (SysTick at 1 kHz; idle task created). Scan task, key task, USB task run in that order.
 
@@ -216,7 +225,8 @@ Rule for the rewrite: keep at least 25 % headroom per task after measuring; the 
 - Report queue full for 8 ms: the report is dropped and full state is resent later; the key task can block up
   to 8 ms per report while the host is not polling.
 - Stack overflow detected at a context switch: system reset (Bank 1, then us again).
-- RTOS assert: interrupts masked, hang (keyboard dead until power cycle).
+- RTOS assert: system reset (Bank 1, then us again). Deliberate difference from the reference: it masks
+  interrupts and hangs, so the keyboard is dead until power is removed.
 - Calibration overruns (scan longer than its period): the scan task never blocks; the priority drop and yield
   in step 9 still let key and USB work run each pass.
 
@@ -248,8 +258,7 @@ Host-checkable:
 
 1. Measure stack high-water marks on the test keyboard (the high-water API is compiled in) under tide pairing,
    Vial saves, Bluetooth profile switching and power-off, to confirm the static estimates.
-2. The SPI1 and LPTIM1 interrupts run at priority 0, above USB. Keep, or set explicitly (platform.md)?
-3. Should the rewrite keep "scan task at priority 2, raised to 3 around the scan", or simply run the scan task
+2. Should the rewrite keep "scan task at priority 2, raised to 3 around the scan", or simply run the scan task
    at 3 with an explicit yield? The reference's form exists for dmk's generic task layout.
-4. The key task can block up to 8 ms on the report queue; on a host that stopped polling this delays LED and
+3. The key task can block up to 8 ms on the report queue; on a host that stopped polling this delays LED and
    presence processing. Accept, or make enqueue non-blocking with resync?

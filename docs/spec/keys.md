@@ -3,7 +3,10 @@
 Status: written 2026-12-01 from the reference build `ref-dmk-6cdd1ce` (main image byte-identical to
 `local/reference/ref-dmk-6cdd1ce/ikarosu-main-<serial>-bank2.bin`). Behaviour was read from the patched tree and
 checked by running the reference's key-processing, layer, report and Vial code on the host with the real keymap
-(the vectors in section 13 are that run's output, not hand-written).
+(the vectors in section 13 are that run's output, not hand-written, except where a vector names a deliberate
+difference from the reference).
+Reviewed 2026-12-01 against the reference sources and image; bugs and accidents of the reference are corrected
+and marked "Deliberate difference from the reference" (REENGINEER.md, Decided).
 Board: HHKB Professional HYBRID Type-S JIS, 69 keys.
 
 Related specs: [ec-scan.md](ec-scan.md) (where key edges come from), [usb.md](usb.md) (how the keyboard state
@@ -35,7 +38,7 @@ one-shot keys, combos and chords, key macros (static and Vial), mouse keys, game
 encoders, Grave Escape, layer-triggered macros, the "system 1/2" selector keys, the debug LED and activity LED.
 The reference still recognises layer up/down codes (0x7C01/0x7C02), but they cannot be stored (Vial maps them to
 0), so they are unreachable; leave them out. Vial can still *store* combos, macros and keycodes of these kinds (vial.md); section 6.4 says
-what such stored keycodes do when pressed in the reference.
+what such stored keycodes do when pressed.
 
 ## 3. Inputs
 
@@ -81,24 +84,25 @@ the encoding is an external interface: keymaps written by the reference must mea
 | Value (hex) | Class | Meaning when pressed (section 6) |
 |---|---|---|
 | `00000000` | transparent / none | fall through to the next active layer below; if nothing below, no key. There is no separate "no key": Vial's KC_NO is stored as 0 too |
-| `00000001`-`000000DF` | HID keyboard usage (page 0x07) | key in the report |
+| `00000001`-`000000BF` | HID keyboard usage (page 0x07) | key in the report |
 | `000000E0`-`000000E7` | HID modifier | modifier bit 0-7 (LCtrl, LShift, LAlt, LGUI, RCtrl, RShift, RAlt, RGUI) |
-| `000000E8`-`000000FF` | (usage numbers above modifiers; Vial's mouse keys land in F0-FF) | reference quirk, 6.4 |
-| `01mmmm kk`: `01 00 MM KK` | modified key ("LSFT(kc)" etc.): modifier mask MM (bit 0 LCtrl ... bit 7 RGUI), usage KK | section 7.4 |
+| `000000E8`-`000000FF` | (usage numbers above modifiers; Vial's mouse keys land in F0-FF) | nothing (6.4) |
+| `0100MMKK` | modified key ("LSFT(kc)" etc.): modifier mask MM (bit 0 LCtrl ... bit 7 RGUI), usage KK | section 7.4 |
 | `100000LL` | momentary layer LL (0-15) ("MO", Fn) | layer on while held |
 | `080000LL` | toggle layer LL ("TG") | layer toggled on press |
 | `0C0000LL` | move to layer LL ("TO") | only layer LL latched, on press |
 | `0D0000LL` | default layer LL ("DF") | default layer set, on press |
 | `2000UUUU` | consumer usage UUUU (page 0x0C) | consumer press/release |
 | `00007C00` | reset ("bootloader") | immediate MCU reset on press (this board has no bootloader jump: it is NVIC system reset) |
-| `00007820`-`0000782B` | RGB keys | consumed, no effect; schedules a keymap save (6.4) |
+| `00007820`-`0000782B` | RGB keys | nothing (6.4) |
 | `00007E00`-`00007F3F` | custom keycodes | section 8 |
-| `00007100`-`000071FF`, `00007A00`-`00007AFF` | Vial MIDI and other passthrough ranges | reference quirk, 6.4 |
-| `000000C0`-`000000DF` | Vial macro M0-M31 (stored as these usage numbers) | reference quirk, 6.4 |
-| `8xxxxxxx` (top nibble 8), `04xxxxxx`, `40xxxxxx` | hold-tap (layer-tap, mod-tap) | reference quirk, 6.4 |
-| `02xxxxxx` | one-shot layer/modifier | reference quirk, 6.4 |
-| `00000081`-`00000083` | Vial "System Power/Sleep/Wake" are stored as these, which are also HID usages 0x81-0x83 | sent as HID keyboard usages 0x81-0x83 (Keyboard Volume Down, Locking Caps Lock, Locking Num Lock), not as system-control events |
+| `00007100`-`000071FF`, `00007A00`-`00007AFF` | Vial MIDI and other passthrough ranges | nothing (6.4) |
+| `000000C0`-`000000DF` | Vial macro M0-M31 (stored as these usage numbers) | nothing (6.4) |
+| `8xxxxxxx` (top nibble 8), `04xxxxxx`, `40xxxxxx` | hold-tap (layer-tap, mod-tap) | nothing (6.4) |
+| `02xxxxxx` | one-shot layer/modifier | nothing (6.4) |
+| `00000081`-`00000083` | HID usages 0x81-0x83 (Keyboard Volume Down, Locking Caps Lock, Locking Num Lock) | key in the report, like any usage. Vial's System Power/Sleep/Wake are not stored as these (vial.md 5.1). Deliberate difference from the reference: the reference stored System Power/Sleep/Wake as these values, so they went out as these three keyboard usages |
 | `40000000` | recovery only: a key that does nothing (Fn+Q) | consumed, no effect |
+| any other value | | nothing (6.4) |
 
 Encodings of hold-tap and one-shot are defined in vial.md (they only ever come from Vial writes).
 
@@ -176,14 +180,13 @@ For each edge (in batch order):
    4. Move / default layer (layer number < 16): on press as in 5.1; release does nothing.
    5. Modified key: section 7.4.
    6. Reset 0x7C00: on press reset the MCU at once (no report, no release). Release: nothing.
-   7. RGB 0x7820-0x782B: claimed, no visible effect (6.4).
-   8. Consumer class: send the consumer usage (section 7.5).
-   9. Anything else: the reference's fall-through (6.4).
+   7. Consumer class: send the consumer usage (section 7.5).
+   8. Anything else: nothing (6.4).
 
 ### 6.2 Key-sent notification (main)
 
 Every usage that reaches the report state (keyboard usages and modifiers as 16-bit values, consumer usages as
-0x8000 | usage, and fall-through values, see 6.4) is announced, with press/release, to bada-tide's key observer
+0x8000 | usage, on release too) is announced, with press/release, to bada-tide's key observer
 (docs/tide.md). Keys sent by ANSI mode's translation are announced too. Modified keys (7.4) are **not**
 announced. For keys added to a batch (7.2) the announcement happens when the key is added, before the batch's
 report is produced.
@@ -205,26 +208,23 @@ and before those of higher ones (vectors K4, K21).
 
 Edges that do not come from a batch (none in ikarosu; the ANSI translation's own sends) take the immediate path.
 
-### 6.4 Stored codes with no handler (reference behaviour, to settle)
+### 6.4 Stored codes with no handler
 
-The reference has no handler for these classes in ikarosu builds; they fall through to "send the low 16 bits as
-a key". The low 16 bits are then treated like this:
+Every code not covered by a class in 6.1 step 5 does nothing when pressed or released: no state change, no
+announcement (6.2), no layer change, no EEPROM write. This covers hold-tap and one-shot codes, the macro numbers
+0xC0-0xDF, 0xE8-0xFF (Vial's mouse keys), the MIDI and 0x7Axx ranges, RGB keys 0x7820-0x782B, the custom codes
+without a handler (section 8) and every value that no class matches. The batch rule still applies (6.3): codes
+0xE0 and above flush a pending batch, 0xC0-0xDF do not.
 
-- bit 15 set: consumer usage (low 15 bits), press/release;
-- equal to 0xE0-0xE7: modifier;
-- otherwise: the low 8 bits as a keyboard usage, **including 0x00** (which sets bit 0 of the bitmap) and 0xE8-0xFF
-  (which take a boot slot but never appear in the bitmap).
+These codes are reachable only by Vial writes (most need a fresh presence chord, vial.md 6.3). Equivalence tests
+expect nothing for them.
 
-Observed (vector K13): layer-tap LT1(A) types A; LSFT_T(A) and RSFT_T(A) type A; RGUI_T(x) would send a consumer
-usage; one-shot layer OSL(1) sends usage 0x01 (ErrorRollOver); one-shot Shift sends usage 0x00; the custom codes
-0x7E00 ("System 1" in the Vial definition) and 0x7E01 ("System 2") send usages 0x00 and 0x01; unassigned 0x7E13
-sends usage 0x13 (P); MIDI 0x7100 sends usage 0x00; macro M0 sends usage 0xC0; Vial mouse keys send usages
-0xF0-0xFF; "System Power" sends Keyboard Volume Down (0x81). RGB keys do nothing visible but schedule a keymap save
-(EEPROM rewrite of a whole slot 500 ms later, vial.md).
-
-These are reachable only by Vial writes (all but macros, MIDI, mouse and 0xC0-0xFF usages are "critical" and
-need a fresh presence chord, vial.md). **Open question 1** proposes the implementation's behaviour; equivalence
-tests should exclude these codes or follow the decision.
+Deliberate difference from the reference: the reference sent the low 16 bits of such a code as if it were a key.
+Bit 15 set gave a consumer usage; 0xE0-0xE7 a modifier; anything else the low 8 bits as a keyboard usage, 0x00
+included (it set bit 0 of the bitmap and took a reference on an empty slot), and 0xE8-0xFF took a slot without a
+bitmap bit. So layer-tap LT1(A) and mod-tap LSFT_T(A) typed A, OSL(1) sent usage 0x01, M0 sent 0xC0, and 0x7E13
+sent 0x13 (P). RGB keys did nothing visible but scheduled a full keymap save (an EEPROM slot rewrite) on every
+press.
 
 ## 7. Keyboard state and report production
 
@@ -245,14 +245,14 @@ A **state change** is a snapshot (modifier byte, slots, bitmap) handed to the re
 output is Bluetooth the pipeline gives the modifier byte and the six slots to the radio (hybrid.md); the bitmap is
 not used there.
 
-### 7.2 Key press (usage U below 0xE0, or a fall-through usage)
+### 7.2 Key press (usage U, 0x01-0xBF)
 
-1. Set U's bit in the bitmap (usages ≥ 0xE0: no bit).
+1. Set U's bit in the bitmap.
 2. If U is already in a slot: add a reference to that slot; the state changed only if the bitmap bit changed.
 3. Else: if all six slots are used, drop slot 1 (the oldest) and shift the rest down; put U in the first free slot
    with one reference. The state changed.
 
-An evicted key stays in the bitmap while held and is not put back into a slot when another key is released
+So a 7th held key evicts the oldest of the six boot-report slots (usb.md relies on this). An evicted key stays in the bitmap while held and is not put back into a slot when another key is released
 (vector K2). This matches stock A2.49's newest-wins behaviour.
 
 ### 7.3 Key release
@@ -271,9 +271,13 @@ produced.
 Main (ikarosu, because macOS reads an NKRO report's key bit before its modifier bit):
 
 - Press: flush any batch; add a weak reference to each modifier in MM; if the modifier byte changed, produce a
-  change; then, if KK ≠ 0, press KK as in 7.2 and produce a change if it changed.
-- Release: flush; if KK ≠ 0, release KK as in 7.3 and produce a change if it changed; then remove the weak
-  references; produce a change if the modifier byte changed.
+  change; then, if KK is a usage 0x01-0xBF, press KK as in 7.2 and produce a change if it changed.
+- Release: flush; if KK is a usage 0x01-0xBF, release KK as in 7.3 and produce a change if it changed; then
+  remove the weak references; produce a change if the modifier byte changed.
+- KK equal to 0xE0-0xE7 (for example LSFT(LCtrl)) adds that modifier's bit to MM. Any other KK (0x00,
+  0xC0-0xDF, 0xE8-0xFF) is ignored, and the key acts as its modifiers alone. Deliberate difference from the
+  reference: the reference put such a KK into a slot as if it were a key (a modifier usage in a boot-report slot,
+  outside the bitmap and the modifier byte).
 
 So `LSFT(6)` gives two reports on press (`02 00 00…`, then `02 00 23…`) and two on release (vector K10).
 
@@ -363,9 +367,10 @@ provide what it uses. Behaviour:
   or Bluetooth output; docs/tide.md), so a layer-3 change made some other way (a Vial-set TG/MO key) is noticed;
   entering and leaving the mode re-evaluate it too.
 - The orange LED blinks while the mode is on (indicators.md).
-- Edge: entering while already on adds a second reference (possible only if 0x7E12 is put on a key that is not an
-  exit key's layer, e.g. on layer 0 through Vial); one exit then leaves layer 3 on. With the default keymap the Fn
-  press (an exit key) always comes first, so the count stays 1.
+- Entering while the mode is already on (layer 3 already in the active set) does nothing, so one exit key always
+  leaves the mode. With the default keymap this never arises: the Fn press (an exit key) always comes first.
+  Deliberate difference from the reference: the reference added a second held reference (possible only with
+  0x7E12 put on layer 0 through Vial), and one exit then left layer 3 on.
 
 ## 10. Services the core must offer ikarosu's modules
 
@@ -520,13 +525,15 @@ Wire forms (usb.md 7.1): `A` alone in NKRO = `02 00 10 00 … 00` (31 bytes, byt
   `00 00 04` {04}; `02 00 04` {04,E1}; `02 00 00` {E1}; LShift up `00…`. (A typed without Shift: documented limit.)
 - **K12** ANSI on, `^` down, A down, `^` up, A up: `02 00 00`, `02 00 23`, `02 00 23 04` {04,23,E1},
   `02 00 04` {04,E1}, `00 00 04` {04}, `00…`.
-- **K13** (fall-through, 6.4) key G set from Vial: `4104` → stored `84000104` → `00 00 04` then release;
-  `2204` → `88000204` → A; `3204` → `88002004` → A; `5281` → `02020001` → usage 01; `52A2` → `02010200` → bitmap
-  bit 00 only; `7E00` → bit 00; `7E01` → usage 01; `7E13` → usage 13; `7C00` → reset; `7700` → usage C0
-  (slot and bitmap); `00A5` → stored `00000081` → usage 81; `00A8` → Consumer 0x0E2 / 0; `00BD` → Consumer 0x06F;
-  `00B4` → Consumer 0x221 (then dropped by USB); `00CD` → stored `000000F0` → slot F0, bitmap empty; `7820` →
-  nothing; `0204` → `02 00 00` {E1}, `02 00 04` {04,E1} (press), reverse on release; `1204` → stored `01002004` →
-  `20 00 00` {E5}, `20 00 04`; `0A04` → stored `01000A04` → mods 0A; `7100` → bitmap bit 00.
+- **K13** (6.4, 7.4) key G set from Vial, then pressed and released. Nothing at all (no state change, no
+  consumer usage) for: `4104` (stored `84000104`), `2204` (`88000204`), `3204` (`88002004`), `5281` (`02020001`),
+  `52A2` (`02010200`), `7E00`, `7E01`, `7E13`, `7700` (stored `000000C0`), `00CD` (stored `000000F0`), `7820`,
+  `7100`, and `00A5` (stored 0, so G is transparent on layer 0 and gives no key). `7C00`: reset. `00A8`:
+  Consumer 0x0E2, then 0. `00BD`: Consumer 0x06F, then 0. `00B4`: Consumer 0x221, then 0 (dropped by USB).
+  `0204`: `02 00 00` {E1}, `02 00 04` {04,E1} on press, the reverse on release. `1204` (stored `01002004`):
+  `20 00 00` {E5}, `20 00 04`. `0A04` (stored `01000A04`): modifier byte 0A. `02E0` (stored `010002E0`): one
+  change, modifier byte 03, no slot used. The reference differed for every "nothing" code and for `02E0`
+  (section 6.4, 7.4).
 - **K14** TG(1) on G: tap G: {0,1}; Esc sends 0x66; tap G: {0}; Esc sends 0x29.
 - **K15** TO(2) on G, TO(0) on layer 2's `1`: tap G: active {2}; A: nothing (transparent on 2, nothing below);
   `1`: active {0}; A: 0x04.
@@ -551,19 +558,15 @@ Wire forms (usb.md 7.1): `A` alone in NKRO = `02 00 10 00 … 00` (31 bytes, byt
 
 ## 15. Open questions
 
-1. **Stored codes without a handler** (6.4): the reference sends garbage (low 16 bits as a key, usage 0x00/0x01
-   included). Proposal: the new firmware ignores them (no state change), except that it may implement layer-tap
-   / mod-tap later as a separate feature. Needs the user's decision; equivalence tests must exclude these codes
-   either way. Related: the Vial definition still offers "System 1/2" (0x7E00/0x7E01) with no handler; drop them
-   from vial.json or give them a meaning.
-2. **System Power/Sleep/Wake from Vial** are sent as keyboard usages 0x81-0x83 (Volume Down, Locking Caps, Locking
-   Num) because there is no system-control report. Keep (bit-exact), ignore, or map Power to keyboard usage 0x66?
-3. **DF and TO** make the keyboard partly unusable until reset with the main keymap (5.2, K15/K16) and are not
-   persisted. Keep as is (only reachable through critical Vial writes), or make DF also keep layer 0 below?
-4. **KC_NO stored as transparent**: Vial cannot make an upper-layer key dead. Keep (format compatibility) or give
+1. **Hold-tap** (layer-tap, mod-tap): Vial can store them, but they do nothing (6.4). Implement them later as a
+   feature of their own, or hide them from Vial (vial.md open question 1)?
+2. **DF and TO** make the keyboard partly unusable until reset with the main keymap (5.2, K15/K16) and are not
+   persisted. This matches QMK's meaning of a default layer. Keep, or make DF also keep layer 0 below?
+3. **KC_NO stored as transparent**: Vial cannot make an upper-layer key dead. Keep (format compatibility) or give
    KC_NO a distinct stored value (needs an EEPROM format decision, vial.md)?
-5. **RGB keycodes trigger a full keymap-slot save** on every press (EEPROM wear). Proposal: no effect at all.
-6. **Consumer release semantics**: releasing any consumer key releases whatever consumer usage is down. Stock
+4. **Consumer release semantics**: releasing any consumer key releases whatever consumer usage is down. Stock
    behaviour unknown; keep unless measured otherwise.
-7. Whether the batch rule (6.3) should also cover modifiers (one report for Shift+A pressed in the same scan). The
+5. Whether the batch rule (6.3) should also cover modifiers (one report for Shift+A pressed in the same scan). The
    reference reports them separately; macOS ordering issues (7.4) suggest keeping it.
+6. The Vial definition still offers "System 1/2" (0x7E00/0x7E01), which do nothing. Drop them from vial.json or
+   give them a meaning?

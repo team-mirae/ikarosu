@@ -3,6 +3,8 @@
 Status: written 2026-12-01 from the reference build `ref-dmk-6cdd1ce` (main image byte-identical to
 `local/reference/ref-dmk-6cdd1ce/ikarosu-main-<serial>-bank2.bin`). The presence/ANSI override vectors in
 section 9 come from running the reference's own override code on the host.
+Reviewed 2026-12-01 against the reference sources; corrections are marked "Deliberate difference from the
+reference" (REENGINEER.md, Decided).
 Board: HHKB Professional HYBRID Type-S JIS.
 
 Related specs: [hybrid.md](hybrid.md) section 10 (Hybrid status overrides, defined there), [keys.md](keys.md)
@@ -79,15 +81,17 @@ eeprom.md): with no host, or a suspended host, both LEDs are off.
 
 - Refresh happens in the key task (tasks.md) at the start of every loop: after every round of key edges and at
   least once per wait period. The wait period is the Hybrid request (hybrid.md 10): 50 ms while Hybrid is OFF or
-  an animation is active, 1000 ms while the keyboard sleeps, otherwise 250 ms. The main build refreshes on every
-  loop regardless of whether inputs changed (presence and ANSI patterns are time-driven).
-- Consequence: an idle keyboard samples the 250 ms fast blink once per phase and the slow blink twice per phase; a
-  key edge or Vial-driven change shows within one loop. The reference does not align refreshes to blink edges, so
-  a blink phase can be shortened or lengthened by up to one refresh period (250 ms when idle). See open question 1.
-- On USB suspend and on "no host" suspension the LED driver forces both pins low at once; on mount and resume the
-  pins are restored to the driver's last explicit state (always low, as the indicator module writes the pins
-  directly) and the next refresh sets them. After resume the LEDs can therefore stay dark for up to one wait
-  period.
+  an animation is active, 1000 ms while the keyboard sleeps, otherwise 250 ms. Both builds refresh on every loop
+  whether or not an input changed (both have the presence chord, whose patterns are time-driven).
+- While an LED shows a time-driven pattern (presence states 2, 3 and 4, the ANSI blink, mode 1 heartbeat), the
+  key task also wakes at that pattern's next edge (the next multiple of 250, 500 or 1000 ms of t), so every phase
+  has its full length. A key edge or a Vial-driven change shows within one loop.
+  Deliberate difference from the reference: the reference woke only at its wait period, so on an idle keyboard
+  the 250 ms fast blink was sampled once per phase and phases were shortened or lengthened by up to 250 ms.
+- On USB suspend (and, in the recovery build, when power saving turns the LEDs off with no host) both pins go low
+  at once. On mount and on resume the LEDs are refreshed at once by the rule in section 4.
+  Deliberate difference from the reference: on mount and resume the reference first drove both pins low and the
+  LEDs stayed dark until the key task's next refresh (up to one wait period).
 
 ## 6. State and lifetime
 
@@ -155,11 +159,9 @@ Recovery, settings flag "power saving" on (default), USB not mounted: both LEDs 
 
 ## 10. Open questions
 
-1. Blink accuracy: the reference samples blinks at its loop rate (250 ms idle), so the fast blink is irregular.
-   Should the new firmware schedule refreshes at blink edges (cheap: compute the next edge as the wait deadline)?
-   That changes timing only, not meaning.
-2. LED modes are not changeable at runtime in main. Keep the settings-record field (compatibility with records
+1. LED modes are not changeable at runtime in main. Keep the settings-record field (compatibility with records
    written by dmk builds) or fix the modes at Caps Lock / Fn?
-3. Caps Lock is never cleared on unplug or on switching to Bluetooth. Clear it on unmount and on output change?
-4. Mode 4 ("default layer 2") is reachable only through a Vial-set DF(2) key, which makes the keyboard hard to use
-   (keys.md open question 3). Drop mode 4, or redefine it?
+2. Caps Lock is never cleared on unplug or on switching to Bluetooth. Clear it on unmount and on output change?
+   The host may not resend its LED state when output returns to USB, so clearing can also show a wrong state.
+3. Mode 4 ("default layer 2") is reachable only through a Vial-set DF(2) key, which makes the keyboard hard to use
+   (keys.md open question 2). Drop mode 4, or redefine it?

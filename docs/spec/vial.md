@@ -4,6 +4,8 @@ Status: written 2026-12-01 from the reference build `ref-dmk-6cdd1ce` (main imag
 `local/reference/ref-dmk-6cdd1ce/ikarosu-main-<serial>-bank2.bin`). Every request/response in section 11 was
 produced by running the reference's own Vial request handler, keycode translation and unlock gate on the host with
 the real default keymap; the translation-table hashes in 5.4 were computed the same way.
+Reviewed 2026-12-01 against the reference sources and image; bugs and accidents of the reference are corrected
+and marked "Deliberate difference" (REENGINEER.md, Decided), with the reference's values given alongside.
 Board: HHKB Professional HYBRID Type-S JIS. The recovery build has no Vial interface: everything here is main only.
 
 Related specs: [usb.md](usb.md) 7.3 (the raw-HID interface, reply slot), [keys.md](keys.md) (what stored keycodes
@@ -21,8 +23,10 @@ every write gated by the physical presence chord, and keep the result in EEPROM.
 
 - USB interface 3, raw HID usage page 0xFF60 usage 0x61 (usb.md 4, 7.3). Requests: 32-byte output reports;
   requests shorter than 32 bytes are ignored. Replies: one 32-byte input report per request.
-- Requests are handled one at a time, immediately, in the USB task. A request that arrives before the previous
-  reply was sent replaces that reply (one reply slot).
+- Requests are handled one at a time, immediately, in the USB task. Every request gets exactly one reply, in
+  request order: no new request is taken while the previous reply is still waiting to be sent (usb.md 7.3).
+  Deliberate difference from the reference: the reference took the next request at once and overwrote the
+  waiting reply, which was then lost.
 - Multi-byte fields are big-endian unless stated (VIA convention); Vial's own size/page fields are little-endian.
 
 ## 3. Handling order
@@ -39,31 +43,36 @@ every write gated by the physical presence chord, and keep the result in EEPROM.
 | Id | Name | Gate | Request | Reply |
 |---|---|---|---|---|
 | 0x01 | get protocol version | | | `resp[1..2]` = `00 09` (VIA protocol 9, the only one Vial accepts) |
-| 0x02 | get keyboard value | | `req[1]` = sub | sub 0x01 uptime: `resp[2..5]` = ms since start, big-endian (wraps at 2^32). Sub 0x02 layout options: `resp[2..5]` = `00 00 00 01` (fixed: JIS layout option). Sub 0x03 switch matrix: **refused by the gate**: `resp` = `FF` then 31 × `00`. Sub 0x04 firmware version: `resp[2..5]` = `00 00 00 04`. Other subs: echo |
+| 0x02 | get keyboard value | | `req[1]` = sub | sub 0x01 uptime: `resp[2..5]` = ms since start, big-endian (wraps at 2^32). Sub 0x02 layout options: `resp[2..5]` = `00 00 00 01` (fixed: JIS layout option). Sub 0x03 switch matrix: **refused by the gate**: `resp` = `FF` then 31 × `00`. Sub 0x04 firmware version: `resp[2..5]` = `00 00 00 04`. Other subs: `resp[0]` = `FF`, rest echo (deliberate difference: the reference echoed the request unchanged, which reads as handled) |
 | 0x03 | set keyboard value | W | `req[1]` = sub | sub 0x02: nothing stored; `resp[2..5]` = `00 00 00 01`. Other subs: `resp[0]` = `FF` |
 | 0x04 | get keycode | | layer, row, col | `resp[4..5]` = VIA keycode (5.2) of that entry; `00 01` if the layer is ≥ 4 or (row, col) is not a key |
-| 0x05 | set keycode | W, C if old or new code is critical | layer, row, col, keycode (`req[4..5]`) | entry = stored form of the keycode (5.1) if layer < 4 and (row, col) is a key, else nothing; save scheduled only when stored; echo |
+| 0x05 | set keycode | W, C if old or new code is critical | layer, row, col, keycode (`req[4..5]`) | entry = stored form of the keycode (5.1) if layer < 4 and (row, col) is a key, else nothing; save scheduled only if the entry changed; echo |
 | 0x06 | dynamic keymap reset | W, C | | `resp[0]` = `FF` (not implemented in the reference, even when allowed) |
-| 0x07 | custom set value | W | channel/id … | no effect (lighting channel 2 and ids 0x80-0x83 are accepted and ignored; others ignored); echo |
-| 0x08 | custom get value | | `req[1]` = 2: `req[2]` = id 1-4; or `req[1]` = 0x80-0x83 | channel 2: `resp[3]` = 0 (id 4: `resp[3..4]` = 0 0); ids 0x80-0x83: `resp[2]` = 0 (0x83: `resp[2..3]` = 0 0); other values: echo |
-| 0x09 | custom save | W | | schedules a keymap save; echo |
-| 0x0A | EEPROM reset | W, C | | RAM keymap ← compiled defaults (keys.md 11.1), combos and macros ← zero; save scheduled; echo |
+| 0x07 | custom set value | W | | no effect; `resp[0]` = `FF`, rest echo |
+| 0x08 | custom get value | | | `resp[0]` = `FF`, rest echo |
+| 0x09 | custom save | W | | no effect, no save; `resp[0]` = `FF`, rest echo |
+| 0x0A | EEPROM reset | W, C | | RAM keymap ← compiled defaults (keys.md 11.1), combos and macros ← zero; save scheduled if RAM changed; echo |
 | 0x0B | bootloader jump | W, C | | immediate MCU reset (no reply) |
 | 0x0C | macro count | | | `resp[1]` = 16 |
 | 0x0D | macro buffer size | | | `resp[1..2]` = `00 40` (64 bytes) |
 | 0x0E | macro get buffer | | offset `req[1..2]`, size `req[3]` | size clamped to 28; if offset + size ≤ 64: `resp[4..]` = that many buffer bytes, else echo |
-| 0x0F | macro set buffer | W | offset, size, data from `req[4]` | size clamped to 28; if offset + size ≤ 64: copied, save scheduled; else nothing; echo |
-| 0x10 | macro reset | W | | macro buffer ← zero; save scheduled; echo |
+| 0x0F | macro set buffer | W | offset, size, data from `req[4]` | size clamped to 28; if offset + size ≤ 64: copied, save scheduled if a byte changed; else nothing; echo |
+| 0x10 | macro reset | W | | macro buffer ← zero; save scheduled if it changed; echo |
 | 0x11 | get layer count | | | `resp[1]` = 4 |
 | 0x12 | get buffer | | offset `req[1..2]` (bytes), size `req[3]` | size clamped to 28, count = ⌊size/2⌋ keycodes starting at entry ⌊offset/2⌋; entry n is layer ⌊n/75⌋, row ⌊(n mod 75)/15⌋, col n mod 15; `resp[4+2i..5+2i]` = VIA keycode or `00 01` for non-keys and layers ≥ 4; remaining bytes echo |
-| 0x13 | set buffer | W, C if any covered key's old or new code is critical | same addressing, keycodes from `req[4]` | each in-range entry stored (5.1), others skipped; save scheduled always; echo |
+| 0x13 | set buffer | W, C if any covered key's old or new code is critical | same addressing, keycodes from `req[4]` | each in-range entry stored (5.1), others skipped; save scheduled if an entry changed; echo |
 | 0x14 | get encoder | | | `resp[4..5]` = `00 01` (no encoders) |
 | 0x15 | set encoder | W | | nothing; echo |
 | 0xFE | Vial | see 4.1 | `req[1]` = Vial command | see 4.1 |
 | other | | | | `resp[0]` = `FF`, rest echo |
 
 Notes:
-- "Save scheduled" restarts the 500 ms save timer (section 7).
+- "Save scheduled" restarts the 500 ms save timer (section 7). A command that leaves the RAM image (keymap,
+  combos, macros) as it was schedules nothing.
+- Deliberate differences from the reference in this table: 0x07 and 0x08 answered as if RGB lighting existed
+  (zeros for lighting channel 2 and ids 0x80-0x83, echo otherwise) and 0x09 scheduled a save; 0x05, 0x0A, 0x0F,
+  0x10, 0x13 and combo set scheduled a save even when nothing changed (0x13 always, even with no entry in
+  range). Every save rewrites an EEPROM slot (eeprom.md), so these were wasted EEPROM writes.
 - Rows and columns are the EC matrix's (5 × 15); the key table is keys.md 11.1. Matrix size used for buffer
   addressing: 5 rows × 15 columns = 75 entries per layer.
 - Only 69 of 75 positions are keys; Vial's definition (section 8) shows exactly those.
@@ -84,7 +93,7 @@ Notes:
 | 0x09 | QMK settings query | | all `FF` |
 | 0x0A | QMK settings get | | all `FF` |
 | 0x0B, 0x0C | QMK settings set / reset | W | all `FF` |
-| 0x0D | dynamic entry op, `req[2]` = op | W for even ops ≥ 2 | op 0: `resp` = `00 08 00 00` then 28 × `00` (0 tap dances, 8 combos, 0 key overrides, 0 alt-repeat). Op 3 (combo get), index `req[3]`: < 8: `resp[0]` = 0, `resp[1..10]` = the entry's 10 bytes, rest `00`; ≥ 8: `resp[0]` = 1, rest `00`. Op 4 (combo set), index `req[3]`, entry bytes `req[4..13]`: < 8: stored, save scheduled, `resp[0]` = 0, rest `00`; ≥ 8: `resp[0]` = 1, rest `00`. Other ops: all `FF` |
+| 0x0D | dynamic entry op, `req[2]` = op | W for even ops ≥ 2 | op 0: `resp` = `00 08 00 00` then 28 × `00` (0 tap dances, 8 combos, 0 key overrides, 0 alt-repeat). Op 3 (combo get), index `req[3]`: < 8: `resp[0]` = 0, `resp[1..10]` = the entry's 10 bytes, rest `00`; ≥ 8: `resp[0]` = 1, rest `00`. Op 4 (combo set), index `req[3]`, entry bytes `req[4..13]`: < 8: stored, save scheduled if the entry changed, `resp[0]` = 0, rest `00`; ≥ 8: `resp[0]` = 1, rest `00`. Other ops: all `FF` |
 | other | | | all `FF` |
 
 A combo entry is 4 input keycodes then 1 output keycode, each 16-bit little-endian, as VIA keycodes (no
@@ -107,7 +116,7 @@ else (M & 0x0F) shifted left by 4 (right-hand modifiers).
 |---|---|
 | 0x0000, 0x0001 | `00000000` (KC_NO and KC_TRNS both become transparent) |
 | 0x0002-0x00A4 | same value |
-| 0x00A5, 0x00A6, 0x00A7 (system power/sleep/wake) | `00000081`, `00000082`, `00000083` |
+| 0x00A5, 0x00A6, 0x00A7 (system power/sleep/wake) | 0 (unsupported: there is no system-control report). Deliberate difference from the reference: it stored them as `00000081`-`00000083`, the values of keyboard usages 0x81-0x83, so they went out as Keyboard Volume Down, Locking Caps Lock and Locking Num Lock |
 | 0x00A8-0x00BE | `20000000` + consumer usage from table 5.3 |
 | 0x00BF-0x00CC | same value |
 | 0x00CD-0x00D5 (mouse) | 0xF0-0xF8 |
@@ -154,23 +163,21 @@ Rules, first match wins:
    Layer form: 0x5280 + (v & 0x0F).
 2. 0 → 0x0001.
 3. Consumer class: the table index i of the usage → 0x00A8 + i; usage not in the table → 0x0000.
-4. `00000081`/`82`/`83` → 0x00A5/0x00A6/0x00A7.
-5. 0x7820-0x782B → same; `00007C00` → 0x7C00.
-6. 0xC0-0xDF → 0x7700 + (v − 0xC0).
-7. MO class → 0x5220 + low byte; TG class → 0x5260 + low byte.
-8. TO / DF class with layer < 16 → 0x5200 / 0x5240 + layer; otherwise 0x0000.
-9. Hold-tap (top nibble 8, kinds in bits 24-27): tap must be a plain key; VIA tap byte = the tap usage with stored
+4. 0x7820-0x782B → same; `00007C00` → 0x7C00.
+5. 0xC0-0xDF → 0x7700 + (v − 0xC0).
+6. MO class → 0x5220 + low byte; TG class → 0x5260 + low byte.
+7. TO / DF class with layer < 16 → 0x5200 / 0x5240 + layer; otherwise 0x0000.
+8. Hold-tap (top nibble 8, kinds in bits 24-27): tap must be a plain key; VIA tap byte = the tap usage with stored
    mouse numbers moved back (0xF0-0xF8 → 0xCD-0xD5, 0xF9-0xFF → 0xD9-0xDF). Hold MO(L) → 0x4000 + L·0x100 + tap.
    Hold modifier mask (mixed sides → 0x0000) → 0x2000 + vmods·0x100 + tap. Anything else → 0x0000.
-10. Modified-key class: mixed sides → 0x0000; else vmods·0x100 + tap (mouse numbers moved back). A mask of 0
+9. Modified-key class: mixed sides → 0x0000; else vmods·0x100 + tap (mouse numbers moved back). A mask of 0
     therefore reads back as the plain key.
-11. 0x7100-0x71FF, 0x7A00-0x7AFF, 0x7E00-0x7F3F → same.
-12. 0xF0-0xFF → Vial mouse numbers (as in rule 9).
-13. ≤ 0xFF → same; anything else → 0x0000.
+10. 0x7100-0x71FF, 0x7A00-0x7AFF, 0x7E00-0x7F3F → same.
+11. 0xF0-0xFF → Vial mouse numbers (as in rule 8).
+12. ≤ 0xFF → same; anything else → 0x0000.
 
-Not round-tripping (VIA v → stored → VIA ≠ v): 0x0000 (→ 0x0001) and every code stored as 0 (→ 0x0001);
-0x0081-0x0083 (→ 0x00A5-0x00A7, because they share stored values with system power/sleep/wake);
-0x00C0-0x00CC and 0x00D6-0x00D8 (→ macro numbers 0x7700 + …); 0x00F0-0x00FF (→ mouse numbers); in the
+Not round-tripping (VIA v → stored → VIA ≠ v): 0x0000 (→ 0x0001) and every code stored as 0 (→ 0x0001),
+0x00A5-0x00A7 included; 0x00C0-0x00CC and 0x00D6-0x00D8 (→ macro numbers 0x7700 + …); 0x00F0-0x00FF (→ mouse numbers); in the
 modified/mod-tap/layer-tap ranges, low bytes 0xF0-0xFF likewise; 0x1000-0x10FF (→ 0x00xx) and 0x3000-0x30FF
 (→ 0x20xx) (empty modifier field with the side bit); 0x5230-0x523F, 0x5270-0x527F, 0x5290-0x529F (layer ≥ 16
 wraps to 0-15 and reads back below 16); 0x52B0 (→ 0x52A0); 0x5C00 (→ 0x7C00).
@@ -200,11 +207,16 @@ Raw (46 bytes, 23 little-endian 16-bit usages): `e200e900ea00b500b600b700cd00830
 ### 5.4 Whole-table check
 
 - Stored form of every VIA value 0x0000-0xFFFF, as 65,536 little-endian 32-bit words (VIA 0x0000 first):
-  SHA-256 `9882265030ea2b9260f301a59636f02a2583608a6215e8f7603a43dfbcdf1685`.
+  SHA-256 `83de8458d89676af3d44487581a0b2d6ee952c2da3209a550c377e9e9618736e`.
 - Round trip, VIA value → stored → VIA, as 65,536 little-endian 16-bit words:
-  SHA-256 `fb6f981803f4fb95ef9bc8be809135cd30cc016344ac00f3128fbe6d075ca788`.
+  SHA-256 `fee3361e1b03c809f316bc9e6cb95aba923f664de52a4f1d40f8b017c9c7495a`.
 
-An implementation matches the reference's translation exactly iff both hashes match.
+An implementation matches this spec's translation exactly if and only if both hashes match. They differ from the
+reference only by the system power/sleep/wake change in 5.1 (stored: VIA 0x00A5-0x00A7 give 0 instead of
+0x81-0x83; round trip: 0x0081-0x0083 read back as themselves, 0x00A5-0x00A7 as 0x0001). The reference's hashes
+were `9882265030ea2b9260f301a59636f02a2583608a6215e8f7603a43dfbcdf1685` and
+`fb6f981803f4fb95ef9bc8be809135cd30cc016344ac00f3128fbe6d075ca788`. Stored values `00000081`-`00000083` already
+in EEPROM keep acting as keyboard usages 0x81-0x83 (as in the reference) and now read back as 0x0081-0x0083.
 
 ## 6. The unlock gate (ikarosu)
 
@@ -280,8 +292,8 @@ Behaviour seen from Vial:
 
 - **Load**: once, when the key task starts: RAM ← compiled defaults (keys.md 11.1) with zero combos/macros; then,
   if a valid slot exists, its keymap, combos and macros replace them.
-- **Save**: every write that changes RAM (0x05 when stored, 0x13 always, 0x0A, 0x0F in range, 0x10, combo set) and
-  0x09 restart a 500 ms timer; 500 ms after the last one, a save runs in the background from the USB task, one
+- **Save**: every write that changes RAM (0x05, 0x13, 0x0A, 0x0F, 0x10, combo set; section 4) restarts a 500 ms
+  timer; 500 ms after the last one, a save runs in the background from the USB task, one
   EEPROM word per pass (about 0.65 s plus write time). Requests keep being answered during a save; a change during
   the save makes it start over.
 - Nothing is lost on power loss: the previous slot stays valid until the new one is committed.
@@ -332,7 +344,7 @@ Fresh start, defaults loaded, tick 1234 for the uptime.
 | `02 02` | `02 02 00 00 00 01 …00` |
 | `02 03 00` | `FF …00` |
 | `02 04` | `02 04 00 00 00 04 …00` |
-| `02 09 AA` | `02 09 AA …00` |
+| `02 09 AA` | `FF 09 AA …00` (reference: `02 09 AA …00`) |
 | `11` | `11 04 …00` |
 | `04 00 04 00` (Esc) | `04 00 04 00 00 29 …00` |
 | `04 01 04 00` | `04 01 04 00 00 66 …00` |
@@ -350,7 +362,7 @@ Fresh start, defaults loaded, tick 1234 for the uptime.
 | `0C` | `0C 10 …00` |
 | `0D` | `0D 00 40 …00` |
 | `0E 00 3C 08` (past end) | `0E 00 3C 08 …00` |
-| `08 02 01` | `08 02 01 00 …00` |
+| `08 02 01` | `FF 02 01 …00` (reference: `08 02 01 00 …00`) |
 | `14 00 00 00` | `14 00 00 00 00 01 …00` |
 | `20 01 02 03` | `FF 01 02 03 …00` |
 | `FE 00` | `06 00 00 00 F6 8A 27 05 97 A8 E1 05 …00` |
@@ -380,7 +392,7 @@ Unlock sequence (fresh start; times in ms after the first request; chord = key i
 | read it back | `04 00 00 06` | `04 00 00 06 00 05 …00` |
 | write G = MO(1) | `05 00 00 06 52 21` | `FF 00 00 06 52 21 …00` (critical: refused, critical request pending) |
 | write Fn = A | `05 00 04 01 00 04` | `FF 00 04 01 00 04 …00` (old code critical) |
-| set buffer Esc | `13 00 00 02 00 29` | `13 00 00 02 00 29 …00` (accepted) |
+| set buffer: key (0, 0), LCtrl, = Esc | `13 00 00 02 00 29` | `13 00 00 02 00 29 …00` (accepted) |
 | status after 60 s idle | `FE 05` | `01 00 00 03 … FF 02 FF 1C` (540 s) |
 | macro set "ab" | `0F 00 00 03 61 62 00` | echo |
 | macro get | `0E 00 00 04` | `0E 00 00 04 61 62 00 00 …00` |
@@ -414,22 +426,20 @@ Conflict (fresh start):
 - The seconds-left bytes 29/31 of the unlock status.
 - VIA protocol 9 instead of dmk's 12 for VIA v3 (Vial rejects 12).
 - The Vial definition from our own `vial.json` (real JIS geometry, ikarosu's custom keycodes).
-- Without dmk's VIA custom-value menus (tuning, calibration, debug, Bluetooth pairing over raw HID): 0x07/0x08 do
-  nothing useful.
+- Without dmk's VIA custom-value menus (tuning, calibration, debug, Bluetooth pairing over raw HID): 0x07, 0x08
+  and 0x09 are unhandled.
 - Settings reset commands (VIA custom values 37-39 in dmk's own HHKB build) are not built.
 
 ## 13. Open questions
 
-1. **Unsupported keycodes become transparent** silently (5.1), and some Vial keycodes reach no handler when pressed
-   (keys.md 6.4). Should writes of unsupported codes be refused (reply `FF`) so Vial shows the old value, or should
-   Vial's definition hide them? The translation itself is part of the EEPROM format and must stay stable for
-   stored values.
-2. **0x06 dynamic keymap reset** is gated as critical but never implemented. Implement it (= 0x0A without clearing
-   macros/combos?) or keep `FF`?
-3. **Custom get/set (0x07/0x08)** answer as if lighting existed (zeros). Reply `FF` instead?
-4. The **KC_NO = transparent** identity (5.1) is inherited from the EEPROM format (keys.md open question 4).
-5. **Uptime** is the raw tick count; it wraps after 49.7 days. Fine for Vial; keep.
-6. The single reply slot (section 2): should a second request arriving early be refused instead of overwriting?
-   Vial never does this.
-7. Should the critical-code set include macro keycodes 0x7700-0x771F and MIDI 0x7100-0x71FF (they are inside
-   0x7000-0x7FFF today only by range)? They send stray usages when pressed (keys.md 6.4).
+1. **Unsupported keycodes become transparent** silently (5.1), and some storable Vial keycodes do nothing when
+   pressed (keys.md 6.4). Should writes of unsupported codes be refused (reply `FF`) so Vial shows the old value,
+   or should Vial's definition hide them? The translation itself is part of the EEPROM format and must stay
+   stable for stored values.
+2. **0x06 dynamic keymap reset** is gated as critical (it asks for a chord) but is not implemented (`FF`).
+   Implement it (= 0x0A without clearing macros and combos?), or answer `FF` without involving the gate?
+3. The **KC_NO = transparent** identity (5.1) is inherited from the EEPROM format (keys.md open question 3).
+4. **System power/sleep/wake** (5.1) are now unsupported. If a system-control report is ever added (usb.md),
+   give them distinct stored values and send them there.
+5. **Reset with a save pending**: 0x0B (and the reset key, keys.md) reset at once. A change made in the last
+   500 ms, or a save still being written, is lost (the previous slot stays valid). Finish the save first?

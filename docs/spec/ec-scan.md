@@ -40,14 +40,16 @@ through an intermediate address.
 ### Initialisation (before the scheduler starts, at the end of platform clock setup; platform.md)
 
 1. Enable GPIO A, B, C, D clocks.
-2. PB0–PB2, PB10, PB11, PB12–PB15: output mode, very-high speed (OSPEEDR = 11). Rows driven high.
+2. PB0–PB2, PB10, PB11, PB12–PB15: output mode, very-high speed (OSPEEDR = 11). Rows driven high. PB12–PB15
+   are not written here, so they start at their reset level (low) until the first pass.
 3. PC6, PC7, PC8, PC14: output, very-high speed. PC6, PC7, PC8 low; PC14 high (sensor board on).
 4. PA1: analog mode.
 5. ADC (RM0376 register names):
    - enable the ADC clock (APB2), pulse the ADC reset;
-   - set ADC_CR.ADVREGEN, then wait. The reference waits a software loop of roughly 2 ms (uncalibrated busy loop);
-     RM0376 requires at least the regulator start-up time. Anything ≥ 20 µs meets the data sheet; keep ≥ 1 ms to
-     stay close to the reference;
+   - set ADC_CR.ADVREGEN, then wait at least 2 ms, measured with a timer (the intended "conservative 2 ms").
+     Deliberate difference from the reference: the reference uses an uncalibrated busy loop of 12,000 iterations,
+     whose length depends on the core clock and the compiler (roughly 2–4 ms at 32 MHz). RM0376 needs only the
+     regulator start-up time (about 20 µs);
    - ADC_CR.ADCAL, wait for it to clear (bounded poll, about 100,000 iterations; no failure handling);
    - ADC_CFGR1 = 0 (12-bit, right-aligned, single conversion, software trigger, AUTOFF off, WAIT off);
    - ADC_CFGR2: CKMODE = 01 (synchronous, PCLK/2 = 16 MHz at 32 MHz), oversampling off;
@@ -177,6 +179,10 @@ defaults, oversampling is never on. Changing it: wait for ADSTART = 0, set ADDIS
 On USB the start of every pass also re-enables the ADC (waiting for any ADDIS to finish, then ADEN, wait ADRDY) if
 something left it disabled.
 
+Only the init-time polls and the two per-cell polls (steps 6 and 9) are bounded. Every other ADC wait in the
+reference is unbounded: ADSTART = 0, ADEN = 0 after ADDIS, ADDIS = 0 and ADRDY = 1, here and in the power-source
+switch. A stuck ADC hangs the scan task there (see open questions).
+
 Switching between USB and battery power happens between passes, inside a critical section (hybrid.md, platform.md
 own the clock tree). For the ADC: the ADC is disabled first (ADDIS), CKMODE is set (01 USB / 10 battery), AUTOFF is
 set on battery and cleared on USB, and on USB the ADC is re-enabled (ADRDY wait). TIM2's prescaler is reprogrammed
@@ -259,12 +265,19 @@ suspended without the host having armed remote wakeup).
 
 Entering: disable the CC1 interrupt, clear the flag and pending interrupt, drop pending notifications, PC14 and PC7
 low (sensor board and op-amp off). Then re-check every 100 ms. Leaving: PC14 and PC7 high, wait 10 ms (analog
-settle), compare = counter + period, re-enable the interrupt and the counter.
+settle), compare = counter + period, clear the flag and pending interrupt, enable the TIM2 interrupt in the NVIC,
+set the CC1 interrupt enable and the counter enable.
+
+Entering power saving publishes nothing: the live matrix, the published copy and every key's decision state stay
+as they were. A key held when the scan paused stays pressed for key processing until the first pass after the
+pause.
 
 ### Battery, sleep and power-off (summary; hybrid.md owns this)
 
 - Power-off: timer stopped, released matrix published, ADC disabled, PC14, PC7, PC8, PC6 low and every PB row and
-  multiplexer pin low (mask 0xFC07). Power-on: PC14 high, ADC enabled if not auto-off, wait 10 ms, rearm timer.
+  multiplexer pin low (mask 0xFC07). Power-on: PC14 high, ADC enabled if not auto-off (ADRDY cleared, ADEN set,
+  no wait for ADRDY), wait 10 ms, rearm timer. Neither path resets the keys' decision state (calibration.md): only
+  the live matrix and the published copy are cleared.
 - Sleep (ikarosu: only from a critical battery or an explicit sleep request; no inactivity sleep): timer stopped,
   ADC disabled, PC14 and PC7 low, released matrix published. Optional wake probes (stored "matrix wake" setting,
   default off) at the stored sleep rate (1–10 Hz): power the sensor board, wait 10 ms, run one full pass into a
@@ -369,7 +382,9 @@ spare GPIO in a test build) should show discharge ≥ 2 µs, strobe-to-ADSTART �
    this timing has been checked only by feel ("it works").
 3. **Pass duration:** not measured for the reference. Measure (GPIO toggle or timer capture) before deciding
    whether a faster implementation may shorten discharge or settle; any change alters readings.
-4. **ADC regulator wait** at init: the reference's ~2 ms busy loop is uncalibrated; pick a timed value.
+4. **Unbounded ADC waits** ("ADC states"): a stuck ADC hangs the scan task, and with it scanning and the
+   Hybrid service, until a power cycle. Should the rewrite bound them, and then do what on timeout (skip the pass,
+   reset the ADC, or reset the MCU)? Needs a decision on the failure behaviour.
 5. **Scan-rate settings:** nothing in ikarosu can change the stored scan rate or oversampling; they only come from
    a settings record left by an earlier firmware. Keep honouring them, or fix 1 kHz/off?
 6. **Index 0 = 20 ms** (divider 2 on a 10 ms period) looks unintended upstream; keep for equivalence or treat

@@ -152,8 +152,10 @@ step per USB-task pass (≤ 2 ms apart), in this order:
 | 316 | 3 | commit marker |
 
 After the commit the target becomes the active slot. Any failed word write aborts the save: the slot stays
-uncommitted, nothing is retried until the next change (open question 5). The other slot is never touched, so
-power loss at any point leaves the previous keymap loadable.
+uncommitted and the save is retried as if Vial had just changed something (the 500 ms timer restarts; the retry
+starts over with a new generation). Deliberate difference from the reference: it drops the save after a failed
+word and retries only after the next Vial change, so a change could be silently lost. The other slot is never
+touched, so power loss at any point leaves the previous keymap loadable.
 
 Timing: a full save is 317 steps, ≥ 634 ms plus write time for changed words; an unchanged word costs one pass.
 Every save writes at least words 3 (twice), 1 and 2.
@@ -224,8 +226,9 @@ With a valid record, each field is taken only if in range, else its default stay
 | response curve | per field (calibration.md) | 0, 15, 50, 80, 40, 10 |
 | baseline (per key) | custom calibration set and 20–2000 | 800 |
 | peak (per key) | custom calibration set and > baseline + 150 and ≤ 4095 | baseline + 2370 (≤ 4095, else 4000) |
-| Bluetooth: only if byte 333 bits 0–5 are 1–61 | sleep minutes = value − 1; oversampling = byte 333 bits 7 and 6 both set; matrix wake | 30 min, off, off |
-| … and only if also byte 335 bit 7 | indicator flags, short action, deep index and long action (packed if byte 332 bit 7, else deep index 2 and long action = byte 335 bits 3–4; rejected if index ≥ 10 or action ≥ 3), last profile | `0x0F`, 1, 2 (3 min), 0, 0 |
+| Bluetooth oversampling | byte 333 bits 7 and 6 both set (any valid record) | off |
+| Bluetooth: only if byte 333 bits 0–5 are 1–61 | sleep minutes = value − 1; matrix wake | 30 min, off |
+| … and only if also byte 335 bit 7 | indicator flags, short action, deep index and long action (packed if byte 332 bit 7, else deep index 2 and long action = byte 335 bits 3–4), last profile. A decoded deep index ≥ 10 or long action ≥ 3 leaves those two at their defaults; the other three fields are still taken | `0x0F`, 1, 2 (3 min), 0, 0 |
 
 (The Hybrid's factory baseline is not used for these defaults: every key defaults to 800 / 3170. ikarosu's
 factory actuation from T1 is separate: calibration.md.)
@@ -262,16 +265,21 @@ Four slots of 36 B at `0x08081700` + 36·n (n = 0–3). Protocol: docs/tide.md, 
 
 - Load: the slot holds a key iff the magic matches and the key is not all zero.
 - Store (pair into slot n): word 0 ← 0; the eight key words; if the key is non-zero, word 0 ← magic; then read
-  the eight key words back; success iff all equal. Unpair = store an all-zero key (magic stays 0).
-- Runs in the USB task with the scheduler suspended (interrupts on) while the tide request is handled: up to 9
-  word writes, tens of ms.
+  the eight key words back; success iff all equal. Unpair = store an all-zero key (magic stays 0). "Unpair all"
+  stores an all-zero key into each of the four slots in turn.
+- Each word goes through the common writer above (skip equal words, clear and check the error flags, read back).
+  Success additionally needs word 0 to read back as written. Deliberate difference from the reference: it writes
+  these words without skipping equal values and without clearing or checking the error flags, and it never reads
+  word 0 back, so a failed magic write still reports success. The stored bytes are the same.
+- Runs in the USB task with the scheduler suspended (interrupts on) while the tide request is handled: 9 word
+  writes for a pair or a single unpair, 36 for "unpair all"; tens of ms (up to a few hundred for unpair all).
 - No command reads a key back out.
 
 ## PFU words written on the way to Bank 1
 
 | Path | Writes | Then |
 |---|---|---|
-| E0 accepted (both variants; after the presence chord), 50 ms after the acknowledgement and once no reply waits | interrupts masked; word `0x08080360` ← 0; word `0x08080370` ← 0; word `0x08081350` ← 1 (each: unlock if locked, wait BSY, write, wait BSY, relock; no error check) | system reset; Bank 1 starts in updater mode; Bank 2 is not erased |
+| E0 accepted (both variants; after the presence chord), once 50 ms have passed since the request was handled (the acknowledgement is queued at that moment) and no reply is waiting | interrupts masked; word `0x08080360` ← 0; word `0x08080370` ← 0; word `0x08081350` ← 1 (each: unlock if locked, wait BSY, write, wait BSY, relock; no error check) | system reset; Bank 1 starts in updater mode; Bank 2 is not erased |
 | SW6 at boot | byte `0x08080360` ← `0x00` | Bank 2 page erase, reset ([platform.md](platform.md)) |
 
 These copy what stock A2.49's own E0 handler does (docs/dmk-jis-report.md).
@@ -341,6 +349,5 @@ Host-checkable; computed for this spec.
    also clear `0x1700` (tide)?
 4. Keep the 32-bit internal keycode encoding in the slots, or define a new slot format with a migration from
    "DMJ2"? (Changing it loses keymaps on downgrade to the reference.)
-5. A failed keymap word write drops the save until the next change. Retry instead?
-6. Data EEPROM endurance: every keymap save rewrites the slot header (commit word twice); settings saves happen
+5. Data EEPROM endurance: every keymap save rewrites the slot header (commit word twice); settings saves happen
    on every Bluetooth profile change. Fine at datasheet endurance, but worth a number if profiles switch often.

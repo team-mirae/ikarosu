@@ -27,7 +27,7 @@ the PFU vendor channel and the Vial channel; follow USB suspend/resume and wake 
 | Keyboard report queue depth | 16 | 12 |
 | bada-tide on the vendor channel | absent | present (docs/tide.md) |
 
-Build option, either variant: **USB identity override** (docs/usb-identity.md). When set at build time, the
+Build option, either variant: USB identity override (docs/usb-identity.md). When set at build time, the
 served device descriptor carries other `idVendor`, `idProduct`, `bcdDevice` (bytes 8-13), interface 0's HID
 descriptor carries another `bCountryCode` (configuration byte 22), and strings 1 and 2 are the given manufacturer
 and product (printable ASCII, 1-31 characters). Everything else is unchanged. Default: stock identity.
@@ -197,11 +197,18 @@ the same way):
   after every bus reset / configuration is Report (1). Only interface 0's value has an effect (8.1).
 - SET_IDLE: accepted, value stored, otherwise ignored (no idle-rate repeats are ever sent). GET_IDLE returns the
   stored byte.
-- GET_REPORT: with report ID 0 (interfaces 0, 2, 3, or ID 0 on interface 1): STALL. With a non-zero report ID
-  and wLength > 1: a 1-byte data stage containing only the report ID. (The firmware supplies no report contents.)
+- GET_REPORT, report type Input: answer with the report's current content, at most wLength bytes. Interface 0:
+  the 8-byte boot report of the latest keyboard state (7.1). Interface 1, ID 1, 3 or 4: the ID byte, then the bit
+  mask of the consumer usage currently held on that ID (0 if none). Interface 1, ID 2: the NKRO report as in 7.1.
+  Any other interface, report type or ID: STALL.
+  Deliberate difference from the reference: the reference supplies no report contents. With report ID 0 or
+  wLength of 0 or 1 it STALLs; otherwise it answers 1 byte, the report ID alone. This is the device stack's
+  default, not a decision.
 - SET_REPORT (control) with wLength up to 64: accepted; the data goes to the same handler as the interrupt OUT
-  endpoint of that interface. If the report ID in wValue is non-zero and equals the first data byte, that byte
-  is stripped. Longer than 64 bytes: STALL.
+  endpoint of that interface. If the report ID in wValue is non-zero, the data is at least 2 bytes long and its
+  first byte equals the report ID, that byte is stripped before the handler sees it (length checks below apply
+  to what is left). Longer than 64 bytes: STALL. Data on an interrupt OUT endpoint always counts as report ID 0,
+  type Output.
   - Interface 0, report type Output, at least 1 byte: byte 0 is the host LED state (bit 0 Num, 1 Caps,
     2 Scroll, 3 Compose, 4 Kana); handed to indicators.md. Other report types on interface 0: ignored.
   - Interface 1: ignored.
@@ -219,9 +226,9 @@ The key layer (keys.md) owns a single keyboard state: a modifier byte (bit 0 LCt
 in press order, and a 232-bit bitmap of every pressed usage 0x00-0xE7 except modifiers. Every change produces one
 "keyboard state" entry for the pipeline (section 8); the USB side formats it when it is sent:
 
-- **Boot report** (interface 0, 8 bytes): `mods 00 k1 k2 k3 k4 k5 k6` from the six slots.
+- Boot report (interface 0, 8 bytes): `mods 00 k1 k2 k3 k4 k5 k6` from the six slots.
   Recovery: always this report. Main: only while interface 0's protocol is Boot.
-- **NKRO report** (main, report protocol; interface 1 report ID 2, 31 bytes on the wire):
+- NKRO report (main, report protocol; interface 1 report ID 2, 31 bytes on the wire):
   `02 00 b0 b1 ... b28`, where `b0..b28` is the bitmap (usage n in byte n/8, bit n%8) and the modifier byte is
   OR-ed into `b28` (usages 0xE0-0xE7 = bits 0-7 of byte 28).
 - bada-tide (main, docs/tide.md): before formatting, language keys a tide lease has taken are removed: in the boot
@@ -237,7 +244,8 @@ The key layer sends one consumer usage at a time (usage, or 0 = release). Mappin
 
 - The usage is looked up in report 1's table, then report 3's, then report 4 (0x0B5 only). Found: report ID and
   single-bit mask. Not found and not 0: the event is dropped (counts as sent).
-- The sender remembers which report ID currently holds a pressed bit ("active ID", initially none).
+- The sender remembers which report ID currently holds a pressed bit ("active ID", initially none). It is kept
+  across unmount, bus reset and re-enumeration; only power-on clears it.
 - If an active ID exists and differs from the new event's ID (including release, whose ID is "none"), first send
   `active-ID 00` on that report. If that send cannot be queued on the endpoint, the whole event stays pending
   (retried later, active ID unchanged).
@@ -253,8 +261,13 @@ consumer usage pressed at a time.
 - Requests: 32-byte output reports on EP 0x06 (or control SET_REPORT). Each request is processed immediately in
   the USB task's context (vial.md defines the meaning) and produces one 32-byte reply.
 - One reply slot: the reply is stored and sent on EP 0x85 as soon as the endpoint is free (immediately, on the
-  endpoint's completion, and on every USB task pass). A new request arriving before the previous reply left
-  overwrites the stored reply (Vial waits for each reply, so this does not happen with a well-behaved host).
+  endpoint's completion, and on every USB task pass).
+- While a reply is still waiting in the slot, no new request is taken: EP 0x06 is not re-armed (the host's next
+  packet is NAKed) until the reply has been handed to EP 0x85. A control SET_REPORT on interface 3 in that state
+  is STALLed. No request and no reply is lost.
+  Deliberate difference from the reference: the reference re-arms EP 0x06 at once, processes the new request and
+  overwrites the stored reply, so the earlier reply is silently lost (Vial waits for each reply, so a
+  well-behaved host never sees this).
 - Vial requests are always processed (there is no interface lockout in ikarosu); write protection is the Vial
   gate's business (vial.md, docs/presence.md).
 
@@ -266,17 +279,18 @@ not re-specified here): requests `AA AA cmd chunk len payload...`, replies `55 5
 
 - Each output report on EP 0x04 (or control SET_REPORT on interface 2) is one request.
 - While replies from the previous request are still queued, or an updater handoff is pending, new requests are
-  **dropped** without reply (the PFU tool waits for each reply).
+  dropped without reply (the PFU tool waits for each reply).
 - main only: a request of at least 5 bytes is first offered to bada-tide (docs/tide.md), with the keyboard task
   kept out (scheduler suspended, interrupts on) because its HMACs take a few ms. If tide takes it, its single reply
   is queued and nothing else happens. Otherwise any tide lease is ended (another program uses the channel) and the
   request goes to the PFU handler.
-- The PFU handler gets the request, the DIP switch state (bit i = SW(i+1) ON) and the unit identity (type number,
+- The PFU handler gets the request, the DIP switch state read from the pins at that moment (bit i = SW(i+1) ON)
+  and the unit identity (type number,
   revision, serial from the unit file; app version A2.00 `0A 02 00 00`; boot version B2.26 `0B 02 02 06`;
   keyboard mode 0x01; sleep setting 0x3C). It returns 0-3 replies of 64 bytes, all queued in order.
 - Queued replies are sent on EP 0x83 one per free endpoint: on each completion and on each USB task pass.
 - Updater handoff: if the handler reports "enter updater" (E0 accepted after the presence chord, docs/presence.md),
-  the device waits until all queued replies have been sent **and** at least 50 ms have passed since the request,
+  the device waits until all queued replies have been sent and at least 50 ms have passed since the request,
   then, with interrupts disabled, writes the data-EEPROM words 0x08080360 = 0, 0x08080370 = 0,
   0x08081350 = 1 (word writes, PELOCK unlocked with the standard key pair and locked again after) and resets the
   MCU. Bank 2 is not erased.
@@ -293,7 +307,7 @@ not re-specified here): requests `AA AA cmd chunk len payload...`, replies `55 5
 - One FIFO shared by keyboard-state entries and consumer entries, so presses and releases reach the host in the
   order they happened. Depth: 12 entries (main), 16 (recovery). An entry holds either a full keyboard state
   (mods, 6 slots, 29-byte bitmap) or one consumer usage.
-- The pipeline also keeps the **latest keyboard state** and **latest consumer usage** ever handed to USB (updated
+- The pipeline also keeps the latest keyboard state and latest consumer usage ever handed to USB (updated
   atomically with respect to the other tasks before queueing). These are what a resync sends.
 - Bluetooth diversion: if output currently goes to Bluetooth (hybrid.md), keyboard and consumer entries go to the
   Bluetooth link instead and neither the queue nor the latest-state copies are touched.
@@ -304,9 +318,9 @@ For each new keyboard state or consumer usage on USB output:
 
 1. If the device is suspended: request remote wakeup when USB power saving is off (always the case in main on USB
    power) or the host armed remote wakeup. Remote wakeup is only signalled if the host enabled the feature and the
-   bus is suspended (otherwise the request does nothing). Signalling: RESUME on the bus per USB 2.0 (the device
-   stack drives it for 1-15 ms).
-2. If the device is not mounted or is suspended: the entry is **not queued** and the call reports success. (The
+   bus is suspended (otherwise the request does nothing). Signalling: RESUME on the bus per USB 2.0 (USB_CNTR
+   RESUME set, cleared after three ESOF periods, so about 3 ms; USB 2.0 allows 1-15 ms).
+2. If the device is not mounted or is suspended: the entry is not queued and the call reports success. (The
    latest state was already recorded; it is re-sent at mount/resume.)
 3. Otherwise up to 8 attempts, each waiting up to 1 ms for a free queue slot, stopping early if the device
    becomes unmounted or suspended. On success, wake the USB task.
@@ -318,14 +332,15 @@ For each new keyboard state or consumer usage on USB output:
 Each USB task pass, after the device stack has processed its events:
 
 1. If "resync pending" and the queue is empty: clear the flag and resync (8.4).
-2. If mounted, not suspended, interface 0's IN endpoint is free, and the queue is not empty: format the head entry
-   (7.1 / 7.2) and try to send it. Only on success is the head removed. At most one entry is sent per pass; the
-   next pass comes immediately after the transfer completes (completion wakes the task), so the rate is one report
-   per host poll (1 ms at bInterval 1).
+2. If mounted, not suspended, the queue is not empty and the IN endpoint the head entry will use is free
+   (interface 0 for a boot report, interface 1 for NKRO and consumer reports): format the head entry (7.1 / 7.2)
+   and try to send it. Only on success is the head removed. At most one entry is sent per pass; the next pass
+   comes immediately after the transfer completes (completion wakes the task), so the rate is one report per host
+   poll (1 ms at bInterval 1).
 
-Note: the readiness check is always interface 0's endpoint, even when the report goes to interface 1 (NKRO or
-consumer). If interface 1's endpoint is still busy, the send fails and the entry stays at the head until a later
-pass. A re-implementation may check the endpoint actually used; the observable order must stay the same.
+Deliberate difference from the reference: the reference always checks interface 0's IN endpoint, even for
+reports sent on interface 1. When interface 1 is busy the send fails and the entry stays at the head until a
+later pass. The order of reports on the wire is the same either way; only the timing differs by up to one pass.
 
 ### 8.4 Resync
 
@@ -355,8 +370,9 @@ Each pass, in order:
 
 The task then sleeps until notified or a timeout:
 
-- notified by: every device-stack event raised in the USB interrupt (setup, transfer complete, bus reset,
-  suspend, resume, ...), every queued report, every successful report send;
+- notified by: every device-stack event, raised in the USB interrupt (setup, transfer complete, bus reset,
+  suspend, resume, ...) or from task context; every report a producer queued; a producer's drop that sets
+  "resync pending" (8.2);
 - timeout: 2 ms while mounted, 1 ms while not mounted (enumeration must keep progressing even if a notification
   was coalesced), 100 ms while the stack is torn down on battery (so it does not poll at 1 kHz).
 
@@ -371,12 +387,13 @@ stack is up:
 1. disable the USB interrupt, post a detach (unplugged) event and process it, so mounted/ready state and the
    unmount callback are not stale;
 2. de-initialize the device stack;
-3. USB peripheral: `CNTR` = `FRES` | `PDWN`; gate the USB and CRS clocks; HSI48 off; clear
-   `SYSCFG_CFGR3.ENREF_HSI48`, `ENBUF_VREFINT_ADC`, `ENBUF_SENSOR_ADC`;
+3. USB peripheral: `CNTR` = `FRES` | `PDWN`; gate the USB and CRS clocks; HSI48 off; enable the SYSCFG clock
+   (RCC_APB2ENR SYSCFGEN) and clear `SYSCFG_CFGR3.ENREF_HSI48`, `ENBUF_VREFINT_ADC`, `ENBUF_SENSOR_ADC`;
 4. resume LEDs (the no-host suspension does not apply on battery).
 
-When USB power returns while torn down: wait (re-checking every 1 ms) until the system clock is back at 32 MHz
-(the matrix task switches it, hybrid.md); then set `ENREF_HSI48`, switch HSI48 on and wait for ready, enable USB and
+When USB power returns while torn down: wait until the system clock is back at 32 MHz (the matrix task switches
+it, hybrid.md). While waiting, each pass only checks the clock, then sleeps up to 1 ms (or until notified) and
+starts the next pass; steps 2-6 of 9.2 are skipped. Once the clock is 32 MHz: set `ENREF_HSI48`, switch HSI48 on and wait for ready, enable USB and
 CRS clocks (CRS keeps its earlier configuration), re-initialize the device stack (D+ pull-up on), enumerate again.
 
 ### 9.4 No-host LED suspension
@@ -393,13 +410,13 @@ USB power, so this never triggers in main.
 - Resume: forget the armed flag; resume LEDs; resync (8.4); wake the matrix task (it may be waiting in power-saving
   mode).
 - Mount: mark mounted; resume LEDs; resync. Unmount: mark not mounted.
-- **USB power saving** decides whether the keyboard keeps scanning while the host is absent or asleep:
+- USB power saving decides whether the keyboard keeps scanning while the host is absent or asleep:
   - main (ikarosu's "USB wake"): never on USB power, so keys are scanned during
     suspend and any key change requests remote wakeup (8.2 step 1). On battery the setting applies but has no USB
     effect.
   - recovery: the settings flag (eeprom.md, settings record byte `scan_rate` bit 7; default on when the record is
     missing). When on, on USB power with USB output, the matrix stops scanning and powers the sensor board down
-    while the device is not mounted, or suspended **without** remote wakeup armed; it resumes when mounted and
+    while the device is not mounted, or suspended without remote wakeup armed; it resumes when mounted and
     not suspended, or when the host armed remote wakeup (then scanning continues and a keypress wakes the host).
   - SW6 does not control power saving in ikarosu (SW6 is the recovery switch, dip.md).
 - A key pressed and released entirely during suspend is lost: the press requests wakeup but is not queued; at
@@ -433,9 +450,9 @@ USB power, so this never triggers in main.
   the host polls again.
 - Queue overrun during a burst: same as above; intermediate states lost, final state delivered.
 - Consumer usage not in the stock map (USB): silently dropped. (Bluetooth uses a larger map, hybrid.md.)
-- String index not served: STALL. GET_REPORT ID 0: STALL.
+- String index not served: STALL. GET_REPORT for anything but an input report listed in 6: STALL.
 - Vendor request while replies pending: dropped, no reply (the tool must retry).
-- Vial request while a reply is pending: the old reply is replaced.
+- Vial request while a reply is pending: held off by NAK until the reply has left (7.3).
 - Battery -> USB while the system clock is still 4 MHz: re-init waits; USB never runs below 32 MHz.
 - Output switched to Bluetooth while keys are held: the switch first sends an all-released state on the old output
   (hybrid.md), so the USB host's latest state is "released".
@@ -488,8 +505,8 @@ Consumer (USB), starting with no active ID:
 
 Pipeline:
 
-- Mount with latest state "A held": the first two IN reports are the state with A and (if consumer active ID is
-  none) no consumer report.
+- Mount with latest state "A held" and latest consumer usage 0: the first IN report after mount carries A; the
+  consumer entry sends nothing if no consumer ID is active, or `ID 00` on the active ID if one is.
 - 20 key changes in one burst with the host polling every 1 ms (queue 12): every change reaches the host in order
   if the producer's 8 x 1 ms waits suffice; if the host stops polling for >= 8 ms after the queue fills, the
   final state is delivered after polling resumes.
@@ -502,14 +519,13 @@ no earlier than 50 ms after the request, EEPROM words as in 7.4.
 
 ## 16. Open questions
 
-1. GET_REPORT behaviour (STALL for ID 0, 1-byte echo for non-zero IDs) is an artefact of the device stack, not a
-   decision. Keep it byte-for-byte, or answer with the current report (as stock may)? Needs a capture of stock's
-   answer.
-2. The readiness check on interface 0 for reports sent on interface 1 (8.3): keep, or check the endpoint actually
-   used? Observable order is the same; timing differs by at most one pass.
-3. Recovery keeps USB power saving (default on). Should recovery also never power-save on USB power, like main?
+1. GET_REPORT (6) now answers with the current report. Stock's answer is still unknown; a capture would show
+   whether stock does the same, and whether interfaces 2 and 3 should answer too.
+2. Recovery keeps USB power saving (default on). Should recovery also never power-save on USB power, like main?
    With power saving on, a recovery keyboard cannot wake a host that did not arm remote wakeup.
-4. Keys pressed and released during suspend are lost (10). Stock behaviour unknown; acceptable?
-5. Vial reply overwrite (7.3) and vendor request drop (7.4) are silent. Should either be reported to the host?
-6. The image also carries a 33-byte identity string `DMKHHKB1|AHJX01|26.11.30-dev|END` kept from dmk's platform
+3. Keys pressed and released during suspend are lost (10). Stock behaviour unknown; acceptable?
+4. A vendor request that arrives while replies are queued or a handoff is pending is dropped without a reply
+   (7.4). Our module does this on purpose (the PFU tool waits for each reply), but it is silent. Keep, or hold the
+   request off with NAK as the Vial channel now does (7.3)?
+5. The image also carries a 33-byte identity string `DMKHHKB1|AHJX01|26.11.30-dev|END` kept from dmk's platform
    code. Is anything (dmk's hfb tool, our CLI) reading it? If not, the new firmware can drop it (platform.md).

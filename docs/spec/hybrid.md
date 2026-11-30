@@ -38,8 +38,10 @@ Related specs: [usb.md](usb.md), [ec-scan.md](ec-scan.md) (scan timer, sensor po
 | PC14, PC7, PC8, PC6, PB0-2, PB10-15 | EC sensor power, OpAmp, discharge, mux, rows | owned by ec-scan.md; this spec only switches them off for OFF/STOP |
 
 SPI1: slave, mode 3 (CPOL = 1, CPHA = 1), 8-bit frames, MSB first, hardware NSS, receive-not-empty interrupt
-enabled; the transmit-empty interrupt is enabled only while a reply is being sent. The SPI1 interrupt is left at
-NVIC priority 0 (highest; the reference never sets it). The transmit register is primed with 0x00.
+enabled; the transmit-empty interrupt is enabled only while a reply is being sent. The SPI1 interrupt is set
+explicitly to NVIC priority 0 (highest), so each reply byte is loaded before the radio clocks it out. Deliberate
+difference from the reference: it never sets the priority and relies on the reset value 0. The transmit register
+is primed with 0x00.
 
 ## 3. Power source, clocks and USB
 
@@ -99,7 +101,11 @@ transmit-empty interrupt is disabled again. Bytes the radio sends while a reply 
 the value byte of a notification (5.4). Command 0x00 and unknown commands get no reply. A receive overrun discards
 the byte (read data and status to clear it).
 
-Every received byte resets the attention back-off (5.6).
+Every received byte resets the attention back-off (5.6); an overrun does not.
+
+The reply state is not tied to NSS. If the radio ends an exchange before the whole reply was clocked out, the
+remaining reply bytes go out at the start of the next exchange, and that exchange's command byte is ignored like any
+byte received during a reply.
 
 ### 5.2 Commands from the radio and replies
 
@@ -145,8 +151,8 @@ Command 0x83 followed by a value byte:
 | Value | Meaning | MCU state change |
 |---|---|---|
 | 0x02 | pairing started (advertising) | pairing on, pairing-active on, active slot none |
-| 0x01 | disconnected | pairing off, active slot none, "disconnected since" = now |
-| `s3` with s = 0-3 (0x03, 0x13, 0x23, 0x33) | connected to profile s | pairing off, active slot s, link-wake flag set (wakes a sleeping matrix task), profile display for 3 s, and if a battery level was ever reported, report it again |
+| 0x01 | disconnected | pairing and pairing-active off, active slot none, "disconnected" set, "disconnected since" = now |
+| `s3` with s = 0-3 (0x03, 0x13, 0x23, 0x33) | connected to profile s | pairing and pairing-active off, active slot s, "disconnected" cleared, link-wake flag set (notifies the matrix task when its wake interrupts are armed, that is while sleeping or OFF), profile display of slot s for 3 s, and if a battery level was ever reported, report it again |
 | other | none | |
 
 Values after 0x85, 0x61, 0x93 are consumed and ignored.
@@ -168,17 +174,19 @@ request is already pending. Otherwise:
 1. send an all-released state on the current output;
 2. on USB power: set manual Bluetooth (output becomes Bluetooth);
 3. atomically: clear the current keyboard packet (`01 00 ...`) and consumer bits, reset the input queue to the two
-   released packets, set the request, pairing flag = (pair), pairing-active off, display slot = s, profile display
-   for 3 s;
+   released packets, reset the attention back-off, set the request (not yet polled), pairing flag = (pair),
+   pairing-active off, display slot = s, profile display for 3 s;
 4. automatic selection no longer due, "disconnected" cleared; if the matrix is sleeping, wake it (8.2);
 5. remember s as the last-used profile (EEPROM, section 11).
 
 ### 5.6 Attention line (PB6)
 
 When the radio has said hello and there is something to fetch (input queue not empty, a control request pending, or
-a battery report pending), the link service pulls PB6 low for 500 us and releases it high. Rate limit: at most one
-pulse per 5 ms for the first 5 pulses since the radio last sent any byte (or since the last queued packet), then at
-most one per 100 ms. The service runs on every matrix-task pass (each scan: 1 ms on USB power, 11 ms on battery),
+a battery report pending), the link service pulls PB6 low for 500 us (a busy wait) and releases it high.
+Deliberate difference from the reference: its microsecond delay loop is miscalibrated (it assumes 4 cycles per pass
+and takes about 13), so its pulse is about 1.6 ms at both 4 and 32 MHz. Rate limit: at most one pulse per 5 ms for
+the first 5 pulses since the back-off was last reset, then at most one per 100 ms. The back-off is reset by any byte
+from the radio, by every packet queued, and by every new control request. The service runs on every matrix-task pass (each scan: 1 ms on USB power, 11 ms on battery),
 in the waits of the power-off and toggle procedures (every 1 ms), and in soft-OFF.
 
 ### 5.7 Link service (called from the matrix task)
@@ -189,7 +197,8 @@ Each call (skipped entirely while OFF, unless a power-off or OFF idle exchange i
 2. Automatic selection: if powered, not sleeping, no power-off in progress, output is Bluetooth, selection due,
    hello seen, no control request pending: request "select" of the last-used profile. Selection is due at reset,
    after waking from OFF, on every change to battery, and after a sleep wake if output is Bluetooth and no profile is
-   connected and no pairing/select is in flight (8.2).
+   connected and no pairing/select is in flight (8.2). It stops being due when a profile request is accepted and
+   when an idle exchange starts (power-off, sleep).
 3. If a profile is connected and differs from the last-used profile, the last-used profile becomes it.
 4. Battery sampling once per 1000 ms (6).
 5. Attention pulse if due (5.6).
@@ -207,7 +216,7 @@ On USB power the level is always 100. Sampled once per second; a new level is re
 equal samples (so the first report is about 3 s after reset). Reporting = remember it, and mark a battery report
 pending (radio fetches it via poll `80` then command 0x05).
 
-**Critical battery** = on battery and level 0. Checked on every matrix-task pass while powered. Entering it:
+**Critical battery** = on battery and PB9 low, read live from the pin (not the 3-sample reported level). Checked on every matrix-task pass while powered. Entering it:
 indicators refresh (orange steady, 10), key scanning stops (the matrix enters the sleep state with critical set,
 8.2). Leaving it (USB power or level recovered) ends that sleep. Continuously critical for 180 s while powered:
 deep OFF (8.4). A long button press while critical: deep OFF at once. Short presses are ignored while critical.
@@ -270,6 +279,9 @@ power OFF instead (8.3). With it on, or for critical battery:
   at the configured sleep rate (1-10 Hz): sensors on, 10 ms settle, one raw scan, sensors off again.
 - On battery, after the configured "deep" minutes asleep (choices 0, 1, 3, 5, 10, 20, 30, 40, 50, 60; default 3;
   0 = never) with no wake and the button up: power OFF.
+- While asleep without a wake, the matrix task waits on its notification: 1000 ms when critical or without matrix
+  wake, otherwise until the next probe scan; shorter if the button is down, so a long press fires at 2000 ms. It
+  runs the link service and the button poll on each pass.
 - Leaving sleep: radio wake procedure (8.5), restart scanning.
 
 ### 8.3 Power OFF procedure ("request power off", normal or deep)
@@ -281,9 +293,10 @@ atomically: the key task and the matrix task can both ask).
 2. Send an all-released state on the current output; if output is Bluetooth, service the link every 1 ms for up to
    40 ms until the input queue is empty.
 3. Wait up to 100 ms for any control follow-up already in flight to finish.
-4. Request idle (replacing any not-yet-polled request) and service the link every 1 ms for up to 3000 ms; finished
-   when at least 1500 ms have passed and no request is pending, no profile is connected, no reply is in progress and
-   SPI is not busy. If the procedure started on battery and USB power appears, abort: stay ON.
+4. Request idle (replacing any request still pending, polled or not), reset the attention back-off, and service the
+   link every 1 ms for up to 3000 passes; finished when at least 1500 passes have run and no request is pending, no
+   profile is connected, no reply is in progress and SPI is not busy. After 3000 passes OFF follows anyway. If the
+   procedure started on battery and USB power appears, abort: stay ON.
 5. Then atomically: remember whether OFF started on battery, deep = (deep asked or critical battery), clear the
    orange flash deadline, OFF.
 
@@ -331,7 +344,10 @@ Entered by the matrix task, which does not return from it until wake (keys relea
 4. Wake sources: EXTI5 = PC5 both edges (not in deep OFF), EXTI13 = PC13 falling edge (USB power appears),
    EXTI line 29 (LPTIM1) rising; EMR 0; all other EXTI lines off. LSI on; LPTIM1 clocked from LSI, prescaler /128,
    auto-reload 500, auto-reload-match interrupt enabled, continuous mode: a wake about every 501 ticks (~1.7 s at
-   nominal LSI 37 kHz; 289 ticks ~ 1 s). All NVIC interrupts disabled and cleared except EXTI4_15 and LPTIM1.
+   nominal LSI 37 kHz; 289 ticks ~ 1 s). All NVIC interrupts disabled and cleared except EXTI4_15 and LPTIM1. LSI
+   stays on after STOP. The LPTIM1 handler only clears the match flag and never actually runs (PRIMASK is set
+   whenever LPTIM1 is enabled in the NVIC). Set the LPTIM1 priority explicitly to 3. Deliberate difference from the
+   reference: it never sets it (reset value 0).
 5. Without an attached debugger (DHCSR bit 0 clear): clear DBGMCU DBG_SLEEP, DBG_STOP, DBG_STANDBY.
 6. USB: clear BCDR.DPPU, CNTR = FRES | PDWN, USB and CRS clocks off, HSI48 off, ENREF_HSI48 / VREFINT / sensor
    buffers off.
@@ -369,13 +385,14 @@ pins. Around every cycle: refresh the watchdog key (IWDG KR = 0xAAAA) and, if PC
    NVIC enables and PRIMASK. The RTOS tick did not advance during STOP.
 5. Without wake: OFF continues: the matrix task runs the OFF service (idle retry) and enters STOP again.
 6. With wake: the matrix task disables the PC5/PC13 wake interrupts, leaves the sleep flags, runs the radio wake
-   (8.5), turns sensor power on and the ADC on, waits 10 ms, restarts the scan timer and refreshes indicators.
+   (8.5), turns sensor power on and enables the ADC unless ADC auto-off is set (it is on battery, ec-scan.md), waits
+   10 ms, restarts the scan timer and refreshes indicators. The OpAmp (PC7) is switched on by the scan itself.
 
 ## 10. Indicator overrides
 
 The hybrid state overrides the normal LED meaning (indicators.md) in this priority order. "Flags" are the indicator
 flags from the settings record (default 0x0F: bit 0 battery display, bit 1 low-battery warning, bit 2 pairing blink,
-bit 3 profile display).
+bit 3 profile display). Battery levels here are read live from the pins (on USB power: 100).
 
 | Condition | LED 0 (blue) | LED 1 (orange) |
 |---|---|---|
@@ -384,7 +401,7 @@ bit 3 profile display).
 | critical battery, on battery | off | on (mandatory, ignores flags) |
 | sleeping | off | off |
 | battery display active (flags bit 0; 4 s from the request) | not overridden | 1/2/3/4 blinks for level 0/5/15/100: 200 ms on per 400 ms, from the start of the 4 s window |
-| low battery (flags bit 1, on battery, level <= 15) | not overridden | level 15: 150 ms flash every 30 s; level 5: two 150 ms flashes (0 and 400 ms) every 15 s |
+| low battery (flags bit 1, on battery, level <= 15) | not overridden | level 15: 150 ms flash every 30 s; level 5: two 150 ms flashes (0 and 400 ms) every 15 s; phase = RTOS tick count modulo the period |
 | pairing (flags bit 2) | 50 % blink, period 500 ms (requested) or 250 ms (radio advertising) | not overridden |
 | profile display active (flags bit 3; 3 s) | (slot + 1) blinks of 200 ms per 400 ms | not overridden |
 | otherwise | normal | normal |
@@ -401,7 +418,11 @@ attention back-off counter, powered, power-off in progress, OFF-from-battery, de
 manual Bluetooth, automatic-selection due, critical battery and since when, disconnected and since when, link-wake.
 
 EEPROM (settings record at 0x08081500, layout and CRC in eeprom.md; read at boot; the hybrid fields are decoded only
-if the record's magic, version and CRC are valid and, for the extended fields, the markers below are set):
+if the record's magic, version and CRC are valid and, for the extended fields, the markers below are set). Order of
+decoding: BT oversampling and sleep rate are decoded from any valid record. Sleep minutes and matrix wake are decoded
+only when 0x0808164D bits 0-5 are 1-61; the fields marked "needs 0x0808164F bit 7" additionally need that bit. Older
+deep/long layout (0x0808164C bit 7 clear): deep index 2 and long action = 0x0808164F bits 3-4. A decoded deep index
+of 10 or more or a long action of 3 leaves both at their defaults. Short actions 6 and 7 are accepted and do nothing.
 
 | Field | Address (byte) | Meaning | Default |
 |---|---|---|---|
@@ -449,7 +470,7 @@ Polled on every matrix-task pass while ON (and on PC5 edge wake-ups while sleepi
 | STOP periodic wake | 501 LPTIM ticks (~1.7 s) | |
 | Wake sensor settle | 10 ms (task) / 3 LPTIM ticks (~10 ms, STOP exit) | |
 
-Priorities: SPI1 interrupt 0 (highest); USB 2; scan timer TIM2 and EXTI4_15 at 3 (lowest). All link state shared
+Priorities: SPI1 interrupt 0 (highest, set explicitly, section 2); USB 2; scan timer TIM2 and EXTI4_15 at 3 (lowest). All link state shared
 with the SPI interrupt is changed inside critical sections (on Cortex-M0+ these mask all interrupts) or with the
 SPI1 interrupt disabled.
 
@@ -519,7 +540,8 @@ reset unless said otherwise: on battery, last-used profile 0, nothing pressed.
 6. Key events are discarded while a control request is pending (5.3). Should the current state be re-sent after the
    request completes?
 7. Battery level labels (0/5/15/100 %) come from the stock analysis; what voltages do PB7-PB9 represent?
-8. SPI1 interrupt at priority 0 (above USB): keep, or set explicitly?
+8. Confirm on the test keyboard that the radio accepts the 500 us attention pulse (5.6); the reference's pulse was
+   about 1.6 ms.
 9. The attention pulse is a 500 us busy-wait inside the matrix task (up to every 5 ms). Acceptable for the scan
    timing, or should it be a timer/one-pulse output?
 10. Should the indicator flags, short/long actions and deep minutes stay configurable (EEPROM record) or become

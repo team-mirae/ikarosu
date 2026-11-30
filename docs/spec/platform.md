@@ -160,7 +160,7 @@ RAM (reference main *(ELF)*; recovery in brackets):
 | Content | Range | Size |
 |---|---|---|
 | Initialised data + RAM code (copied at reset) | `0x20000000`–`0x20000DAF` | 3,504 B [3,488 B] |
-| Zero-initialised data (all task stacks, TCBs, queues, buffers: [tasks.md](tasks.md)) | `0x20000DB0`–`0x2000415F` [`…`–`0x20003A8B`] | 13,232 B [11,500 B] |
+| Zero-initialised data (all task stacks, TCBs, queues, buffers: [tasks.md](tasks.md)) | `0x20000DB0`–`0x2000415F` [`0x20000DA0`–`0x20003A8B`] | 13,232 B [11,500 B] |
 | Main stack (MSP) | from `0x20005000` down to the end of zeroed data | 3,744 B [5,492 B] |
 
 - The link must fail unless at least 2,048 B remain between the end of zeroed data and the top of RAM (the MSP
@@ -202,8 +202,11 @@ implementation needs an equivalent check.
 | 41 | IRQ 25 SPI1 | Bluetooth module link, byte-wise (hybrid.md) |
 | 47 | IRQ 31 USB | TinyUSB device interrupt |
 
-All other entries, including NMI and HardFault, point at one default handler that loops forever with
-interrupts as they were (no reset, no LED). Reserved slots (4–10, 12–13, IRQ 19, IRQ 30) are 0.
+All other entries, including NMI and HardFault, point at one default handler. It requests a system reset
+(SCB_AIRCR.SYSRESETREQ, as in "Ways back into Bank 1"); after the reset Bank 1 runs first and starts us again.
+Deliberate difference from the reference: its default handler loops forever with interrupts as they were (no
+reset, no LED), so a fault left the keyboard dead until power was removed. Reserved slots (4–10, 12–13, IRQ 19,
+IRQ 30) are 0.
 
 ## Ways back into Bank 1
 
@@ -239,7 +242,8 @@ Both end in a system reset (SCB_AIRCR.SYSRESETREQ, i.e. NVIC system reset). Afte
 | SW6 at boot | above, [dip.md](dip.md) |
 | E0 handoff | [eeprom.md](eeprom.md), usb.md |
 | VIA bootloader jump / bootloader keycode | above, vial.md |
-| RTOS stack-overflow detection | [tasks.md](tasks.md) |
+| RTOS stack-overflow detection, RTOS assert, failed object creation at startup | [tasks.md](tasks.md) |
+| HardFault, NMI, any unexpected interrupt | above ("Vector table") |
 | Bluetooth module unresponsive; USB inserted while off; off-path button/USB events | hybrid.md |
 
 ## Image identity
@@ -266,8 +270,10 @@ Nothing in this spec is stored in EEPROM except the SW6 byte.
 
 - Everything here runs before the scheduler, single-threaded. Clock setup polls without timeouts.
 - SW6 debounce timing: [dip.md](dip.md).
-- NVIC priorities (2 bits, 0 = highest): USB 2; TIM2 3; EXTI4_15 3; SPI1 and LPTIM1 0 (never set by the
-  reference, so the reset value 0, or whatever Bank 1 left: see open questions); SysTick and PendSV 3.
+- NVIC priorities (2 bits, 0 = highest): USB 2; TIM2 3; EXTI4_15 3; SPI1 0; LPTIM1 3; SysTick and PendSV 3.
+  Every IRQ the firmware enables gets its priority written explicitly before it is enabled. Deliberate
+  difference from the reference: it never writes the SPI1 and LPTIM1 priorities, so they run at the reset value
+  0 or whatever Bank 1 left (hybrid.md gives the SPI1 and LPTIM1 reasons).
   The Cortex-M0+ RTOS port masks all interrupts (PRIMASK) in critical sections, so any priority may call the
   RTOS's from-ISR functions.
 
@@ -278,8 +284,9 @@ Nothing in this spec is stored in EEPROM except the SW6 byte.
   by step 6.
 - Switching to HSI16 before touching the PLL is mandatory: Bank 1 may run from the PLL.
 - VOS is raised while running from HSI16 (16 MHz, valid in every range); latency is raised before the PLL.
-- Any fault (HardFault, NMI) hangs in the default handler. With USB the host sees a stalled device; on battery
-  the keyboard looks dead until the batteries are removed or USB is plugged (which does not reset it).
+- Any fault (HardFault, NMI) or an unexpected interrupt resets the MCU (see "Vector table"). A fault that
+  repeats at every boot therefore gives a reset loop through Bank 1 instead of a hang. (The reference hangs:
+  with USB the host sees a stalled device; on battery the keyboard looks dead until the batteries are removed.)
 - SW6 erase errors are not fatal: the cleared EEPROM boot flag alone keeps Bank 1 in its updater.
 
 ## What is ikarosu-specific
@@ -313,11 +320,13 @@ Host-checkable against a built image (no hardware):
    vector checks; CRC tag at `0x08080370`?). Known only from behaviour.
 2. Is the IWDG ever running at hand-over (option byte IWDG_SW, or Bank 1 starting it)? The reference relies on
    "no". If it can be, the new firmware must refresh it.
-3. Should faults reset instead of hanging? A reset re-enters Bank 1 and boots us again; a hang on battery is a
-   keyboard that looks dead. Decision for the user.
-4. SPI1 and LPTIM1 NVIC priorities are never set (0 = highest, above USB). Intended, or should they be set
-   explicitly (e.g. SPI1 1, LPTIM1 3) so they don't depend on Bank 1's leftovers?
-5. Should the new tree keep the `DMKHHKB1` marker (CLI compatibility) or move to an ikarosu marker and update
+3. Should the new tree keep the `DMKHHKB1` marker (CLI compatibility) or move to an ikarosu marker and update
    the CLI in the same change?
-6. MSI is left running on USB power (the battery switch turns it off, the USB switch never turns it back on).
+4. MSI is left running on USB power (the battery switch turns it off, the USB switch never turns it back on).
    Harmless, but worth an explicit decision.
+5. Bank 1 may hand over with interrupts enabled and with some of its own IRQs still enabled in the NVIC. The
+   reference neither masks interrupts at reset nor clears Bank 1's NVIC enables, so such an IRQ would land in
+   the default handler (now a reset). Which IRQs, if any, does Bank 1 leave enabled? If any, the rewrite should
+   clear all NVIC enables and pending bits at reset.
+6. Clock-ready waits (HSI16, HSI48, PLL, VOSF) have no timeout. Keep, or time out and reset? A reset would
+   only repeat the same wait through Bank 1.
