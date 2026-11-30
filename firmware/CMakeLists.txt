@@ -55,9 +55,21 @@ set(RTOS_SRC
   ${FREERTOS_PORT}/portasm.c
 )
 
-add_executable(ikarosu-fw.elf ${PLATFORM_SRC} ${NO_LTO_SRC} ${CORE_SRC} ${RTOS_SRC})
+# Modules: each directory below has its own module.cmake that appends to MODULE_SRC, MODULE_NO_LTO_SRC (RAM code)
+# and MODULE_INC. Implementers edit only their own module.cmake, never this list (parallel work, no conflicts).
+set(MODULE_SRC)
+set(MODULE_NO_LTO_SRC)
+set(MODULE_INC)
+foreach(m scan keys usb vial hybrid)
+  if(EXISTS ${CMAKE_SOURCE_DIR}/${m}/module.cmake)
+    include(${CMAKE_SOURCE_DIR}/${m}/module.cmake)
+  endif()
+endforeach()
+list(APPEND NO_LTO_SRC ${MODULE_NO_LTO_SRC})
+
+add_executable(ikarosu-fw.elf ${PLATFORM_SRC} ${NO_LTO_SRC} ${CORE_SRC} ${RTOS_SRC} ${MODULE_SRC})
 target_include_directories(ikarosu-fw.elf PRIVATE
-  platform core ${GEN_DIR} ${FREERTOS}/include ${FREERTOS_PORT})
+  platform core ${GEN_DIR} ${FREERTOS}/include ${FREERTOS_PORT} ${MODULE_INC})
 target_compile_definitions(ikarosu-fw.elf PRIVATE ${VARIANT_DEFINE})
 
 set(CPU_FLAGS -mcpu=cortex-m0plus -mthumb)
