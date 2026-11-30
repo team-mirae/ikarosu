@@ -1,0 +1,181 @@
+ikarosu: no ST LL drivers (BSD-3-Clause): our own GPIO register helpers in gpio.c, CMSIS bit names for the ADC
+constants, and the LL sources, include path and USE_FULL_LL_DRIVER out of the build.
+
+diff --git a/dmk_core/drivers/gpio.c b/dmk_core/drivers/gpio.c
+index 1ed20a1b..e69824c2 100644
+--- a/dmk_core/drivers/gpio.c
++++ b/dmk_core/drivers/gpio.c
+@@ -343,10 +343,43 @@ void platform_bootloader_jump(void) {
+ #elif defined(MCU_stm32l072) || defined(MCU_stm32f072)
+ #if defined(MCU_stm32l072)
+ #include "stm32l0xx.h"
+-#include "stm32l0xx_ll_gpio.h"
++/* ikarosu: no ST LL on the L072. Each pin has a 2-bit field in MODER, OSPEEDR and PUPDR and one bit in OTYPER
++ * (RM0376 9.4). For a one-bit pin mask m, m * m is m moved to the low bit of the pin's 2-bit field. */
++static inline __attribute__((always_inline)) void gpio_field2(volatile uint32_t *reg, uint32_t pin_mask, uint32_t value) {
++    uint32_t low = pin_mask * pin_mask;
++    *reg = (*reg & ~(low * 3U)) | (low * value);
++}
++static inline void gpio_set_input(GPIO_TypeDef *port, uint32_t pin_mask) {
++    gpio_field2(&port->MODER, pin_mask, 0U); /* input */
++}
++static inline void gpio_set_output_pushpull_fast(GPIO_TypeDef *port, uint32_t pin_mask) {
++    gpio_field2(&port->MODER, pin_mask, 1U);   /* general-purpose output */
++    port->OTYPER &= ~pin_mask;                 /* push-pull */
++    gpio_field2(&port->OSPEEDR, pin_mask, 2U); /* high speed */
++}
++static inline void gpio_set_pull(GPIO_TypeDef *port, uint32_t pin_mask, uint32_t pull) {
++    gpio_field2(&port->PUPDR, pin_mask, pull); /* 0 none, 1 up, 2 down */
++}
++#define GPIO_PULL_NONE 0U
++#define GPIO_PULL_UP_ 1U
++#define GPIO_PULL_DOWN_ 2U
+ #else
+ #include "stm32f0xx.h"
+ #include "stm32f0xx_ll_gpio.h"
++static inline void gpio_set_input(GPIO_TypeDef *port, uint32_t pin_mask) {
++    LL_GPIO_SetPinMode(port, pin_mask, LL_GPIO_MODE_INPUT);
++}
++static inline void gpio_set_output_pushpull_fast(GPIO_TypeDef *port, uint32_t pin_mask) {
++    LL_GPIO_SetPinMode(port, pin_mask, LL_GPIO_MODE_OUTPUT);
++    LL_GPIO_SetPinOutputType(port, pin_mask, LL_GPIO_OUTPUT_PUSHPULL);
++    LL_GPIO_SetPinSpeed(port, pin_mask, LL_GPIO_SPEED_FREQ_HIGH);
++}
++static inline void gpio_set_pull(GPIO_TypeDef *port, uint32_t pin_mask, uint32_t pull) {
++    LL_GPIO_SetPinPull(port, pin_mask, pull);
++}
++#define GPIO_PULL_NONE LL_GPIO_PULL_NO
++#define GPIO_PULL_UP_ LL_GPIO_PULL_UP
++#define GPIO_PULL_DOWN_ LL_GPIO_PULL_DOWN
+ #endif
+ 
+ static inline GPIO_TypeDef *stm32_get_port(pin_t pin) {
+@@ -385,8 +418,8 @@ void hal_gpio_init(pin_t pin) {
+         return;
+     GPIO_TypeDef *port = stm32_get_port(pin);
+     uint32_t ll_pin = stm32_get_ll_pin(pin);
+-    LL_GPIO_SetPinMode(port, ll_pin, LL_GPIO_MODE_INPUT);
+-    LL_GPIO_SetPinPull(port, ll_pin, LL_GPIO_PULL_NO);
++    gpio_set_input(port, ll_pin);
++    gpio_set_pull(port, ll_pin, GPIO_PULL_NONE);
+ }
+ 
+ void hal_gpio_set_dir(pin_t pin, bool is_output) {
+@@ -395,24 +428,22 @@ void hal_gpio_set_dir(pin_t pin, bool is_output) {
+     GPIO_TypeDef *port = stm32_get_port(pin);
+     uint32_t ll_pin = stm32_get_ll_pin(pin);
+     if (is_output) {
+-        LL_GPIO_SetPinMode(port, ll_pin, LL_GPIO_MODE_OUTPUT);
+-        LL_GPIO_SetPinOutputType(port, ll_pin, LL_GPIO_OUTPUT_PUSHPULL);
+-        LL_GPIO_SetPinSpeed(port, ll_pin, LL_GPIO_SPEED_FREQ_HIGH);
++        gpio_set_output_pushpull_fast(port, ll_pin);
+     } else {
+-        LL_GPIO_SetPinMode(port, ll_pin, LL_GPIO_MODE_INPUT);
++        gpio_set_input(port, ll_pin);
+     }
+ }
+ 
+ void hal_gpio_pull_down(pin_t pin) {
+     if (pin == 0xFF)
+         return;
+-    LL_GPIO_SetPinPull(stm32_get_port(pin), stm32_get_ll_pin(pin), LL_GPIO_PULL_DOWN);
++    gpio_set_pull(stm32_get_port(pin), stm32_get_ll_pin(pin), GPIO_PULL_DOWN_);
+ }
+ 
+ void hal_gpio_pull_up(pin_t pin) {
+     if (pin == 0xFF)
+         return;
+-    LL_GPIO_SetPinPull(stm32_get_port(pin), stm32_get_ll_pin(pin), LL_GPIO_PULL_UP);
++    gpio_set_pull(stm32_get_port(pin), stm32_get_ll_pin(pin), GPIO_PULL_UP_);
+ }
+ 
+ void hal_sleep_us(uint32_t us) {
+diff --git a/dmk_core/include/hal_gpio.h b/dmk_core/include/hal_gpio.h
+index 06f41ba6..88b7e5da 100644
+--- a/dmk_core/include/hal_gpio.h
++++ b/dmk_core/include/hal_gpio.h
+@@ -150,8 +150,7 @@ static inline hal_gpio_snapshot_t hal_gpio_snapshot(void) {
+ 
+ #elif defined(MCU_stm32l072) || defined(MCU_stm32f072)
+ #if defined(MCU_stm32l072)
+-#include "stm32l0xx.h"
+-#include "stm32l0xx_ll_gpio.h"
++#include "stm32l0xx.h" /* ikarosu: no ST LL header; nothing here uses it */
+ #else
+ #include "stm32f0xx.h"
+ #include "stm32f0xx_ll_gpio.h"
+diff --git a/keyboards/hhkb/modules/dip_switch/dip_switch.c b/keyboards/hhkb/modules/dip_switch/dip_switch.c
+index 65db3e21..e10fb994 100644
+--- a/keyboards/hhkb/modules/dip_switch/dip_switch.c
++++ b/keyboards/hhkb/modules/dip_switch/dip_switch.c
+@@ -6,7 +6,6 @@
+ #include "ec_settings.h"
+ #include "pin_defs.h"
+ #include "stm32l0xx.h"
+-#include "stm32l0xx_ll_gpio.h"
+ #include <stdbool.h>
+ 
+ /**
+diff --git a/keyboards/hhkb/modules/ec/classic_matrix.c b/keyboards/hhkb/modules/ec/classic_matrix.c
+index 7d0e8379..6df05288 100644
+--- a/keyboards/hhkb/modules/ec/classic_matrix.c
++++ b/keyboards/hhkb/modules/ec/classic_matrix.c
+@@ -10,7 +10,6 @@
+ #endif
+ #include "FreeRTOS.h"
+ #include "stm32l0xx.h"
+-#include "stm32l0xx_ll_adc.h"
+ #include "task.h"
+ 
+ #if defined(HHKB_SCAN_PHASE_PROFILE) && HHKB_SCAN_PHASE_PROFILE
+@@ -192,7 +191,7 @@ void hhkb_matrix_hardware_init(void) {
+         ;
+ 
+     ADC1->CFGR1 = 0;
+-    ADC1->CFGR2 = LL_ADC_CLOCK_SYNC_PCLK_DIV2;
++    ADC1->CFGR2 = ADC_CFGR2_CKMODE_0; // synchronous clock, PCLK / 2
+     ADC1->CHSELR = ADC_CHSELR_CHSEL1;
+     ADC1->SMPR = 0; // 1.5 ADC clock cycles
+ 
+@@ -223,7 +222,7 @@ __attribute__((noinline)) static void scan_adc_prepare(void) {
+         while (ADC1->CR & ADC_CR_ADEN)
+             ;
+         if (oversampling)
+-            ADC1->CFGR2 |= ADC_CFGR2_OVSE | LL_ADC_OVS_RATIO_4 | LL_ADC_OVS_SHIFT_RIGHT_2;
++            ADC1->CFGR2 |= ADC_CFGR2_OVSE | ADC_CFGR2_OVSR_0 | ADC_CFGR2_OVSS_1; // 4x oversampling, shift right 2
+         else
+             ADC1->CFGR2 &= ~ADC_CFGR2_OVSE;
+         if (!(ADC1->CFGR1 & ADC_CFGR1_AUTOFF)) {
+diff --git a/platforms/stm32l072/platform.cmake b/platforms/stm32l072/platform.cmake
+index 8b73614e..7d3ff3f6 100644
+--- a/platforms/stm32l072/platform.cmake
++++ b/platforms/stm32l072/platform.cmake
+@@ -33,7 +33,6 @@ add_compile_options(
+ 
+ add_compile_definitions(
+     STM32L072xx
+-    USE_FULL_LL_DRIVER
+     HSE_VALUE=8000000
+     HSI_VALUE=16000000
+     CFG_TUSB_MCU=OPT_MCU_STM32L0
+@@ -61,7 +60,6 @@ set(PLATFORM_INC
+     "${DMK_ROOT}/platforms/stm32_common/include"
+     "${DEP_DIR}/cmsis_core/Include"
+     "${DEP_DIR}/cmsis_device_l0/Include"
+-    "${DEP_DIR}/stm32l0xx_hal_driver/Inc"
+     "${DMK_ROOT}/lib/freertos/include"
+     "${DMK_ROOT}/platforms/stm32_common/freertos_port"
+     "${TINYUSB_DIR}/src"
+@@ -75,12 +73,6 @@ set(PLATFORM_SRC
+     "${PLATFORM_DIR}/syscalls.c"
+     "${DEP_DIR}/cmsis_device_l0/Source/Templates/gcc/startup_stm32l072xx.s"
+     "${DEP_DIR}/cmsis_device_l0/Source/Templates/system_stm32l0xx.c"
+-    # STM32L0 Low-Layer Drivers
+-    "${DEP_DIR}/stm32l0xx_hal_driver/Src/stm32l0xx_ll_rcc.c"
+-    "${DEP_DIR}/stm32l0xx_hal_driver/Src/stm32l0xx_ll_gpio.c"
+-    "${DEP_DIR}/stm32l0xx_hal_driver/Src/stm32l0xx_ll_adc.c"
+-    "${DEP_DIR}/stm32l0xx_hal_driver/Src/stm32l0xx_ll_pwr.c"
+-    "${DEP_DIR}/stm32l0xx_hal_driver/Src/stm32l0xx_ll_utils.c"
+     # TinyUSB stack
+     "${DMK_ROOT}/dmk_core/drivers/app_usb_tinyusb.c"
+     "${DMK_ROOT}/dmk_core/drivers/usb_descriptors.c"
