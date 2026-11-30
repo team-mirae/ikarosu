@@ -414,3 +414,4 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   test keyboard (chord); bada's tide link paused during the install. Back as A2.00, same serial. Runs upstream's
   scan timing (pipelined scanner, 2 µs row settle). Pending: every-key and calibration check (actuation compared
   with the previous build), Vial, tide.
+  User: **it works.** This image is the reference build for the clean-room rewrite (tag `ref-dmk-6cdd1ce`).
