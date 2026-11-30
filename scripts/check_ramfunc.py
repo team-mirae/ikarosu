@@ -2,18 +2,26 @@
 """RAM-resident code (.RamFunc, copied into .data) must not start calling into flash: flash stalls while the data
 EEPROM is programmed, and the scanner runs from RAM so it keeps going. Lists the flash functions that RAM code
 reaches (direct calls through veneers, and long calls through literal-pool addresses) and fails on any not in
-ALLOWED, the set the build had before LTO (docs/optimization.md, size audit 2026-12-01).
+ALLOWED: the set the build had before LTO (docs/optimization.md, size audit 2026-12-01), updated for dmk dev's
+scanner at the 2026-12-01 pin bump (each addition has its reason below).
 Usage: check_ramfunc.py <objdump -D -j .data output> <readelf -sW output>"""
 import bisect
 import re
 import sys
 
 ALLOWED = {
-    "delay_us_nop", "scan_adc_prepare", "scan_adc_idle", "rt_update_curve", "rt_normalize_curve", "rt_key_reset",
-    "ikarosu_threshold", "ikarosu_calib_sample", "hhkb_record_matrix_scan", "hhkb_is_calibrating",
-    "hhkb_get_scan_cfg", "hhkb_get_rt_key", "hhkb_get_debug_flag", "hhkb_debug_feed_sample",
-    "hhkb_calibration_start", "hhkb_cal_record_peak", "hhkb_cal_is_capturing_baseline",
-    "hhkb_cal_decrement_samples", "hhkb_cal_accumulate_baseline",
+    # Per scan, before or after the key loop.
+    "scan_adc_prepare", "scan_adc_idle", "hhkb_record_matrix_scan", "hhkb_is_calibrating", "hhkb_get_scan_cfg",
+    "hhkb_cal_is_capturing_baseline", "rt_key_reset", "hhkb_get_rt_key",
+    # dmk dev's scanner (pin bump 2026-12-01): thresholds prepared once per scan (rt_prepare_scan) and the raw-cache
+    # rebuild spread across scans (hhkb_scan_cache_prepare), both before the key loop; the calibration bookkeeping
+    # pass after the loop (keyboard_get_flat_key_index, only while calibrating); and the analog snapshot, which
+    # dmk keeps in flash on purpose and runs only when a snapshot is requested (nothing in ikarosu requests one).
+    "rt_prepare_scan", "hhkb_scan_cache_prepare", "keyboard_get_flat_key_index", "publish_scan_snapshot",
+    # Per key, between samples (IRQs on): ikarosu's factory calibration (patches/0002).
+    "ikarosu_threshold", "ikarosu_calib_sample",
+    # Calibration only.
+    "hhkb_calibration_start", "hhkb_cal_record_peak", "hhkb_cal_decrement_samples", "hhkb_cal_accumulate_baseline",
 }
 
 dis, syms = open(sys.argv[1]).read().splitlines(), open(sys.argv[2]).read().splitlines()
@@ -48,7 +56,9 @@ for line in dis:
             reached.setdefault(name, fn)
     for target in re.findall(r"\bbl\s+[0-9a-f]+ <__(\w+)_veneer>", line):
         reached.setdefault(target, fn)
-bad = {t: f for t, f in reached.items() if t not in ALLOWED and not t.endswith("_veneer")}
+# GCC clones (foo.constprop.0, foo.isra.0, foo.part.0) are checked by the function they were cloned from.
+bad = {t: f for t, f in reached.items() if re.sub(r"\.(constprop|isra|part)\.\d+$", "", t) not in ALLOWED
+       and not t.endswith("_veneer")}
 if bad:
     for t, f in sorted(bad.items()):
         print(f"RAM code calls into flash: {f} -> {t}", file=sys.stderr)

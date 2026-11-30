@@ -1,35 +1,30 @@
-diff -ruN a/keyboards/hhkb/modules/ec/classic_matrix.c b/keyboards/hhkb/modules/ec/classic_matrix.c
---- a/keyboards/hhkb/modules/ec/classic_matrix.c	2026-11-27 02:05:25
-+++ b/keyboards/hhkb/modules/ec/classic_matrix.c	2026-11-27 02:05:25
-@@ -236,6 +236,12 @@
-                 continue;
-             }
- 
+ikarosu: factory calibration hooks in the scanner: rest sampling and stock A2.49's actuation rule (ikarosu_calib.c).
+
+diff --git a/keyboards/hhkb/modules/ec/classic_matrix.c b/keyboards/hhkb/modules/ec/classic_matrix.c
+index c181ac3f..612bd6c9 100644
+--- a/keyboards/hhkb/modules/ec/classic_matrix.c
++++ b/keyboards/hhkb/modules/ec/classic_matrix.c
+@@ -77,8 +77,23 @@ scan_process_pending(scan_pending_t *pending, const rt_scan_cfg_t *scan, bool ca
+     rt_key_t *key = &s_rt_keys[pending->col][pending->row];
+     matrix_row_t previous = matrix[pending->row];
+     matrix_row_t bit = (matrix_row_t)(1U << pending->col);
 +#ifdef IKAROSU_USB
-+            /* ikarosu: the factory rest measurement (pfu module). */
-+            extern void ikarosu_calib_sample(uint8_t col, uint8_t row, uint16_t val);
-+            ikarosu_calib_sample(col, row, val);
++    extern void ikarosu_calib_sample(uint8_t col, uint8_t row, uint16_t val);
++    extern uint16_t ikarosu_threshold(uint8_t col, uint8_t row);
++    uint16_t ik_t = 0;
 +#endif
-+
-             if (is_calibrating) {
-                 if (capture) {
-                     hhkb_cal_accumulate_baseline(col, row, val);
-@@ -248,6 +254,18 @@
- 
-             bool is_pressed;
-             rt_key_t *key = &col_keys[row];
+     if (__builtin_expect(pending->raw == UINT16_MAX, 0)) {
+         pending->pressed = key->down;
 +#ifdef IKAROSU_USB
-+            /* ikarosu: stock A2.49's rule with the factory actuation point (ikarosu_calib.c):
-+             * pressed above T, released at or below T - 50. T = 0 means dmk decides. */
-+            extern uint16_t ikarosu_threshold(uint8_t col, uint8_t row);
-+            uint16_t ik_t = ikarosu_threshold(col, row);
-+            if (ik_t) {
-+                is_pressed = val > (key->down ? (uint16_t)(ik_t - 50) : ik_t);
-+                key->down = is_pressed;
-+                key->latched = is_pressed;
-+                key->ext = 0;
-+            } else
++    } else if ((ikarosu_calib_sample(pending->col, pending->row, pending->raw), /* the factory rest measurement */
++                ik_t = ikarosu_threshold(pending->col, pending->row)) != 0) {
++        /* ikarosu: stock A2.49's rule with the factory actuation point (ikarosu_calib.c):
++         * pressed above T, released at or below T - 50. T = 0 means dmk decides. */
++        pending->pressed = pending->raw > (key->down ? (uint16_t)(ik_t - 50) : ik_t);
++        key->down = pending->pressed;
++        key->latched = pending->pressed;
++        key->ext = 0;
 +#endif
-             {
-                 if (val <= key->base) {
-                     key->ext = 0;
+     } else if (__builtin_expect(
+                    !cache_all_valid && !hhkb_scan_cache_entry_valid(&s_scan_cache, pending->col, pending->row), 0)) {
+         // This cell's thresholds are not rebuilt for the current cfg yet: take

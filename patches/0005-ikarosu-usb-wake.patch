@@ -1,6 +1,10 @@
---- a/keyboards/hhkb/modules/dip_switch/dip_switch.c	2026-11-27 17:07:13
-+++ b/keyboards/hhkb/modules/dip_switch/dip_switch.c	2026-11-27 17:07:13
-@@ -213,5 +213,15 @@
+ikarosu: no power saving on USB power (IKAROSU_USB_WAKE), so a keypress wakes a suspended host.
+
+diff --git a/keyboards/hhkb/modules/dip_switch/dip_switch.c b/keyboards/hhkb/modules/dip_switch/dip_switch.c
+index 8551fb74..b731be2c 100644
+--- a/keyboards/hhkb/modules/dip_switch/dip_switch.c
++++ b/keyboards/hhkb/modules/dip_switch/dip_switch.c
+@@ -253,5 +253,15 @@ bool hhkb_is_power_saving_enabled(void) {
  
  // Override core weak power saving check
  bool keyboard_power_saving_enabled(void) {
