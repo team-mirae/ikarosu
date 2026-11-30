@@ -409,3 +409,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   (chord); bada's tide link paused during the install. Back as A2.00, same serial. Pending: every-key and
   calibration check, Vial unlock shows only A S D F, media keys in Vial, tide session.
   User: **every key works** (keyboard-health-check).
+- 2026-12-01: **dmk rebase** (`rebase-dmk-dev` `6cdd1ce`: pin team-mirae/dmk `dev` 226c3fc8 = upstream `dev`
+  60f49591, patches rebuilt, 0016 no SW1 paranoid mode, 0017 no ST LL), main, Bank 2 49,132 B, installed on the
+  test keyboard (chord); bada's tide link paused during the install. Back as A2.00, same serial. Runs upstream's
+  scan timing (pipelined scanner, 2 µs row settle). Pending: every-key and calibration check (actuation compared
+  with the previous build), Vial, tide.
