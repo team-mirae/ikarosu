@@ -1,0 +1,2 @@
+# Flash functions that RAM-resident code may call (one name per line, with the reason).
+# Empty: the platform's RAM routines call nothing. The EC scan module adds its per-scan helpers here.

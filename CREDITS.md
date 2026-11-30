@@ -38,6 +38,9 @@ Our results for the JIS Hybrid were reported back upstream in
 | STM32L0xx HAL/LL drivers | BSD-3-Clause, Copyright 2017 STMicroelectronics |
 | CMSIS device headers for STM32L0 | Apache-2.0, STMicroelectronics / Arm |
 
+The clean-room tree `firmware/` takes FreeRTOS-Kernel (V11.3.3) and TinyUSB (0.21.0) as git submodules under
+`firmware/third_party/`, both MIT, with the copyrights above.
+
 BSD-3-Clause requires binary redistributions to reproduce the copyright notice. Keep these notices with any
 image that leaves this repository.
 
