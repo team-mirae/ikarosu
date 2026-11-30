@@ -98,9 +98,8 @@ static uint32_t le32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-#define QR(a, b, c, d) \
-    a += b; d ^= a; d = ror(d, 16); c += d; b ^= c; b = ror(b, 20); \
-    a += b; d ^= a; d = ror(d, 24); c += d; b ^= c; b = ror(b, 25)
+/* Quarter-round lanes, two rounds per pass: columns then diagonals (a b c d as nibbles). */
+static const uint16_t QI[8] = {0x048c, 0x159d, 0x26ae, 0x37bf, 0x05af, 0x16bc, 0x278d, 0x349e};
 
 void ik_chacha20_xor(const uint8_t key[32], const uint8_t nonce[12], uint8_t *p, size_t n) {
     uint32_t in[16], x[16];
@@ -110,11 +109,13 @@ void ik_chacha20_xor(const uint8_t key[32], const uint8_t nonce[12], uint8_t *p,
     for (int i = 0; i < 3; i++) in[13 + i] = le32(nonce + 4 * i);
     while (n) {
         memcpy(x, in, sizeof x);
-        for (int i = 0; i < 10; i++) {
-            QR(x[0], x[4], x[8], x[12]); QR(x[1], x[5], x[9], x[13]);
-            QR(x[2], x[6], x[10], x[14]); QR(x[3], x[7], x[11], x[15]);
-            QR(x[0], x[5], x[10], x[15]); QR(x[1], x[6], x[11], x[12]);
-            QR(x[2], x[7], x[8], x[13]); QR(x[3], x[4], x[9], x[14]);
+        for (int i = 0; i < 80; i++) {
+            unsigned q = QI[i & 7];
+            uint32_t *a = &x[q >> 12], *b = &x[(q >> 8) & 15], *c = &x[(q >> 4) & 15], *d = &x[q & 15];
+            for (int j = 0; j < 2; j++) {
+                *a += *b; *d = ror(*d ^ *a, j ? 24 : 16);
+                *c += *d; *b = ror(*b ^ *c, j ? 25 : 20);
+            }
         }
         for (int i = 0; i < 64 && n; i++, n--) {
             uint32_t w = x[i / 4] + in[i / 4];

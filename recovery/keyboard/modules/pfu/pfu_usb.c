@@ -601,3 +601,7 @@ void debug_console_write(const char *buf, size_t len) {
 }
 void debug_console_printf(const char *fmt, ...) { (void)fmt; }
 void debug_console_flush(void) {}
+
+/* Built with -nostartfiles (scripts/build.sh): dmk's startup still calls __libc_init_array, and the only
+ * constructor crt would have registered is its own frame_dummy. No C++, no constructors. */
+void __libc_init_array(void) {}

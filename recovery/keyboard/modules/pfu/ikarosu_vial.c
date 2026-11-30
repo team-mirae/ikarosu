@@ -149,13 +149,16 @@ bool ikarosu_vial_gate(const uint8_t *request, uint8_t *response) {
         if (request[1] == 0x05) { /* status: the unlock keys, as {row, col}: A {0,3}, S {0,2}, D {0,4}, F {0,5} */
             static const uint8_t keys[8] = {0, 3, 0, 2, 0, 4, 0, 5};
             memcpy(&response[2], keys, sizeof keys);
-            /* ikarosu: seconds of the unlock left (bytes 30-31, after Vial's key list), for the remap app */
+            /* ikarosu: seconds of the unlock left, for the remap app. Bytes 2-31 are all Vial's: 15 {row, col}
+             * pairs, and Vial shows every pair without a 0xFF as a key to hold. So the two bytes go in the pairs
+             * {0xFF, high} (bytes 28-29) and {0xFF, low} (30-31), which Vial skips. (Up to 2d29571 they were bytes
+             * 30-31 as {high, low}: Vial highlighted matrix {0,0}, Control, while locked.) */
             uint32_t left = 0;
             if (unlocked()) {
                 uint32_t idle = (uint32_t)((xTaskGetTickCount() - s_last_write) * portTICK_PERIOD_MS);
                 left = idle < VIAL_IDLE_LOCK_MS ? (VIAL_IDLE_LOCK_MS - idle) / 1000U : 0;
             }
-            response[30] = (uint8_t)(left >> 8);
+            response[29] = (uint8_t)(left >> 8);
             response[31] = (uint8_t)left;
         } else if (request[1] == 0x07) {
             uint32_t held = ikarosu_presence_held_ms();

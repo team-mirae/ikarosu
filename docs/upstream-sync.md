@@ -10,6 +10,24 @@ work or undo a decision.
 | `70b61f74` + `2acaaefe` | `da691a4e`, `e33e61df` | **Ported** (2026-11-28): `patches/0008-ikarosu-remote-wakeup.patch` + `recovery/keyboard/modules/pfu/pfu_usb.c` | Remote wakeup and sensor power while USB is suspended |
 | `b209eb96` | `22dca113` | **Departed: not ported, on purpose** | JIS geometry in VIA and the generated Vial layout |
 | `f0b2e49c` | not taken | n/a | GitHub issue/PR templates and triage workflow (not a fix) |
+| `3d7fbcaa` | merged (`226c3fc8`) | **Ported** (2026-12-01): `patches/0014` | Flash prefetch buffer on |
+| `ad14041d` | merged | **Ported**: `patches/0014` (also the JIS `populated[]` table) | Scan tables in SRAM for the RAM-resident scanner |
+| `a750efb9` | merged | **Ported**: `patches/0014` | Multiplexer address computed, no table |
+| `4a7b8176` | merged | **Ported**: `patches/0014` (23 entries checked against `keys.h`) | One consumer-keycode table for Vial |
+| `79aa9efa` | merged | **Ported**: `patches/0014` | No FreeRTOS mutexes on the L072 |
+| `75a6429c` | merged | **Ported, changed**: `patches/0014`, endpoint table 7 (not 6), queue unchanged | TinyUSB table sizes |
+| `86fba293`, `1afeba47`, `e2f6cee6` | merged | **Deferred** | Scan timing (shorter discharge and settle, overlapped ADC check, idle short-circuit) |
+| `8f83a596`, `e4ef9689`, `f3a5d2bd` | merged | **Departed: not ported, on purpose** | SW1 "paranoid mode" |
+| `633d6f57` | merged | **Not ported** | DF/TO layer keys; replaces the HHKB system selectors |
+| `8bedc953` | merged | **Not ported** | Shared layout table, legacy settings migration removed (compact storage) |
+| `b686226b` | merged | **Not ported** | Key processing and indicator streamlining (touches `indicators_system.c`, which `patches/0011` changes) |
+| `f82e9d8b` | merged | n/a: the pinned tree has no L072 enumeration clamp | Battery USB-task cadence |
+| `802509ac` | merged | n/a: the pinned tree has no VIA id 65 | Rapid-trigger bottom dead zone over VIA |
+| `ab26e014` | merged | n/a: no SOF lock in the pinned tree | SOF-lock divide out of the ISR |
+| `f1ceb4de` | merged | n/a: split/SPI/RGB drivers only | Mutexes kept for driver builds |
+| `b1a9da07`, `f1bdbda8`, `3d26b689` | merged | n/a: diagnostics we don't build | ADC scan-phase diagnostics |
+| `da763dd7`, `866126fb`, `129a8fb1`, `83acc8ee`, `2346ac9c`, `c3569af2` | merged | n/a | WebHID flasher, USB/TinyUSB/FreeRTOS refactors, test harness changes |
+| the rest of the 72 (`efed36ee..226c3fc8`) | merged | n/a | Docs, formatting, the web editor and DIA configurator, other keyboards (nizkoteno, kabarga, le_capybara), analog fixes for other boards |
 
 ## Ported: remote wakeup (`70b61f74`)
 
@@ -43,6 +61,24 @@ Upstream's fix also makes dmk's CMake derive the embedded Vial definition from t
 has only `vial.json`. **When the dmk pin is bumped past `b209eb96`, the HHKB branch of
 `dmk_core/CMakeLists.txt` must be patched back to embed `vial.json` directly** (a new patch in `patches/`);
 don't add a `via.json` to make the error go away, and don't switch to dmk's `keyboards/hhkb/via.json`.
+
+## 2026-12-01: upstream `dev` at `60f49591` (72 commits)
+
+Merged whole into team-mirae/dmk `dev` as `226c3fc8` (two conflicts, both upstream's formatter next to our tide
+code). ikarosu's pin (`4a83f9da`, on upstream `main`) is 168 commits behind upstream `dev`.
+
+- **Ported (`patches/0014`):** the six savings above, measured: main 57,044 → 56,612 B. `75a6429c` sizes
+  TinyUSB's endpoint table for dmk's interfaces (highest endpoint 5); ours reach 6 (Vial OUT 0x06 in the main
+  build), so 7. Its event queue cut (16 → 8) assumes upstream's 2 ms USB-task wake, which the pinned tree lacks.
+- **Deferred:** the three scan-timing changes alter what the calibration was taken with. Each needs its own flash
+  and an every-key and calibration check.
+- **Departed: SW1 paranoid mode.** With SW1 ON at boot only the keyboard interface is shown: no PFU channel
+  (no `ikarosu flash`/E0, no tide), no Vial. ikarosu units run with SW1 ON. **A pin bump past `8f83a596` needs a
+  patch that turns it off** (or moves it to a switch we don't use).
+- **Not ported:** DF/TO (`633d6f57`) would redo `patches/0011`'s system-selector change; compact-storage and
+  key-processing refactors don't apply to how ikarosu stores and sends keys.
+
+Verified on hardware (2026-12-01, docs/hardware-log.md): the test keyboard with 0014 and 0015, every key works.
 
 ## Found in dmk while working on ikarosu (not reported yet)
 

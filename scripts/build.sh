@@ -23,6 +23,8 @@ VARIANT="${IKAROSU_VARIANT:-recovery}"
 # IKAROSU_TRIM (patches/0011): no FreeRTOS heap, no debug-print strings, compact Vial storage without a RAM
 # snapshot, no Sys 1/2 layer selector. HHKB Professional HYBRID only (docs/optimization.md).
 # IKAROSU_PRESENCE: the presence chord (A S D F held 2 s) gates E0, tide pairing and Vial writes (docs/presence.md).
+# LTO and no C runtime start files (size audit, docs/optimization.md): the .RamFunc files stay out of LTO
+# (patches/0015), and an empty __libc_init_array stands in for crt's (pfu_usb.c).
 DEFINES="HHKB_HYBRID,HHKB_JIS,IKAROSU_NO_SLEEP,IKAROSU_TRIM,IKAROSU_PRESENCE"
 case "$VARIANT" in
   recovery)
@@ -115,14 +117,18 @@ docker run --rm -e DEFINES="$DEFINES" -v "$ROOT":/src -w /src ikarosu-toolchain 
   B=/src/build/cmake
   rm -rf "$B"
   cmake -G "Unix Makefiles" -S /src/build/dmk -B "$B" -DKEYBOARD=hhkb -DKEYBOARD_DIR=/src/build/keyboard \
-        -DMCU=stm32l072 -DCMAKE_BUILD_TYPE=MinSizeRel -DDEFINE="$DEFINES" >/dev/null
+        -DMCU=stm32l072 -DCMAKE_BUILD_TYPE=MinSizeRel -DDEFINE="$DEFINES" \
+        -DCMAKE_C_FLAGS="-flto" -DCMAKE_EXE_LINKER_FLAGS="-flto -nostartfiles" >/dev/null
   cmake --build "$B" -j"$(nproc)" > /src/build/build.log 2>&1 || { grep -E "error|undefined" /src/build/build.log | sort -u | head -40; exit 1; }
   grep -E "warning:" /src/build/build.log | sort -u || true
   ELF=$(ls "$B"/dmk_*stm32l072* | grep -v "\.bin$" | head -1)
   cp "$ELF.bin" /src/build/ikarosu-recovery-bank2.bin
   cp "$ELF" /src/build/ikarosu-recovery-bank2.elf
   arm-none-eabi-size "$ELF"
+  arm-none-eabi-objdump -D -j .data "$ELF" > /src/build/ramfunc.dis
+  arm-none-eabi-readelf -sW "$ELF" > /src/build/ramfunc.syms
 '
+python3 "$ROOT/scripts/check_ramfunc.py" "$OUT/ramfunc.dis" "$OUT/ramfunc.syms"
 if [[ "$NAME$SUFFIX" != ikarosu-recovery ]]; then  # keep variants and override builds apart from the default image
   mv "$OUT/ikarosu-recovery-bank2.bin" "$OUT/${NAME}${SUFFIX}-bank2.bin"
   mv "$OUT/ikarosu-recovery-bank2.elf" "$OUT/${NAME}${SUFFIX}-bank2.elf"

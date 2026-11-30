@@ -400,3 +400,12 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   pair → Forget → pair again in bada (`dev-tide-v2`) should reuse the same slot.
 - 2026-12-01: tide v2.1 on the test keyboard with bada `dev-tide-v2` (installed): erase all (chord) → pair → slot 0
   → Forget (unpair one, no chord) → pair again → **slot 0** again. Forget frees the slot.
+- 2026-12-01: `patches/0014` (upstream dmk savings: flash prefetch, scan tables in SRAM, computed mux address,
+  shared Vial consumer table, no FreeRTOS mutexes, TinyUSB endpoint table 7) on `34183b7`, main, Bank 2 56,612 B,
+  installed on the test keyboard (chord); bada's tide link paused during the install. Back as A2.00, same serial.
+  Pending: every-key and calibration check, media keys in Vial, tide session.
+- 2026-12-01: size-audit build (patches 0014 + 0015, LTO without the .RamFunc files, -nostartfiles, smaller
+  ChaCha20, Vial unlock-status fix) on `34183b7` (dirty), main, Bank 2 45,492 B, installed on the test keyboard
+  (chord); bada's tide link paused during the install. Back as A2.00, same serial. Pending: every-key and
+  calibration check, Vial unlock shows only A S D F, media keys in Vial, tide session.
+  User: **every key works** (keyboard-health-check).

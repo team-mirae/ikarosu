@@ -1,0 +1,82 @@
+ikarosu: size audit (2026-12-01, docs/optimization.md): no actuation curve and no scan-loop debug feed under
+IKAROSU_TRIM; the .RamFunc files (scan, rapid trigger, DIP switch, gpio) stay out of LTO, and the scan files use long calls.
+
+diff --git a/dmk_core/features/ec_curve.c b/dmk_core/features/ec_curve.c
+index 41179b4..8be4f10 100644
+--- a/dmk_core/features/ec_curve.c
++++ b/dmk_core/features/ec_curve.c
+@@ -7,7 +7,9 @@ uint8_t ec_curve_settings[EC_CURVE_FIELDS] = {0, 15, 50, 80, 40, 10};
+ const uint16_t *ec_curve_lut;
+ uint32_t ec_curve_revision;
+ const char *ec_curve_status = "Disabled";
++#ifndef IKAROSU_TRIM
+ static uint16_t s_curve[126];
++#endif
+ 
+ static void disable_curve(const char *status) {
+     taskENTER_CRITICAL();
+@@ -33,12 +35,20 @@ bool ec_curve_set(uint8_t id, uint8_t value) {
+     return true;
+ }
+ 
++#ifndef IKAROSU_TRIM
+ static float edge(float h0, float h1, float d0, float d1) {
+     float slope = ((2.0f * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+     return slope > 0.0f ? slope : 0.0f;
+ }
+ 
++#endif
++
+ void ec_curve_rebuild(void) {
++#ifdef IKAROSU_TRIM
++    /* ikarosu: no actuation curve. Nothing in ikarosu can switch it on (no VIA controls), and its float math pulls
++     * in ~4.4 KB of soft-float. The settings bytes still load and save unchanged (docs/optimization.md). */
++    disable_curve("Disabled");
++#else
+     static uint8_t applied[EC_CURVE_FIELDS];
+     if (memcmp(applied, ec_curve_settings, sizeof(applied)) == 0) return;
+     memcpy(applied, ec_curve_settings, sizeof(applied));
+@@ -95,4 +105,5 @@ void ec_curve_rebuild(void) {
+     ++ec_curve_revision;
+     taskEXIT_CRITICAL();
+     ec_curve_status = "Active";
++#endif
+ }
+diff --git a/keyboards/hhkb/modules/dip_switch/module.cmake b/keyboards/hhkb/modules/dip_switch/module.cmake
+index fcc8990..03c5fba 100644
+--- a/keyboards/hhkb/modules/dip_switch/module.cmake
++++ b/keyboards/hhkb/modules/dip_switch/module.cmake
+@@ -1 +1,2 @@
+ target_sources(${TARGET_NAME} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/dip_switch.c")
++set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/dip_switch.c" PROPERTIES COMPILE_OPTIONS "-fno-lto") # .RamFunc
+diff --git a/keyboards/hhkb/modules/ec/classic_matrix.c b/keyboards/hhkb/modules/ec/classic_matrix.c
+index 40b475b..d43506b 100644
+--- a/keyboards/hhkb/modules/ec/classic_matrix.c
++++ b/keyboards/hhkb/modules/ec/classic_matrix.c
+@@ -184,7 +184,12 @@ bool hhkb_matrix_scan_raw(matrix_row_t current_matrix[]) {
+     if (scan_cfg.act_pm > max_travel) scan_cfg.act_pm = max_travel;
+     if (scan_cfg.press_pm > max_travel) scan_cfg.press_pm = max_travel;
+     if (scan_cfg.release_pm > max_travel) scan_cfg.release_pm = max_travel;
++#ifdef IKAROSU_TRIM
++    const bool debug_topre = false; /* ikarosu: nothing reads the debug feed (no console); a flag left in EEPROM
++                                     * would only cost scan time */
++#else
+     bool debug_topre = hhkb_get_debug_flag(DEBUG_FLAG_TOPRE);
++#endif
+ 
+     for (uint8_t col = 0; col < MATRIX_COLS; col++) {
+         rt_key_t *col_keys = s_rt_keys[col];
+diff --git a/keyboards/hhkb/modules/ec/module.cmake b/keyboards/hhkb/modules/ec/module.cmake
+index da26c2a..2ccaa34 100644
+--- a/keyboards/hhkb/modules/ec/module.cmake
++++ b/keyboards/hhkb/modules/ec/module.cmake
+@@ -5,3 +5,9 @@ target_sources(${TARGET_NAME} PRIVATE
+     "${CMAKE_CURRENT_LIST_DIR}/matrix.c"
+     "${CMAKE_CURRENT_LIST_DIR}/rapid_trigger.c"
+ )
++# ikarosu: the build uses LTO (scripts/build.sh); files with RAM-resident (.RamFunc) code stay out of it, so LTO
++# can't inline flash helpers into them or move what they call into flash. The scan files also use long calls, so
++# their calls into flash need no veneers. scripts/build.sh checks that RAM code calls nothing in flash.
++set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/classic_matrix.c" "${CMAKE_CURRENT_LIST_DIR}/rapid_trigger.c"
++    PROPERTIES COMPILE_OPTIONS "-fno-lto;-mlong-calls")
++set_source_files_properties("${DMK_ROOT}/dmk_core/drivers/gpio.c" PROPERTIES COMPILE_OPTIONS "-fno-lto")

@@ -429,7 +429,9 @@ async function refreshLease() {
   if (!dev) { $("lease").textContent = ""; return; }
   try {
     const r = await request([0xfe, 0x05]);
-    const left = (r[30] << 8) | r[31];
+    // Seconds left: {0xFF, high} {0xFF, low} in Vial's last two key pairs (bytes 28-31), so Vial skips them;
+    // builds up to 2d29571 sent {high, low} in bytes 30-31.
+    const left = r[30] === 0xff ? (r[29] << 8) | r[31] : (r[30] << 8) | r[31];
     $("lease").textContent = r[0] === 1
       ? `Unlocked: ${Math.ceil(left / 60)} min left without a hold for ordinary keys (Fn/layer/Bluetooth/system keys always ask).`
       : "Locked: sending asks you to hold A S D F.";
