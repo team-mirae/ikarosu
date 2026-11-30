@@ -153,12 +153,15 @@ the code alone.
 ## Decided
 
 - Credits live in `CREDITS.md`; binary releases carry no notice files (see Phase 5 for the MIT caveat).
+- **Strict clean room** (2026-12-01), for performance as much as licensing: dmk is general, ikarosu is
+  hardware-specific. Spec writers read dmk; implementers never do (separate people or agents, briefs that forbid
+  `third_party/dmk`, `patches/` and dmk's repositories). Specs describe what the HHKB Professional HYBRID JIS
+  must do, not how dmk does it, so the implementation can be built for this one board.
+- **The new tree is `firmware/`.**
+- **The recovery variant stays as it is** (built from dmk with `patches/`) until the new firmware has been proven
+  reliable on hardware. It is the fallback during the whole rollout; it moves to the new tree last, if at all.
 
 ## Open decisions for the user
 
-- How strict the clean room is: separate people/agents per role (as above), or specs and code by the same
-  agent with the spec written first.
 - Whether Phase 1 takes upstream's scan-timing changes into the reference, or the reference stays at today's
   timing.
-- Name and place of the new tree (`firmware/` proposed).
-- Keep the `recovery` variant in the new tree, or only `main`.
