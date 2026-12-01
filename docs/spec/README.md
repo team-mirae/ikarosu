@@ -161,6 +161,8 @@ From hardware, added 2026-12-01 after the hardware failure:
 - ec-scan.md 8: the op-amp warm-up value (sweep with the 0xF0 diagnostic on the test keyboard).
 
 Policy, settled (2026-12-01):
+- No watchdog (user decision): a hang on battery needs a power cycle, which clears the radio record. Battery use
+  is a lower priority.
 - hybrid.md 4: the output (USB or Bluetooth) changes only on the user's keys, never on power changes; stored in the
   settings record; on battery with USB output nothing is typed.
 - usb.md 6: the 0xF0 diagnostic is in every build and answered only while DIP SW5 is ON (dip.md).
