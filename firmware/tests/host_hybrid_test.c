@@ -855,18 +855,33 @@ static void test_writer(void)
         settings_writer_service(&w, &io, T);
     }
     CHECK(ee_writes == 0 && w.dropped == 2, "zero magic with data: never written");
-    /* A record whose version byte was damaged (JIS magic, version != 2, curve bytes set) is not writable
-     * (eeprom.md writable check): such a save is dropped. firmware/QUESTIONS.md H8. */
+    /* A record whose version byte was damaged (JIS magic, version != 2, curve bytes set) is rewritten whole by
+     * the next profile save, with a valid CRC (eeprom.md writable check, decided 2026-12-01; QUESTIONS.md H8). */
     memset(ee, 0, sizeof ee);
     settings_record_build(&g_settings, ee);
     ee[4] = 0xEE;
+    ee[6] ^= 0x5A; /* the CRC no longer matches either */
+    {
+        settings_t chk;
+        CHECK(!settings_parse(&chk, ee), "damaged record fails the load check");
+    }
     unsigned dropped = w.dropped;
+    settings_record_set_last_profile((uint8_t)((g_settings.last_profile + 1u) & 3u));
     settings_writer_mark(&w, T);
     ee_writes = 0;
     for (uint32_t e = T + 1000; T < e; T++) {
         settings_writer_service(&w, &io, T);
     }
-    CHECK(ee_writes == 0 && w.dropped == dropped + 1, "damaged version byte: never rewritten");
+    settings_record_build(&g_settings, want);
+    CHECK(w.dropped == dropped && ee_writes > 0 && memcmp(ee, want, sizeof want) == 0,
+          "damaged version byte: rewritten whole by the next profile save");
+    {
+        settings_t chk;
+        uint16_t crc = (uint16_t)(ee[6] | (ee[7] << 8));
+        CHECK(ee[4] == 2 && crc == settings_crc16(ee + 8, SETTINGS_RECORD_SIZE - 8) && settings_parse(&chk, ee) &&
+                  chk.last_profile == g_settings.last_profile,
+              "rewritten record: version 2, valid CRC, loads with the saved profile");
+    }
 
     /* A change during a save: a second save follows */
     memset(ee, 0, sizeof ee);

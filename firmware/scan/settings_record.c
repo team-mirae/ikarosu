@@ -273,21 +273,17 @@ void settings_record_build(const settings_t *s, uint8_t out[SETTINGS_RECORD_SIZE
 
 bool settings_record_writable(const uint8_t cur[SETTINGS_RECORD_SIZE])
 {
+    /* eeprom.md "Save": JIS magic -> always writable, whatever the version and the other bytes (a record damaged
+     * by a failed write or a power loss is rewritten whole); magic 0 -> only an all-zero area; anything else
+     * (ANSI records, foreign data) -> never. */
     uint32_t magic = rd32(cur, OFF_MAGIC);
-    if (!(magic == SETTINGS_RECORD_MAGIC && cur[OFF_VERSION] == SETTINGS_RECORD_VERSION)) {
-        for (unsigned i = OFF_CURVE; i < SETTINGS_RECORD_SIZE; i++) {
-            if (cur[i] != 0u) {
-                return false;
-            }
-        }
-    }
     if (magic == SETTINGS_RECORD_MAGIC) {
         return true;
     }
     if (magic != 0u) {
         return false;
     }
-    for (unsigned i = 0; i < SETTINGS_RECORD_SIZE; i++) {
+    for (unsigned i = 4u; i < SETTINGS_RECORD_SIZE; i++) {
         if (cur[i] != 0u) {
             return false;
         }

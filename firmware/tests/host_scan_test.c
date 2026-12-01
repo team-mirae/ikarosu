@@ -772,9 +772,12 @@ static void test_settings_record(void)
     cur[1] = 0x4A;
     cur[4] = 1;
     cur[330] = 1;
-    CHECK(!settings_record_writable(cur), "JIS v1 with byte 330 set -> not writable");
+    CHECK(settings_record_writable(cur), "JIS v1 with byte 330 set -> writable (reference: not)");
     cur[330] = 0;
     CHECK(settings_record_writable(cur), "JIS v1, tail zero -> writable");
+    memset(cur, 0xFF, sizeof cur);
+    cur[0] = 0x45; cur[1] = 0x4A; cur[2] = 0x4B; cur[3] = 0x48;
+    CHECK(settings_record_writable(cur), "JIS magic, version 0xFF, all other bytes 0xFF -> writable");
     settings_record_build(&s, cur);
     CHECK(settings_record_writable(cur), "our record -> writable");
     memset(cur, 0, sizeof cur);

@@ -256,6 +256,9 @@ H8. **Settings writer details.** The 1 ms after each written word is enforced as
     so the profile is never saved again (and the boot uses defaults). eeprom.md's "the next save rewrites it, since
     the magic still matches" assumes the version survives. Question: allow a rewrite whenever the magic is JIS?
     Cost: 342 B snapshot + 336 B image buffer of RAM (static, USB task).
+    **Settled** by the spec (eeprom.md "Save", writable check, decided 2026-12-01): a record with the JIS magic is
+    always writable, whatever its version and other bytes, so a damaged record is rewritten whole by the next save.
+    `settings_record_writable` does so; test vector 5 and a host test of the damaged-version rewrite cover it.
 
 H9. **Power source -> USB without manual Bluetooth** (5.7 step 1): the released packets are queued and idle is
     requested only if no control request is pending (the spec doesn't say "replace"; replacing could cut an

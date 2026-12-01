@@ -97,8 +97,8 @@ bool settings_record_load(void);
 /* Build the 336-byte record image the main variant writes, from `s` (eeprom.md "Save"): CRC included. */
 void settings_record_build(const settings_t *s, uint8_t out[SETTINGS_RECORD_SIZE]);
 
-/* eeprom.md "Save", writable check on the record currently stored: only ikarosu's own record (JIS magic,
- * version 2), or a JIS-magic record of another version / an all-zero area with bytes 324-335 all zero. */
+/* eeprom.md "Save", writable check on the record currently stored: any record with the JIS magic (whatever its
+ * version and other bytes, so a damaged record is rewritten whole), or an all-zero area. Never anything else. */
 bool settings_record_writable(const uint8_t cur[SETTINGS_RECORD_SIZE]);
 
 /* Hybrid module: the selected Bluetooth profile (0-3). Returns true when it differs from the stored value,

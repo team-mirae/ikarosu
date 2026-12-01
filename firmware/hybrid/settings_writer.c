@@ -33,7 +33,7 @@ static bool start(settings_writer_t *w, const settings_writer_io_t *io)
         w->image[4u * i + 3u] = (uint8_t)(v >> 24);
     }
     if (!settings_record_writable(w->image)) {
-        w->dropped++; /* foreign or other-model data: never written */
+        w->dropped++; /* ANSI record or foreign data: never written (a JIS record, even damaged, is) */
         return false;
     }
     io->snapshot(&s_snap);
