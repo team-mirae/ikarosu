@@ -182,9 +182,12 @@ request is already pending. Otherwise:
 ### 5.6 Attention line (PB6)
 
 When the radio has said hello and there is something to fetch (input queue not empty, a control request pending, or
-a battery report pending), the link service pulls PB6 low for 500 us (a busy wait) and releases it high.
-Deliberate difference from the reference: its microsecond delay loop is miscalibrated (it assumes 4 cycles per pass
-and takes about 13), so its pulse is about 1.6 ms at both 4 and 32 MHz. Rate limit: at most one pulse per 5 ms for
+a battery report pending), the link service pulls PB6 low for the attention pulse length (a busy wait) and releases
+it high. The pulse length is a build setting, default **1600 µs**, timed with a timer (not a loop count), at both 4
+and 32 MHz. Revised 2026-12-01 after the first battery test (the radio link stalled; cause unknown): the reference's
+pulse is about 1.6 ms (its microsecond loop is miscalibrated: it assumes 4 cycles per pass and takes about 13), and
+the radio is only known to accept that length, so the default matches it. An earlier revision of this spec asked
+for a true 500 µs; that is now one value of the build setting, to be tried on hardware (open questions). Rate limit: at most one pulse per 5 ms for
 the first 5 pulses since the back-off was last reset, then at most one per 100 ms. The back-off is reset by any byte
 from the radio, by every packet queued, and by every new control request. The service runs on every matrix-task pass (each scan: 1 ms on USB power, 11 ms on battery),
 in the waits of the power-off and toggle procedures (every 1 ms), and in soft-OFF.
@@ -546,3 +549,7 @@ reset unless said otherwise: on battery, last-used profile 0, nothing pressed.
    timing, or should it be a timer/one-pulse output?
 10. Should the indicator flags, short/long actions and deep minutes stay configurable (EEPROM record) or become
     fixed constants in the new firmware, given no ikarosu interface writes them?
+- First battery test (2026-12-01): the Mac's log shows the radio bonded and connected with firmware/ on USB and at
+  the start of the battery test, then a supervision timeout about 2.5 min in (the radio stopped answering), a
+  reconnect, and the keyboard hung. Keys never reached the Mac over Bluetooth. Measure with the radio record
+  (usb.md 7.5 sub 0x05) and the attention-pulse setting (5.6) before changing link behaviour.

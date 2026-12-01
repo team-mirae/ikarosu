@@ -64,6 +64,9 @@ Bugs and accidents of the reference, now requirements in the specs.
 - indicators.md: blinks get their full phase lengths (the key task wakes at each blink edge); LEDs are refreshed
   at once on USB mount and resume.
 
+- hybrid.md 5.6, usb.md 7.5 sub 0x05 (2026-12-01, after the first battery test): the attention pulse defaults to the
+  reference's ~1.6 ms again (a build setting; 500 µs is a value to try); a radio record that survives resets.
+
 ## Later
 
 Changes to intended behaviour or new features, after the first build has passed on hardware. Format: spec: what

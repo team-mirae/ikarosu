@@ -371,6 +371,43 @@ Scan timing (sub 0x04), 4 MHz ticks (4 per µs) unless stated, from ec-scan.md "
 | 20 | 1 = on battery power, 0 = USB |
 | 21 | effective scan-rate index (ec-scan.md) |
 
+Radio record (sub 0x05, added 2026-12-01 after the first battery test, where the radio link stalled and nothing
+on the keyboard could show why). The radio link keeps a record that **survives a reset** (watchdog, fault, the MCU
+reset when USB power returns after OFF on battery; not a power loss): it lives in a RAM area the startup code does
+not clear, with a magic word and a CRC-16/CCITT-FALSE over the record; a bad magic or CRC at boot clears it and
+counts nothing else. Sub 0x03 (reset) also clears it. Counters saturate at their maximum. Reply data, after the
+status byte, 56 bytes:
+
+| Bytes | Value |
+|---|---|
+| 0 | record version, 1 |
+| 1 | resets survived since the record was cleared (saturating u8) |
+| 2 | reset cause of the latest boot (platform.md reset-cause codes) |
+| 3 | power at the latest event: 1 battery, 0 USB |
+| 4–7 | bytes received from the radio, u32 |
+| 8–9 | complete exchanges (a request polled and answered), u16 |
+| 10–11 | attention pulses sent, u16 |
+| 12–13 | attention requests suppressed by the rate limit, u16 |
+| 14–15 | exchanges abandoned by a timeout (any link timeout in hybrid.md), u16 |
+| 16–17 | SPI overruns and framing errors, u16 |
+| 18–19 | input-queue overflows (resyncs), u16 |
+| 20–21 | key packets queued for the radio, u16 |
+| 22–23 | key packets fetched by the radio, u16 |
+| 24 | last command sent (hybrid.md command byte), 0 if none |
+| 25 | last notification received (hybrid.md 0x83 subcode), 0 if none |
+| 26 | link state: 0 no hello yet, 1 idle, 2 request pending, 3 request polled, 4 reply in progress |
+| 27 | output: 0 USB, 1 Bluetooth |
+| 28 | active profile slot 0-3, 0xFF none |
+| 29 | flags: bit 0 pairing, bit 1 connected, bit 2 OFF, bit 3 STOP entered at least once, bit 4 radio said hello |
+| 30–31 | milliseconds since the last byte from the radio at the time of the reset or the request, saturating u16 |
+| 32–55 | the last 8 events, oldest first, 3 bytes each: event code, then 16-bit milliseconds since boot (wrapping) |
+
+Event codes: 1 hello, 2 command sent, 3 reply complete, 4 notification, 5 attention pulse, 6 timeout, 7 overrun,
+8 queue overflow, 9 output change, 10 power-source change, 11 OFF entered, 12 STOP entered, 13 wake, 14 reset seen.
+
+Sub 0x05 is gated by SW5 like the rest of 0xF0. The record is written in both variants whether SW5 is ON or not
+(it is the only evidence after a hang), but only read out with SW5 ON.
+
 Compatibility with the old tool: it finds the keyboard by VID 0x04FE, PID 0x0022, usage page 0xFF00, usage 0x01
 and the serial in the 0x02 reply (bytes 30–45), so it needs the stock USB identity (no identity override); it
 uses sub 0x01 at 0x1000, 0x1100, 0x1200 (256 bytes each, in pieces of at most 58) and 0x1300 (0x40 bytes), sub
