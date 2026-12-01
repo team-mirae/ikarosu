@@ -453,3 +453,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   keys were down (6-key rollover over Bluetooth, the 7th evicts the oldest, as stock). User: Fn+Ctrl+0 back to
   USB (nothing typed when unplugged), the power button on battery (off and wake), and the pairing blink speed all
   tested. Back on USB, batteries out.
+- 2026-12-01: firmware/ with no rapid trigger, the 1.25 ms scan period and per-key chatter counters, bound,
+  installed on the test keyboard (SW1 bypass, batteries out); tide paused during the install. Back as A2.00, same
+  serial; pass 1017 µs within the 1250 µs period, warm-up min 107 µs, no ADC errors. Counters cleared for a day of
+  normal typing (SW5 ON), then `calib.py chatter` (the user saw occasional drops/doubles on the dmk builds).
