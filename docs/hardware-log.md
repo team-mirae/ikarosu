@@ -457,3 +457,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   installed on the test keyboard (SW1 bypass, batteries out); tide paused during the install. Back as A2.00, same
   serial; pass 1017 µs within the 1250 µs period, warm-up min 107 µs, no ADC errors. Counters cleared for a day of
   normal typing (SW5 ON), then `calib.py chatter` (the user saw occasional drops/doubles on the dmk builds).
+- 2026-12-01: same build (no rapid trigger, 1.25 ms scan period, chatter counters), USB: **waking the computer
+  after a long idle works**. The Mac slept and the USB bus suspended; a key press woke it (USB remote wakeup), and
+  typing resumed normally after the wake.
