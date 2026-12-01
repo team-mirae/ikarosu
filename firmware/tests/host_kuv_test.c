@@ -237,6 +237,15 @@ void scan_diag_timing(uint8_t out[22])
         out[i] = (uint8_t)(0xA0 + i);
     }
 }
+/* The hybrid module's side of 0xF0 (hybrid/radio_record.c; its own tests are in host_hybrid_test.c). */
+static int g_radio_clears;
+void hyb_diag_radio_record(uint8_t out[56])
+{
+    for (unsigned i = 0; i < 56; i++) {
+        out[i] = (uint8_t)(0x40 + i);
+    }
+}
+void hyb_diag_radio_clear(void) { g_radio_clears++; }
 bool pfu_hook_ep_ready(void) { return g_mounted && hidc_ready(ITF_VENDOR); }
 bool pfu_hook_send(const uint8_t report[64]) { return hidc_send(ITF_VENDOR, report, 64); }
 

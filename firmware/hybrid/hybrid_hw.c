@@ -11,6 +11,7 @@
 #include "hybrid_link.h"
 #include "hybrid_logic.h"
 #include "platform.h"
+#include "radio_record.h"
 #include "scan.h"
 #include "stm32l072_regs.h"
 
@@ -91,7 +92,10 @@ bool hyb_spi_busy(void) { return (SPI1->SR & SPI_SR_BSY) != 0u; }
 
 void SPI1_IRQHandler(void)
 {
-    uint32_t sr = SPI1->SR;
+    uint32_t sr = SPI1->SR; /* this read also clears FRE */
+    if (sr & (SPI_SR_OVR | SPI_SR_FRE)) {
+        link_spi_error(&g_link, (uint32_t)xTaskGetTickCountFromISR()); /* radio record */
+    }
     if (sr & SPI_SR_OVR) {
         (void)SPI_DR8(SPI1); /* overrun: data then status clears it; the byte is discarded */
         (void)SPI1->SR;
@@ -132,19 +136,36 @@ void LPTIM1_IRQHandler(void) { LPTIM1->ICR = LPTIM_ICR_ARRMCF; }
 
 /* ---- attention pulse (5.6) -------------------------------------------------------------------------------- */
 
+static uint32_t tim2_count(void) { return TIM2->CNT; }
+static uint32_t systick_count(void) { return SYSTICK->CVR; }
+
+/* HYB_ATTN_PULSE_US (default 1600 µs, build setting) timed by a timer at either core clock: TIM2 (4 ticks per µs
+ * at 4 and 32 MHz, its prescaler follows the clock), or SysTick at the core clock if the scan timer is not
+ * counting (not expected). Host-tested through hybrid_logic.c at both clocks. */
 void hyb_attention_pulse(void)
 {
     gpio_low(GPIOB, HYB_PB_ATTN);
     if (TIM2->CR1 & TIM_CR1_CEN) {
-        uint16_t t0 = (uint16_t)TIM2->CNT; /* 4 ticks per µs at either core clock (ec-scan.md) */
-        while ((uint16_t)((uint16_t)TIM2->CNT - t0) < 2000u + 1u) {
-        }
-    } else {
-        /* Scan timer not running (not expected): >= 4 cycles per pass, so this is >= 500 µs. */
-        for (volatile uint32_t n = platform_core_clock_hz / 8000u + 1u; n; n--) {
-        }
+        hyb_wait_up16(tim2_count, hyb_attn_tim2_ticks(HYB_ATTN_PULSE_US));
+    } else if (SYSTICK->CSR & SYST_CSR_ENABLE) {
+        hyb_wait_down(systick_count, SYSTICK->RVR, hyb_attn_systick_cycles(platform_core_clock_hz, HYB_ATTN_PULSE_US));
     }
     gpio_high(GPIOB, HYB_PB_ATTN);
+}
+
+/* ---- radio record (usb.md 7.5 sub 0x05) ------------------------------------------------------------------- */
+
+uint32_t rrec_now(void) { return (uint32_t)xTaskGetTickCount(); }
+
+uint32_t hyb_reset_csr(void) { return RCC->CSR; } /* read only: the flags are never cleared (RMVF) */
+
+/* Every reset this firmware makes (platform_reset_why, Default_Handler, reboot) seals the record first. */
+void platform_hook_pre_reset(uint8_t why)
+{
+    uint32_t m = cpu_irq_save();
+    link_record_state(&g_link); /* the link state at the reset */
+    rrec_pre_reset(why, rrec_now());
+    cpu_irq_restore(m);
 }
 
 /* ---- clock switch (3) ------------------------------------------------------------------------------------- */
@@ -260,7 +281,7 @@ static void stop_checks(void)
 {
     IWDG->KR = IWDG_KEY_REFRESH;
     if (!hyb_pin_battery()) {
-        cpu_system_reset(); /* USB power: the bootloader restarts cleanly */
+        platform_reset_why(PLATFORM_RESET_USB_OFF); /* USB power: the bootloader restarts cleanly */
     }
 }
 

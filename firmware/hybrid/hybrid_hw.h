@@ -30,8 +30,12 @@ bool hyb_pin_button(void);
 uint8_t hyb_pin_level(void); /* hyb_battery_level of the live pins */
 bool hyb_spi_busy(void);
 
-/* Attention: PB6 low for 500 µs (busy wait timed by TIM2's 4 MHz count), then high. */
+/* Attention: PB6 low for HYB_ATTN_PULSE_US (hybrid_logic.h; default 1600 µs, build setting), a busy wait timed
+ * by TIM2's 4 MHz count (SysTick if TIM2 is stopped), then high. */
 void hyb_attention_pulse(void);
+
+/* RCC_CSR as found at boot (reset flags, bits 24-31), for the radio record's reset cause. */
+uint32_t hyb_reset_csr(void);
 
 /* Switch the core clock for the power source (hybrid.md 3, platform.md "Battery tree"): one interrupt-masked
  * section with the scan module's ADC/TIM2 hooks, flash latency, SysTick reload. */

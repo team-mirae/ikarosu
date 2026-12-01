@@ -49,7 +49,12 @@ void keys_hook_tide_sync(void)
 #endif
 }
 
-void keys_hook_reset(void) { platform_reboot(); } /* keys.md 12: held keys are not released first */
+/* keys.md 12: held keys are not released first. The radio record is sealed (usb.md 7.5 sub 0x05). */
+void keys_hook_reset(void)
+{
+    platform_hook_pre_reset(PLATFORM_RESET_REBOOT);
+    platform_reboot();
+}
 
 /* ---- presence glue (everyone outside the key engine) ------------------------------------------------- */
 

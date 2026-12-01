@@ -63,6 +63,17 @@ SECTIONS
         _ebss = .;
     } > RAM
 
+    /* Not cleared by the reset handler: survives a reset, not a power loss (usb.md 7.5 sub 0x05, the radio
+     * record, which checks itself with a magic word and a CRC). Bank 1's own RAM use is unknown: firmware/
+     * QUESTIONS.md "radio record 2026-12-01". */
+    .noinit (NOLOAD) : ALIGN(4)
+    {
+        _snoinit = .;
+        *(.noinit .noinit.*)
+        . = ALIGN(4);
+        _enoinit = .;
+    } > RAM
+
     _image_end = LOADADDR(.data) + SIZEOF(.data);
 
     /DISCARD/ :
@@ -72,5 +83,6 @@ SECTIONS
 }
 
 ASSERT(_image_end <= ORIGIN(BANK2) + LENGTH(BANK2), "image does not fit Bank 2 (64 KiB)")
-ASSERT(_ebss + _msp_reserve <= _estack, "less than 2048 B of RAM left for the main stack")
+ASSERT(_enoinit + _msp_reserve <= _estack, "less than 2048 B of RAM left for the main stack")
+ASSERT(_snoinit == _ebss, ".noinit must follow .bss")
 ASSERT(vector_table == ORIGIN(BANK2), "vector table must be at 0x08010000")

@@ -6,6 +6,7 @@
  */
 #include <stdint.h>
 #include "cm0plus.h"
+#include "platform.h"
 #include "stm32l072_regs.h"
 
 extern uint32_t _estack;   /* top of RAM, 0x20005000 */
@@ -82,6 +83,7 @@ __attribute__((section(".isr_vector"), used)) const vector_t vector_table[48] = 
  * which hung). Bank 1 then runs first and starts us again. */
 void Default_Handler(void)
 {
+    platform_hook_pre_reset(PLATFORM_RESET_FAULT); /* the radio record is sealed first (usb.md 7.5 sub 0x05) */
     cpu_system_reset();
 }
 
@@ -123,6 +125,8 @@ static void reset_c(void)
     for (uint32_t *dst = &_sbss; dst < &_ebss;) {
         *dst++ = 0u;
     }
+    /* .noinit (after .bss, linker script) is deliberately left as found: the radio record survives a reset there
+     * (usb.md 7.5 sub 0x05) and checks itself with a magic word and a CRC. */
 
     /* 4. No constructors. 5. main never returns. */
     (void)main();

@@ -28,7 +28,7 @@ warm-up before the first cell, the scan timing and per-key diagnostic records, a
 | `platform/nvm.c` | data-EEPROM byte write |
 | `platform/identity.c` | `IKAROSU\|AHJX01\|<version>\|END` |
 | `platform/libc_min.c` | `memcpy`, `memmove`, `memset`, `memcmp`, `strlen` (no C library is linked) |
-| `platform/stm32l072_bank2.ld` | linker script: Bank 2 64 KiB, SRAM 20 KiB, 2 KiB main-stack reserve asserted |
+| `platform/stm32l072_bank2.ld` | linker script: Bank 2 64 KiB, SRAM 20 KiB, 2 KiB main-stack reserve asserted; `.noinit` after `.bss` (not cleared at reset: the radio record) |
 | `core/FreeRTOSConfig.h` | RTOS configuration per tasks.md |
 | `core/app.h` | the task/queue interface for the next modules |
 | `core/tasks.c` | static task and queue storage, creation order, weak stub task bodies |
@@ -37,11 +37,12 @@ warm-up before the first cell, the scan timing and per-key diagnostic records, a
 | `third_party/FreeRTOS-Kernel` | submodule, V11.3.3 (MIT); port `portable/GCC/ARM_CM0`, unmodified |
 | `third_party/tinyusb` | submodule, 0.21.0 (MIT): device stack, FSDEV driver |
 | `scan/` | EC scan, calibration, the settings record (ec-scan.md, calibration.md, eeprom.md); `scan_ram.c` also holds the op-amp warm-up and the diagnostic records, `scan_diag.c` their read-only views for 0xF0 |
-| `usb/pfu_diag.c/.h` | diagnostic command 0xF0 (usb.md 7.5): framing, the factory-table EEPROM read, kinds 0-7, timing; gated by DIP SW5 in `pfu_channel.c` |
+| `usb/pfu_diag.c/.h` | diagnostic command 0xF0 (usb.md 7.5): framing, the factory-table EEPROM read, kinds 0-7, timing, the radio record (sub 0x05); gated by DIP SW5 in `pfu_channel.c` |
 | `keys/`, `usb/`, `vial/` | key processing, LEDs, presence chord; USB, PFU vendor channel, tide; Vial (keys.md, usb.md, vial.md) |
 | `hybrid/hybrid_link.c/.h` | the radio link at the wire level: SPI byte protocol, packets, queue, notifications, control requests, attention back-off (hybrid.md 5); pure, host-tested |
 | `hybrid/hybrid_logic.c/.h` | battery level and report rule, power button (ON, soft-OFF, STOP ticks), LED overrides and period (hybrid.md 6, 8-10, 12); pure |
-| `hybrid/hybrid_hw.c/.h` | pins, SPI1 slave + its IRQ (priority 0), attention pulse (500 µs on TIM2's count), clock switch, wake IRQs, STOP with LPTIM1 (priority 3) |
+| `hybrid/hybrid_hw.c/.h` | pins, SPI1 slave + its IRQ (priority 0), attention pulse (`HYB_ATTN_PULSE_US`, default 1600 µs, on TIM2's count), clock switch, wake IRQs, STOP with LPTIM1 (priority 3), the pre-reset seal of the radio record |
+| `hybrid/radio_record.c/.h` | the radio record (usb.md 7.5 sub 0x05): counters, state, 8 events in `.noinit`, magic + CRC-16/CCITT-FALSE, reset cause; pure, host-tested |
 | `hybrid/hybrid_task.c` | scan-task hooks (power service, sleep, power-off, soft-OFF, STOP), link service, output selection and Bluetooth keys (`keys/output.h`), `settings_save_service` (main) |
 | `hybrid/settings_writer.c/.h` | settings-record save, 500 ms deferred, word by word (eeprom.md "Save"); main only; pure with injected EEPROM I/O |
 | `tools/` | `fw_size.py` (budget lines), `check_ramcode.py` + `ramcode_allow.txt` (RAM-code rule), `elf32.py`, `unit_identity.py` (unit file -> build identity), `pack_hfb.py` (`.hfb` packer) |
@@ -88,6 +89,12 @@ The warm-up is 100 µs on USB and 200 µs on battery (`SCAN_OPAMP_WARMUP_USB_US`
 rebuild with another value (0-10000; the build warns). Set `IKAROSU_VERSION` as well so each sweep image is
 distinguishable in the hardware log. The host tests assert the spec minimums, so run them on a default build.
 
+### Attention-pulse length (hybrid.md 5.6, revised 2026-12-01)
+
+The PB6 attention pulse is 1600 µs by default (`HYB_ATTN_PULSE_US` in `hybrid/hybrid_logic.h`), timed by TIM2 at
+both clocks. `IKAROSU_RADIO_PULSE_US=<µs>` (50-10000) rebuilds with another length, e.g. 500 (the build warns);
+set `IKAROSU_VERSION` too. Read the radio record (`tools/calib.py ... radio`, DIP SW5 ON) after each try.
+
 `build.sh` runs CMake + Ninja in the `ikarosu-toolchain` Docker image (arm-none-eabi-gcc 14.2), mounting only
 `firmware/`. Flags: `-mcpu=cortex-m0plus -mthumb -Os -ffunction-sections -fdata-sections -flto`, linked with
 `-nostartfiles -nodefaultlibs --gc-sections` and libgcc. Outside LTO: `platform/ramfunc.c` (`.RamFunc`),
@@ -98,11 +105,11 @@ Output: `firmware/build/ikarosu-fw.elf`, `.bin`, `.map`. Every build prints:
 
 ```
 RAM code: 5 functions (scan_pass_cells, scan_decide, platform_reboot, scan_diag_note_adc_timeout, platform_erase_bank2_vector_page), no calls into flash outside the allow-list
-Bank 2: 44952 of 65536 bytes used, 20584 free
-RAM: 13916 of 20480 bytes static (.data+RAM code 1676, .bss 12240), main stack 6564 bytes (reserve 2048)
+Bank 2: 47112 of 65536 bytes used, 18424 free
+RAM: 14004 of 20480 bytes static (.data+RAM code 1676, .bss 12260, .noinit 68), main stack 6476 bytes (reserve 2048)
 ```
 
-(main, unbound; bound to a unit 44,992 B; recovery: 34,116 B of Bank 2, 11,824 B RAM.) The build fails if the image exceeds Bank 2, if less than
+(main, unbound; bound to a unit 47,136 B; recovery: 36,112 B of Bank 2, 11,912 B RAM.) The build fails if the image exceeds Bank 2, if less than
 2,048 B of RAM remain for the main stack, if the identity string isn't there exactly once, or if RAM code calls
 flash code outside the allow-list.
 
@@ -126,7 +133,8 @@ flash code outside the allow-list.
   usb.md 15 0xF0 byte vectors on `usb/pfu_diag.c`.
 - calib.py compatibility: `git show 8082dae^:tools/calib.py` runs unchanged (its own request bytes and parsing,
   through a fake hidapi) against `host_scan_test serve`, a model keyboard answering 0xF0; then the restored
-  `tools/calib.py` (`learned`, `timing`, `--unit`), which never prints a serial.
+  `tools/calib.py` (`learned`, `timing`, `radio`, `--unit`), which never prints a serial; `radio` against a model
+  record that survived a reset (counters, decoded state, the 8 events oldest first).
 - `tests/test_kuv.py` (keys/usb/vial; its own runner), including the 0xF0 routing and the SW5 gate (OFF ->
   `55 55 99 01`, ON -> answered, flips, tide lease ended) and the SW1 presence bypass (E0, Vial critical write,
   Vial unlock, tide pairing; flips take effect on the next request).
@@ -139,7 +147,11 @@ flash code outside the allow-list.
   hardware, scan module and pipeline: automatic selection, profile keys, pairing, output toggle and selection,
   power-source changes, power-off to soft-OFF and wake, STOP and its retry, USB during a battery power-off,
   critical battery to deep OFF, silent radio, sleep (vectors 3-5, 10-15, 20-21, 25-27). Recovery: the record is
-  never written.
+  never written. The radio record (usb.md 7.5 sub 0x05): layout byte-exact, CRC check value, a simulated reset
+  with the `.noinit` area kept (and cleared when its CRC, magic or version is bad), saturation, sealing, reset-cause
+  codes, every counter and event on the radio simulation and in `hybrid_task.c` (timeouts, OFF, STOP, wake, the
+  resets for USB-while-OFF and an unresponsive radio). The attention pulse at 4 and 32 MHz for 500 and 1600 µs
+  (TIM2 and the SysTick fallback). `test_kuv.py`: sub 0x05 under the SW5 gate.
 - `tests/test_pack_identity.py`: unit-file validation, the CMake cache and the header `usb/module.cmake`
   generates from it (host cmake), output names; packer rule and CRCs; with `vendor/` present, a packed container
   passes `ikarosu check` and damaged ones (Bank 2 byte, nRF byte, size) fail it.

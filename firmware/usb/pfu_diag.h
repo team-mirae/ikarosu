@@ -28,6 +28,14 @@ void scan_diag_request_reset(void);
 /* Sub 0x04: the 22 timing bytes (ec-scan.md "Scan timing record"). */
 void scan_diag_timing(uint8_t out[PFU_DIAG_TIMING_LEN]);
 
+/* ---- Provided by the hybrid module (hybrid/radio_record.c; fakes in the USB host harness) ------------------- */
+
+#define PFU_DIAG_RADIO_LEN 56u
+/* Sub 0x05: the radio record (usb.md 7.5), 56 bytes. */
+void hyb_diag_radio_record(uint8_t out[PFU_DIAG_RADIO_LEN]);
+/* Sub 0x03 clears the radio record too. */
+void hyb_diag_radio_clear(void);
+
 /* One 0xF0 request (`len` bytes received, at least 5) -> exactly one 64-byte reply in `out`. */
 void pfu_diag_reply(const uint8_t *req, uint16_t len, uint8_t out[64]);
 

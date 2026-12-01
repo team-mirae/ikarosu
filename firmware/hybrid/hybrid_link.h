@@ -58,6 +58,7 @@ typedef struct {
     uint8_t reply_len, reply_pos;
     bool reply_active;
     uint8_t notify_cmd;         /* 0, or the notification command whose value byte comes next */
+    uint32_t rec_now;           /* tick of the latest byte or queued packet (radio record timestamps) */
 
     /* Radio status */
     uint8_t active_slot;        /* 0-3, or LINK_NO_SLOT */
@@ -132,8 +133,15 @@ bool link_has_work(const link_t *l);
 
 /* Attention pulse due (5.6): hello seen, work pending, rate limit (5 ms for the first 5 pulses since the last
  * back-off reset, then 100 ms). If due, records the pulse (call under no lock: it locks itself). The caller
- * then pulses PB6 for 500 µs. */
+ * then pulses PB6 for the attention pulse length (hybrid_hw.h). Radio record: pulses or suppressed counted. */
 bool link_attention_take(link_t *l, uint32_t now);
+
+/* Radio record (usb.md 7.5 sub 0x05, radio_record.h): the link-derived state bytes (link state, profile, flags
+ * pairing/connected/hello), an event with those bytes refreshed, and an SPI overrun or framing error (SPI1
+ * interrupt). Task callers hold LINK_LOCK(). */
+void link_record_state(const link_t *l);
+void link_record_event(const link_t *l, uint8_t code, uint32_t now);
+void link_spi_error(link_t *l, uint32_t now);
 
 /* Profile display state at `now` (expires by time). */
 bool link_display_active(const link_t *l, uint32_t now);

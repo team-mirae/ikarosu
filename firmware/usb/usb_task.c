@@ -168,7 +168,11 @@ static void vial_flush(void)
     tide_flush_events(kuv_now());
 }
 
-void vial_hook_reset(void) { platform_reboot(); }
+void vial_hook_reset(void)
+{
+    platform_hook_pre_reset(PLATFORM_RESET_REBOOT); /* radio record sealed (usb.md 7.5 sub 0x05) */
+    platform_reboot();
+}
 #endif
 
 bool usb_app_output_blocked(uint8_t itf)

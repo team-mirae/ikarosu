@@ -1,7 +1,7 @@
 /*
  * Diagnostic command 0xF0 (usb.md 7.5). Request `AA AA F0 <sub> <len> <payload>`, reply
  * `55 55 F0 <status> <sub> <n> <data>`, the rest 0. Read-only: nothing here writes flash or EEPROM or changes a key
- * decision; sub 0x03 only asks the scan task to clear its diagnostic counters.
+ * decision; sub 0x03 only asks the scan task to clear its diagnostic counters and clears the radio record (RAM).
  *
  * SPDX-License-Identifier: MIT
  */
@@ -59,10 +59,15 @@ void pfu_diag_reply(const uint8_t *req, uint16_t len, uint8_t out[64])
         }
     } else if (sub == 0x03u && plen == 0u) {
         scan_diag_request_reset();
+        hyb_diag_radio_clear();
         ok = true;
     } else if (sub == 0x04u && plen == 0u) {
         scan_diag_timing(data);
         n = PFU_DIAG_TIMING_LEN;
+        ok = true;
+    } else if (sub == 0x05u && plen == 0u) {
+        hyb_diag_radio_record(data);
+        n = PFU_DIAG_RADIO_LEN;
         ok = true;
     }
     out[3] = ok ? 0u : 1u;

@@ -869,14 +869,30 @@ static void test_f0_gate(void)
     }
     CHECK(zero, "SW5 OFF: all other bytes 0");
     pfu("AA AA F0 03 00");
-    CHECK(pfu_reply(0)[2] == 0x99 && g_diag_resets == 0, "SW5 OFF: sub 0x03 not acted on");
+    CHECK(pfu_reply(0)[2] == 0x99 && g_diag_resets == 0 && g_radio_clears == 0, "SW5 OFF: sub 0x03 not acted on");
+    pfu("AA AA F0 05 00");
+    zero = true;
+    for (int i = 4; i < 64; i++) {
+        zero &= pfu_reply(0)[i] == 0;
+    }
+    CHECK(g_last_reply_n == 1 && !memcmp(pfu_reply(0), "\x55\x55\x99\x01", 4) && zero,
+          "SW5 OFF: sub 0x05 (radio record) is an unknown command, nothing of the record sent");
     /* SW5 ON (read at this request, no replug): answered */
     g_dip = 0x10;
     pfu("AA AA F0 02 03 03 00 02");
     CHECK(g_last_reply_n == 1 && !memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x02\x04\xB8\x0B\xB9\x0B", 10),
           "SW5 ON: 55 55 F0 00 02 04 + kind 3 values");
     pfu("AA AA F0 03 00");
-    CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x03\x00", 6) && g_diag_resets == 1, "SW5 ON: reset requested");
+    CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x03\x00", 6) && g_diag_resets == 1 && g_radio_clears == 1,
+          "SW5 ON: reset requested, radio record cleared");
+    pfu("AA AA F0 05 00");
+    bool rec = g_last_reply_n == 1 && !memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x05\x38", 6);
+    for (int i = 0; i < 56; i++) {
+        rec &= pfu_reply(0)[6 + i] == 0x40 + i;
+    }
+    CHECK(rec && pfu_reply(0)[62] == 0 && pfu_reply(0)[63] == 0, "SW5 ON: sub 0x05 = 55 55 F0 00 05 38 + the 56 record bytes");
+    pfu("AA AA F0 05 01 00");
+    CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x01\x05\x00", 6), "SW5 ON: sub 0x05 with len 1: status 1");
     pfu("AA AA F0 04 00");
     CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x04\x16\xA0", 7) && pfu_reply(0)[27] == 0xB5 && pfu_reply(0)[28] == 0,
           "SW5 ON: timing, 22 bytes");
@@ -885,6 +901,8 @@ static void test_f0_gate(void)
     g_dip = 0x00;
     pfu("AA AA F0 04 00");
     CHECK(pfu_reply(0)[2] == 0x99, "SW5 flipped OFF: unknown command again");
+    pfu("AA AA F0 05 00");
+    CHECK(pfu_reply(0)[2] == 0x99 && pfu_reply(0)[6] == 0, "SW5 flipped OFF: sub 0x05 unknown again");
     /* other commands are unaffected by SW5 */
     g_dip = 0x10;
     pfu("AA AA 05 00 00");

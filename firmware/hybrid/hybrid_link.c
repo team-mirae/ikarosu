@@ -8,6 +8,8 @@
 
 #include <string.h>
 
+#include "radio_record.h"
+
 link_t g_link;
 
 /* Consumer usages of the radio's own BLE report map, bit 0..7 of r2..r5 (5.3). */
@@ -17,6 +19,48 @@ static const uint16_t consumer_map[4][8] = {
     {0x225, 0x226, 0x227, 0x22A, 0x0CD, 0x0B5, 0x0B6, 0x153},
     {0x154, 0x155, 0x206, 0x0B2, 0x0B3, 0x0B4, 0x003, 0x152},
 };
+
+/* ---- radio record (usb.md 7.5 sub 0x05) -------------------------------------------------------------------- */
+
+void link_record_state(const link_t *l)
+{
+    uint8_t st;
+    if (l->reply_active) {
+        st = RREC_LINK_REPLY;
+    } else if (!l->hello) {
+        st = RREC_LINK_NO_HELLO;
+    } else if (l->req == LINK_REQ_NONE) {
+        st = RREC_LINK_IDLE;
+    } else {
+        st = l->req_polled ? RREC_LINK_POLLED : RREC_LINK_PENDING;
+    }
+    rrec.d.link_state = st;
+    rrec.d.profile = l->active_slot;
+    uint8_t f = (uint8_t)(rrec.d.flags & (RREC_F_OFF | RREC_F_STOP_SEEN));
+    if (l->pairing) {
+        f |= RREC_F_PAIRING;
+    }
+    if (l->active_slot <= 3u) {
+        f |= RREC_F_CONNECTED;
+    }
+    if (l->hello) {
+        f |= RREC_F_HELLO;
+    }
+    rrec.d.flags = f;
+    rrec_mark();
+}
+
+void link_record_event(const link_t *l, uint8_t code, uint32_t now)
+{
+    rrec_event(code, now);
+    link_record_state(l);
+}
+
+void link_spi_error(link_t *l, uint32_t now)
+{
+    RREC_INC16(spi_errors);
+    link_record_event(l, RREC_EV_OVERRUN, now);
+}
 
 /* ---- packets and queue ---------------------------------------------------------------------------- */
 
@@ -58,8 +102,11 @@ static void queue_resync(link_t *l)
 
 static void queue_push(link_t *l, const uint8_t p[LINK_PACKET_SIZE])
 {
+    RREC_INC16(queued);
     if (l->q_count >= LINK_QUEUE_DEPTH) {
         queue_resync(l); /* radio stalled: the new packet's content is in the latest states */
+        RREC_INC16(overflows);
+        link_record_event(l, RREC_EV_OVERFLOW, l->rec_now);
     } else {
         queue_push_raw(l, p);
     }
@@ -104,6 +151,7 @@ static void reply_start(link_t *l, const uint8_t *payload, uint8_t n)
 
 static void notification(link_t *l, uint8_t value, uint32_t now)
 {
+    rrec.d.last_notify = value;
     if (value == 0x02u) { /* pairing started (advertising) */
         l->pairing = true;
         l->pairing_active = true;
@@ -126,9 +174,10 @@ static void notification(link_t *l, uint8_t value, uint32_t now)
             l->batt_pending = true;
         }
     }
+    link_record_event(l, RREC_EV_NOTIFY, now);
 }
 
-static bool command(link_t *l, uint8_t cmd)
+static bool command_reply(link_t *l, uint8_t cmd)
 {
     uint8_t p[LINK_PACKET_SIZE];
     switch (cmd) {
@@ -147,6 +196,7 @@ static bool command(link_t *l, uint8_t cmd)
             p[0] = 0x80u;
             l->batt_pending = false;
         } else if (l->q_count) {
+            RREC_INC16(fetched);
             memcpy(p, l->queue[l->q_head], sizeof p);
             l->q_head = (uint8_t)((l->q_head + 1u) % LINK_QUEUE_DEPTH);
             l->q_count--;
@@ -194,9 +244,23 @@ static bool command(link_t *l, uint8_t cmd)
     }
 }
 
+static bool command(link_t *l, uint8_t cmd, uint32_t now)
+{
+    bool reply = command_reply(l, cmd);
+    if (cmd != 0x00u && cmd != 0x83u && cmd != 0x85u && cmd != 0x61u && cmd != 0x93u) {
+        /* a command from the radio (the notification prefixes are recorded with their value byte), after its
+         * effect, so the state bytes show the reply in progress */
+        rrec.d.last_cmd = cmd;
+        link_record_event(l, cmd == LINK_CMD_HELLO ? RREC_EV_HELLO : RREC_EV_COMMAND, now);
+    }
+    return reply;
+}
+
 bool link_rx(link_t *l, uint8_t byte, uint32_t now)
 {
     l->backoff = 0u; /* every received byte resets the attention back-off */
+    l->rec_now = now;
+    rrec_rx_byte(now);
     if (l->notify_cmd) {
         uint8_t cmd = l->notify_cmd;
         l->notify_cmd = 0u;
@@ -208,7 +272,7 @@ bool link_rx(link_t *l, uint8_t byte, uint32_t now)
     if (l->reply_active) {
         return false; /* bytes during a reply (incl. a command at the start of the next exchange) are ignored */
     }
-    return command(l, byte);
+    return command(l, byte, now);
 }
 
 uint8_t link_tx_next(link_t *l, bool *last)
@@ -216,6 +280,11 @@ uint8_t link_tx_next(link_t *l, bool *last)
     if (l->reply_active && l->reply_pos < l->reply_len) {
         *last = false;
         return l->reply[l->reply_pos++];
+    }
+    if (l->reply_active) { /* the last payload byte went out: the exchange is complete */
+        l->reply_active = false;
+        RREC_INC16(exchanges);
+        link_record_event(l, RREC_EV_REPLY, l->rec_now);
     }
     l->reply_active = false;
     *last = true;
@@ -250,6 +319,7 @@ bool link_consumer_bit(uint16_t usage, uint8_t *byte, uint8_t *bit)
 bool link_queue_keyboard(link_t *l, uint8_t mods, const uint8_t keys[6])
 {
     LINK_LOCK();
+    l->rec_now = rrec_now();
     if (l->req == LINK_REQ_NONE) {
         l->kb[0] = 0x01u;
         l->kb[1] = mods;
@@ -267,6 +337,7 @@ bool link_queue_consumer(link_t *l, uint16_t usage)
         return false; /* not in the radio's map: dropped */
     }
     LINK_LOCK();
+    l->rec_now = rrec_now();
     if (l->req == LINK_REQ_NONE) {
         memset(l->cons, 0, sizeof l->cons);
         if (usage != 0u) {
@@ -347,6 +418,10 @@ bool link_attention_take(link_t *l, uint32_t now)
                 l->backoff++;
             }
             due = true;
+            RREC_INC16(pulses);
+            link_record_event(l, RREC_EV_PULSE, now);
+        } else {
+            RREC_INC16(suppressed);
         }
     }
     LINK_UNLOCK();

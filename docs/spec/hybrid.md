@@ -459,7 +459,7 @@ Polled on every matrix-task pass while ON (and on PC5 edge wake-ups while sleepi
 
 | Item | Value | Tolerance / note |
 |---|---|---|
-| Attention pulse | 500 us low | busy-wait in the matrix task |
+| Attention pulse | 1600 us low by default (build setting) | busy-wait in the matrix task |
 | Attention rate | >= 5 ms apart (first 5), then >= 100 ms | reset by any received SPI byte or new packet |
 | Battery sampling | 1000 ms, 3 equal samples | RTOS ticks (1 ms) |
 | Profile display / battery display | 3000 ms / 4000 ms | |
@@ -543,9 +543,9 @@ reset unless said otherwise: on battery, last-used profile 0, nothing pressed.
 6. Key events are discarded while a control request is pending (5.3). Should the current state be re-sent after the
    request completes?
 7. Battery level labels (0/5/15/100 %) come from the stock analysis; what voltages do PB7-PB9 represent?
-8. Confirm on the test keyboard that the radio accepts the 500 us attention pulse (5.6); the reference's pulse was
+8. Try a 500 us attention pulse on the test keyboard (5.6, build setting; the default is the reference's ~1.6 ms); the reference's pulse was
    about 1.6 ms.
-9. The attention pulse is a 500 us busy-wait inside the matrix task (up to every 5 ms). Acceptable for the scan
+9. The attention pulse is a busy-wait (1.6 ms by default) inside the matrix task (up to every 5 ms). Acceptable for the scan
    timing, or should it be a timer/one-pulse output?
 10. Should the indicator flags, short/long actions and deep minutes stay configurable (EEPROM record) or become
     fixed constants in the new firmware, given no ikarosu interface writes them?

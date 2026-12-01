@@ -117,4 +117,32 @@ bool hyb_led_override(const hyb_led_in_t *in, unsigned led, bool *on);
 /* Refresh period: 50 ms while OFF or any animation is active, 1000 ms while sleeping, otherwise 250 ms. */
 uint32_t hyb_led_period(const hyb_led_in_t *in);
 
+/* ---- Attention pulse timing (5.6) ------------------------------------------------------------------------ */
+
+/* Pulse length in µs: a build setting (firmware/build.sh IKAROSU_RADIO_PULSE_US), default 1600. */
+#ifndef HYB_ATTN_PULSE_US
+#define HYB_ATTN_PULSE_US 1600u
+#endif
+_Static_assert(HYB_ATTN_PULSE_US >= 50u && HYB_ATTN_PULSE_US <= 10000u, "attention pulse 50-10000 us");
+
+/* TIM2 runs at 4 ticks per µs at both core clocks (its prescaler follows the clock, ec-scan.md). */
+#define HYB_TIM2_TICKS_PER_US 4u
+
+typedef uint32_t (*hyb_counter_fn)(void);
+
+/* Busy-wait until `ticks` counts of a free-running 16-bit up-counter have elapsed (TIM2). */
+void hyb_wait_up16(hyb_counter_fn read, uint32_t ticks);
+
+/* Busy-wait until `ticks` counts of a down-counter that reloads with `reload` have elapsed (SysTick: counts
+ * reload .. 0 at the core clock). The counter must be read at least once per period. */
+void hyb_wait_down(hyb_counter_fn read, uint32_t reload, uint32_t ticks);
+
+/* Core-clock cycles in `us` (rounded up), for the SysTick fallback. */
+uint32_t hyb_cycles_for_us(uint32_t hz, uint32_t us);
+
+/* What hyb_attention_pulse waits for a pulse of `us`: TIM2 ticks, or SysTick cycles at `hz`. One count more than
+ * the length (the first read can fall anywhere inside a count), so the pulse is never shorter. */
+static inline uint32_t hyb_attn_tim2_ticks(uint32_t us) { return us * HYB_TIM2_TICKS_PER_US + 1u; }
+static inline uint32_t hyb_attn_systick_cycles(uint32_t hz, uint32_t us) { return hyb_cycles_for_us(hz, us) + 1u; }
+
 #endif /* HYBRID_LOGIC_H */

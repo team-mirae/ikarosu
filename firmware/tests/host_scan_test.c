@@ -17,6 +17,7 @@
 
 #include "cm0plus.h"
 #include "pfu_diag.h"
+#include "radio_record.h"
 #include "platform.h"
 #include "scan.h"
 #include "scan_internal.h"
@@ -51,6 +52,10 @@ void platform_reset(void)
     printf("unexpected platform_reset\n");
     exit(2);
 }
+
+/* The radio record (hybrid/radio_record.c, linked for sub 0x05): its clock. */
+static uint32_t rrec_clock;
+uint32_t rrec_now(void) { return rrec_clock; }
 
 static uint32_t primask;
 void cpu_irq_disable(void) { primask = 1u; }
@@ -1342,8 +1347,21 @@ static void test_f0_vectors(void)
     uint32_t passes = (uint32_t)r[22] | (uint32_t)r[23] << 8 | (uint32_t)r[24] << 16 | (uint32_t)r[25] << 24;
     CHECK(passes == scan_timing.passes && passes >= 2, "timing: completed passes (%u)", passes);
 
+    /* sub 0x05: the radio record, 56 bytes as rrec_read gives them; sub 0x03 cleared it */
+    rrec.d.pulses = 77;
+    rrec_mark();
     F0(r, 0x05, 0x00);
-    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x05\x00", 6), "sub 5: status 1, sub echoed");
+    uint8_t want[56];
+    rrec_read(want, rrec_now());
+    CHECK(!memcmp(r, "\x55\x55\xF0\x00\x05\x38", 6) && !memcmp(r + 6, want, 56) && r[16] == 77 && zero_from(r, 62),
+          "sub 5: 55 55 F0 00 05 38 + the 56 record bytes");
+    F0(r, 0x03, 0x00);
+    F0(r, 0x05, 0x00);
+    CHECK(r[6] == 1 && r[16] == 0 && r[17] == 0 && r[6 + 28] == 0xFF, "sub 3 clears the radio record (version 1, profile none)");
+    F0(r, 0x05, 0x01, 0x00);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x05\x00", 6), "sub 5 with len 1: status 1, sub echoed");
+    F0(r, 0x06, 0x00);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x06\x00", 6), "sub 6: status 1, sub echoed");
     F0(r, 0x04, 0x01, 0x00);
     CHECK(!memcmp(r, "\x55\x55\xF0\x01\x04\x00", 6), "sub 4 with len 1: status 1, sub echoed");
     uint8_t shortq[6] = {0xAA, 0xAA, 0xF0, 0x01, 0x03, 0x00};
@@ -1378,6 +1396,35 @@ static int serve(void)
     scan_pass(mat);
     reading[0][0] = 100;
     scan_pass(mat);
+    /* A radio record that survived one reset (tools/calib.py radio, run_tests.py): first boot from power-on, a
+     * stalled link, the firmware's reset for an unresponsive radio, the boot after it. */
+    memset(&rrec, 0xA5, sizeof rrec);
+    rrec_power = 1u;
+    rrec_output = 1u;
+    rrec_boot(0x0C000000u, 0u); /* POR + PIN, record garbage: cleared */
+    rrec.d.exchanges = 100;
+    rrec.d.suppressed = 7;
+    rrec.d.timeouts = 2;
+    rrec.d.spi_errors = 1;
+    rrec.d.overflows = 3;
+    rrec.d.queued = 50;
+    rrec.d.fetched = 45;
+    rrec.d.last_cmd = 0x02;
+    rrec.d.last_notify = 0x13;
+    rrec.d.link_state = 3;
+    rrec.d.output = 1;
+    rrec.d.profile = 1;
+    rrec.d.flags = RREC_F_CONNECTED | RREC_F_HELLO | RREC_F_STOP_SEEN;
+    static const uint8_t evs[9] = {1, 2, 3, 4, 5, 8, 5, 5, 6};
+    for (unsigned i = 0; i < 9; i++) {
+        rrec_event(evs[i], 140000u + 1000u * i);
+    }
+    rrec_rx_byte(145000u);
+    rrec.d.pulses = 40;
+    rrec_pre_reset(PLATFORM_RESET_RADIO, 148000u); /* 3000 ms since the last byte */
+    rrec_power = 1u;
+    rrec_boot(0x1C000000u, 0u); /* SFT is new */
+    rrec_clock = 5000u;
     char line[512];
     while (fgets(line, sizeof line, stdin)) {
         uint8_t q[64] = {0}, out[64] = {0};

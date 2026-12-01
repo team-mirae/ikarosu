@@ -2,7 +2,7 @@
 """Print the Bank 2 and RAM budget lines for a firmware build and fail if a limit is broken.
 
 Limits (docs/spec/platform.md): the image must fit Bank 2 (65,536 B; warning under 2,048 B free); RAM is
-20 KiB and at least 2,048 B must remain above the end of .bss for the main stack.
+20 KiB and at least 2,048 B must remain above the end of .bss and .noinit for the main stack.
 """
 import os
 import sys
@@ -18,11 +18,14 @@ def main(elf_path, bin_path):
     elf = Elf32(elf_path)
     used = os.path.getsize(bin_path)
     data, bss = elf.section(".data"), elf.section(".bss")
-    ebss = elf.symbol("_ebss")["value"]
+    noinit = elf.section(".noinit")
+    noinit_size = noinit["size"] if noinit else 0
+    ebss = elf.symbol("_ebss")["value"] + noinit_size  # .noinit follows .bss (linker script)
     ram_used = ebss - RAM_BASE
     msp = RAM_BASE + RAM_SIZE - ebss
     print(f"Bank 2: {used} of {BANK2} bytes used, {BANK2 - used} free")
-    print(f"RAM: {ram_used} of {RAM_SIZE} bytes static (.data+RAM code {data['size']}, .bss {bss['size']}), "
+    print(f"RAM: {ram_used} of {RAM_SIZE} bytes static (.data+RAM code {data['size']}, .bss {bss['size']}, "
+          f".noinit {noinit_size}), "
           f"main stack {msp} bytes (reserve {MSP_RESERVE})")
     ok = True
     if used > BANK2:

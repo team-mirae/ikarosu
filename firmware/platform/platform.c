@@ -31,11 +31,16 @@ void platform_delay_us_at(uint32_t hz, uint32_t us)
     SCB->ICSR = SCB_ICSR_PENDSTCLR;
 }
 
-void platform_reset(void)
+__attribute__((weak)) void platform_hook_pre_reset(uint8_t why) { (void)why; }
+
+void platform_reset_why(uint8_t why)
 {
     cpu_irq_disable();
+    platform_hook_pre_reset(why);
     cpu_system_reset();
 }
+
+void platform_reset(void) { platform_reset_why(PLATFORM_RESET_OTHER); }
 
 __attribute__((weak)) void platform_matrix_hw_init(void) {}
 

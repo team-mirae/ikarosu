@@ -63,10 +63,10 @@ def host_scan_tests():
     cc = os.environ.get("CC", "cc")
     with tempfile.TemporaryDirectory() as tmp:
         exe = os.path.join(tmp, "host_scan_test")
-        srcs = ["tests/host_scan_test.c", "usb/pfu_diag.c"] + [f"scan/{n}.c" for n in
+        srcs = ["tests/host_scan_test.c", "usb/pfu_diag.c", "hybrid/radio_record.c"] + [f"scan/{n}.c" for n in
                                              ("scan_ram", "scan_logic", "scan_hw", "settings_record", "scan_diag")]
         cmd = [cc, "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-DPLATFORM_HOST_MODEL",
-               "-Iplatform", "-Iscan", "-Iusb", *srcs, "-o", exe]
+               "-Iplatform", "-Iscan", "-Iusb", "-Ihybrid", *srcs, "-o", exe]
         r = subprocess.run(cmd, cwd=FW, capture_output=True, text=True)
         if r.returncode:
             print(r.stdout + r.stderr)
@@ -190,6 +190,27 @@ def calib_compat_tests(exe):
         m = re.search(r"warm-up, minimum\s+(\d+)", out)
         check(rc == 0 and m and int(m.group(1)) >= 400 and "USB" in out, "tools/calib.py timing: minimum warm-up >= 400")
         check(serial not in out, "tools/calib.py prints no serial")
+        # radio (sub 0x05): the serve model's record survived one reset the firmware made for an unresponsive radio
+        rc, out, log = _run_calib(new_src, "calib_new", exe, U + ["radio"])
+        lines = out.splitlines()
+        ev = [ln.split(None, 2) for ln in lines if re.match(r"^\s{4}\s*\d+\s+\d+ ", ln)]
+        check(rc == 0 and any(q[2:6] == bytes([0xF0, 5, 0, 0]) for q in log), "tools/calib.py radio: sends AA AA F0 05 00")
+        check(re.search(r"resets survived\s+1$", out, re.M) and
+              "reset cause, latest boot           0x34 software reset; firmware: radio unresponsive at wake" in out,
+              "tools/calib.py radio: resets survived 1, cause 0x34 decoded")
+        check(re.search(r"bytes from the radio\s+1$", out, re.M) and re.search(r"attention pulses sent\s+40$", out, re.M)
+              and re.search(r"exchanges completed\s+100$", out, re.M) and re.search(r"key packets fetched\s+45$", out, re.M)
+              and re.search(r"link timeouts\s+2$", out, re.M) and re.search(r"input-queue overflows \(resyncs\)\s+3$", out, re.M),
+              "tools/calib.py radio: counters")
+        check("0x13 connected to profile 2 (slot 1)" in out and "3 request polled" in out and
+              "0x02 poll" in out and "connected, STOP entered, hello" in out and
+              re.search(r"output\s+Bluetooth$", out, re.M) and re.search(r"power at the latest event\s+battery$", out, re.M),
+              "tools/calib.py radio: state bytes decoded")
+        check(re.search(r"ms since the last radio byte\s+3000$", out, re.M), "tools/calib.py radio: 3000 ms since the last byte at the reset")
+        want = [(str((140000 + 1000 * i) & 0xFFFF), c) for i, c in ((2, "3"), (3, "4"), (4, "5"), (5, "8"), (6, "5"), (7, "5"), (8, "6"))]
+        check([(e[0], e[1]) for e in ev] == want + [("0", "14")] and "TIMEOUT" in ev[-2][2] and "reset seen" in ev[-1][2],
+              f"tools/calib.py radio: 8 events oldest first, wrapped times, reset last ({ev})")
+        check(serial not in out, "tools/calib.py radio prints no serial")
         rc, out, _ = _run_calib(new_src, "calib_new", exe, ["--unit", unit.replace("unit.json", "x.json"), "timing"])
         check(rc != 0, "tools/calib.py: missing unit file fails")
     print("calib.py compatibility (8082dae^ and tools/calib.py against the 0xF0 model): done")
@@ -203,7 +224,7 @@ def host_hybrid_tests():
         with tempfile.TemporaryDirectory() as tmp:
             exe = os.path.join(tmp, f"host_hybrid_test_{variant}")
             srcs = ["tests/host_hybrid_test.c", "hybrid/hybrid_link.c", "hybrid/hybrid_logic.c",
-                    "hybrid/hybrid_task.c", "scan/settings_record.c"]
+                    "hybrid/hybrid_task.c", "hybrid/radio_record.c", "scan/settings_record.c"]
             if variant == "main":
                 srcs.append("hybrid/settings_writer.c")
             define = "-DIKAROSU_VARIANT_MAIN=1" if variant == "main" else "-DIKAROSU_VARIANT_RECOVERY=1"
@@ -325,6 +346,15 @@ def image_tests(elf_path):
     check(sidata >= ro["addr"] + ro["size"], ".data image follows read-only data")
     check(bss["addr"] == data["addr"] + data["size"], ".bss follows .data")
     ebss = elf.symbol("_ebss")["value"]
+    # .noinit (usb.md 7.5 sub 0x05, the radio record): right after .bss, not loaded, not cleared by the reset handler
+    noinit = elf.section(".noinit")
+    check(noinit is not None and noinit["addr"] == ebss and noinit["type"] == SHT_NOBITS,
+          ".noinit follows .bss and is not loaded")
+    rrec = elf.symbol("rrec")
+    check(rrec and noinit and noinit["addr"] <= rrec["value"] < noinit["addr"] + noinit["size"] and rrec["size"] == 68,
+          "the radio record (68 B) is in .noinit")
+    enoinit = elf.symbol("_enoinit")["value"] if elf.symbol("_enoinit") else ebss
+    check(enoinit <= RAM_END - 2048, f"end of static RAM {enoinit:#x} leaves < 2048 B for the main stack")
     check(ebss <= RAM_END - 2048, f"end of zeroed data {ebss:#x} leaves < 2048 B for the main stack")
     check(len(image) <= 65536, "image fits Bank 2")
     for s in elf.sections:

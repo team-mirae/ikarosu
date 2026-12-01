@@ -38,8 +38,22 @@ void platform_clock_init_usb_tree(void);
  * without its interrupt; for use before the scheduler starts only (it reprograms SysTick and stops it). */
 void platform_delay_us_at(uint32_t hz, uint32_t us);
 
-/* Reset from flash: mask interrupts, SYSRESETREQ. Used by faults, RTOS assert and stack-overflow hook. */
+/* Reset from flash: mask interrupts, SYSRESETREQ. Used by faults, RTOS assert and stack-overflow hook.
+ * platform_reset() = platform_reset_why(PLATFORM_RESET_OTHER). */
 __attribute__((noreturn)) void platform_reset(void);
+
+/* Why this firmware reset the MCU (the radio record's reset cause, high nibble; usb.md 7.5 sub 0x05). */
+#define PLATFORM_RESET_FAULT    1u /* HardFault, NMI or an unexpected interrupt (Default_Handler) */
+#define PLATFORM_RESET_OTHER    2u /* platform_reset(): RTOS assert, stack overflow, scheduler, E0 handoff */
+#define PLATFORM_RESET_RADIO    3u /* the radio stayed unresponsive at wake (hybrid.md 8.5) */
+#define PLATFORM_RESET_USB_OFF  4u /* USB power while OFF from battery (hybrid.md 8.4, 9.2) */
+#define PLATFORM_RESET_ADC      5u /* three passes in a row ended in an ADC timeout (ec-scan.md) */
+#define PLATFORM_RESET_REBOOT   6u /* reboot: reset keycode, VIA bootloader jump */
+__attribute__((noreturn)) void platform_reset_why(uint8_t why);
+
+/* Called with the reason before every reset this firmware makes (weak no-op; the hybrid module seals its radio
+ * record). Must not reset or block. */
+void platform_hook_pre_reset(uint8_t why);
 
 #ifdef PLATFORM_HOST_MODEL
 #define PLATFORM_LONG_CALL

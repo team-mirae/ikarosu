@@ -357,3 +357,77 @@ F9. **tools/calib.py** restored from 8082dae^ with: a header saying it needs DIP
     (the old "no keyboard with serial ..." echoed it); `--unit <file>` as an alternative to `--target` so the
     serial never has to be typed or shown; `learned` (kinds 5, 6, 3, 7) and `timing` (sub 0x04). `eeprom`,
     `thresholds`, `readings [--reset]` are unchanged.
+
+## radio record 2026-12-01 (hybrid.md 5.6 pulse setting, usb.md 7.5 sub 0x05, after the first battery test)
+
+R1. **Reset-cause codes.** usb.md byte 2 refers to "platform.md reset-cause codes", but platform.md has no such
+    table. Chosen (radio_record.h, platform.h): low nibble from the RCC_CSR reset flags, 0 none, 1 low-power,
+    2 window watchdog, 3 independent watchdog, 4 software, 5 power-on/brown-out, 6 NRST pin, 7 option-byte load,
+    8 firewall; high nibble the reason this firmware gave before resetting the MCU itself, 0 none, 1 fault or
+    unexpected interrupt (Default_Handler), 2 `platform_reset()` (RTOS assert, stack overflow, scheduler, E0
+    handoff), 3 radio unresponsive at wake (8.5), 4 USB power while OFF from battery, 5 ADC timeouts, 6 reboot
+    (reset keycode, VIA). The firmware never clears the CSR flags (RMVF), so Bank 1 sees them as before; the cause
+    is a flag that is new since the previous boot (kept in the record), else the highest-priority flag (LPWR, WWDG,
+    IWDG, SFT, POR, OBL, FW, PIN: PIN comes with every internal reset). Question: put a table in platform.md;
+    should the firmware clear the flags after reading them?
+
+R2. **Where `.noinit` is.** Right after `.bss` (main: 0x2000366C, 68 B), before the main stack. Bank 1 runs after
+    every reset and its RAM use is unknown: if it writes there, the record will read as freshly cleared after every
+    reset (resets survived 0, cause without a high nibble). Check once on the test keyboard: SW5 ON, `calib.py
+    radio`, then the reset keycode (0x7C00) or VIA bootloader jump, then `radio` again: expect resets survived 1 and
+    cause 0x64 (software reset, reboot). If it reads as cleared, the area must move.
+
+R3. **Sealing.** A writer in the SPI1 interrupt cannot afford the CRC (about 330 µs at 4 MHz with the nibble
+    table), so writers only set a dirty flag; the scan task's pass reseals (CRC computed with interrupts on, stored
+    only if nothing was written meanwhile) at most every 10 ms after a write and every 1000 ms regardless (which
+    also refreshes bytes 30-31). Every reset this firmware makes seals first, with interrupts masked:
+    `platform_reset_why`, `Default_Handler`, the reboot hooks before `platform_reboot`, STOP's USB-power reset, and
+    the scan task before STOP. A reset the firmware does not make (watchdog if Bank 1 ever starts one, brown-out,
+    NRST) within ~10 ms of a write fails the CRC and clears the record, as the spec says.
+
+R4. **Readings chosen.** "Last command sent" (byte 24) and event 2: the last command byte from the radio that
+    starts an exchange: any non-zero byte received outside a reply except the notification prefixes 0x83, 0x85,
+    0x61, 0x93 (their value goes to byte 25 and event 4, 0x83 only); unknown commands included; hello logs event 1
+    instead of 2. Events are logged after the command's effect, so the state bytes show a reply in progress.
+    "Complete exchanges" (and event 3): every reply clocked out to its last payload byte (hello included).
+    "Suppressed": every link-service call with hello and work pending that the rate limit held back, so it counts
+    passes (1 ms on USB, 11 ms on battery), not distinct requests. "Queued": every keyboard or consumer packet handed
+    to the queue (also the one that triggers an overflow resync; the resync's two packets and a profile request's
+    released packets are not counted). "Fetched": polls answered from the queue (not the current-packet fallback).
+    Timeouts (event 6): toggle/power-off drain not emptied in 40 ms, power-off follow-up wait 100 ms, power-off
+    idle exchange 3000 passes without completion, OFF idle exchange discarded after 3000 ms, radio wake 100 ms
+    (then reset 3). SPI errors: OVR or FRE seen in the SPI1 interrupt.
+
+R5. **State bytes** (3, 24-29) are as at the latest event. The boot's "reset seen" event does not refresh them, so
+    after a reset they still show the state at the reset (the link part is refreshed at the pre-reset seal) until
+    the first event of the new boot. Bytes 30-31 are live if a byte arrived since this boot, else the value at the
+    reset (0xFFFF if none ever). Sub 0x03 clears everything but the latest boot's reset cause. A bad record at boot
+    is cleared without a "reset seen" event and without counting (only the cause is stored).
+
+R6. **The ring floods.** Every exchange logs two events (command, reply complete) and every pulse one, so 8
+    events hold about 4 exchanges, or 0.8 s of 100 ms pulses once the radio stops answering. The moment before a
+    hang (a timeout, the last good exchange) is pushed out within a second. As specified, but consider: coalescing
+    repeated pulses, not logging polls, or a second ring frozen at the first timeout / first pulse without an
+    answer. The counters keep the totals either way.
+
+R7. **Event times** are RTOS ticks (ms) since that boot, low 16 bits: they wrap every 65.5 s and do not advance in
+    STOP. Events before a reset keep their old boot's times.
+
+R8. **Attention pulse.** `HYB_ATTN_PULSE_US` (default 1600, `IKAROSU_RADIO_PULSE_US`, 50-10000, the build warns)
+    waits `us x 4 + 1` TIM2 ticks (4 ticks/µs at 4 and 32 MHz; TIM2 keeps counting while the scan interrupt is
+    off); if TIM2 is not counting, SysTick cycles at the core clock (`platform_core_clock_hz`), if SysTick runs. The
+    pulse is still a busy wait in the scan task (1.6 ms of every 11 ms pass on battery when a pulse is due; open
+    question 9). hybrid.md 13 ("Attention pulse 500 us") and open questions 8-9 still name 500 µs.
+
+R9. **Interrupt cost.** The SPI1 handler now also counts each byte and logs events (LTO inlines them:
+    `SPI1_IRQHandler` 1,092 B). At 4 MHz that is a few µs more per byte. If the radio clocks bytes back to back
+    fast enough, overruns would rise: the record's byte 16-17 shows it.
+
+R10. **Reading after a hang.** The record survives a reset, not a power loss: removing the batteries clears it.
+    Plugging USB into a keyboard that is ON on battery does not reset it; if the firmware still runs, USB
+    enumerates and `radio` can be read (SW5 is read per request). If it is OFF from battery, USB power resets it
+    (cause 0x44) and the record survives. If the firmware is truly hung, nothing resets it without a power loss
+    (no watchdog: hybrid.md open question 2).
+
+R11. **Size.** Main bound 47,136 B of Bank 2 (9bab759: 44,992 B), RAM 14,004 B static (68 B `.noinit`), main stack
+    6,476 B; recovery 36,112 B / 11,912 B.

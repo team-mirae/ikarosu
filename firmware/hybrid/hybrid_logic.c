@@ -217,3 +217,31 @@ uint32_t hyb_led_period(const hyb_led_in_t *in)
     }
     return 250u;
 }
+
+/* ---- Attention pulse timing (5.6) ------------------------------------------------------------------------ */
+
+void hyb_wait_up16(hyb_counter_fn read, uint32_t ticks)
+{
+    uint32_t last = read() & 0xFFFFu, done = 0u;
+    while (done < ticks) {
+        uint32_t now = read() & 0xFFFFu;
+        done += (now - last) & 0xFFFFu;
+        last = now;
+    }
+}
+
+void hyb_wait_down(hyb_counter_fn read, uint32_t reload, uint32_t ticks)
+{
+    uint32_t last = read(), done = 0u;
+    while (done < ticks) {
+        uint32_t now = read();
+        done += now <= last ? last - now : last + (reload + 1u) - now; /* one reload at most between reads */
+        last = now;
+    }
+}
+
+uint32_t hyb_cycles_for_us(uint32_t hz, uint32_t us)
+{
+    uint32_t per_ms = (hz + 999u) / 1000u; /* fits 32 bits for hz <= 40 MHz and us <= 10,000 */
+    return (per_ms * us + 999u) / 1000u;
+}

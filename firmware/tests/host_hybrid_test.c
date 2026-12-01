@@ -11,6 +11,9 @@
  *  - hybrid_task.c itself, with fakes for the hardware, the scan module, the report pipeline and the RTOS, and a
  *    simulated radio: automatic selection, profile keys, output selection and toggle, power-source changes,
  *    power-off to soft-OFF and wake, STOP entry, critical battery to deep OFF (vectors 3, 10-14, 20, 24-27).
+ *  - The radio record (usb.md 7.5 sub 0x05): layout, CRC, surviving a simulated reset (the record is a global the
+ *    "reset" does not touch, as .noinit), clearing when corrupted, saturation, each counter and event on the
+ *    radio simulation; and the attention-pulse timing at 4 and 32 MHz (hybrid.md 5.6).
  *
  * SPDX-License-Identifier: MIT
  */
@@ -28,6 +31,7 @@
 #include "indicators.h"
 #include "output.h"
 #include "platform.h"
+#include "radio_record.h"
 #include "scan.h"
 #include "settings_needs.h"
 #include "settings_record.h"
@@ -61,16 +65,20 @@ static uint8_t dummy_mem[4096];
 void *host_mem(uintptr_t a) { return &dummy_mem[a & 0xFFCu]; }
 
 static jmp_buf reset_jmp;
-static int reset_armed, resets;
-void platform_reset(void)
+static int reset_armed, resets, reset_why;
+void platform_reset_why(uint8_t why)
 {
     resets++;
+    reset_why = why;
+    link_record_state(&g_link); /* as hybrid_hw.c's platform_hook_pre_reset */
+    rrec_pre_reset(why, rrec_now());
     if (reset_armed) {
         longjmp(reset_jmp, 1);
     }
     printf("unexpected platform_reset\n");
     exit(2);
 }
+void platform_reset(void) { platform_reset_why(PLATFORM_RESET_OTHER); }
 
 /* ---- simulated time and RTOS ------------------------------------------------------------------------------ */
 
@@ -282,6 +290,9 @@ static int stop_calls;
 static bool stop_deep, stop_held, stop_result;
 
 void hyb_hw_init(void) { spi_reset(); }
+static uint32_t fake_csr = 0x0C000000u; /* RCC_CSR at the simulated boot: POR + PIN */
+uint32_t hyb_reset_csr(void) { return fake_csr; }
+uint32_t rrec_now(void) { return T; }
 bool hyb_pin_battery(void) { return pin_bat; }
 bool hyb_pin_button(void) { return pin_btn; }
 uint8_t hyb_pin_level(void) { return hyb_battery_level(pin_bat, pin_pb9, pin_pb8, pin_pb7); }
@@ -1249,6 +1260,431 @@ static void test_task(void)
     CHECK(output_led_period_ms() == 50, "battery display animates");
 }
 
+
+/* ============================================================================================================ */
+/* 5. The radio record (usb.md 7.5 sub 0x05) and the attention-pulse timing (hybrid.md 5.6)                    */
+/* ============================================================================================================ */
+
+static bool rrec_sealed(void) { return rrec.crc == rrec_crc16((const uint8_t *)&rrec, 64); }
+
+static unsigned ring_count(const uint8_t o[56], uint8_t code)
+{
+    unsigned n = 0;
+    for (unsigned i = 0; i < 8; i++) {
+        n += o[32 + 3 * i] == code;
+    }
+    return n;
+}
+
+static uint8_t ring_last(const uint8_t o[56]) { return o[32 + 21]; }
+static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+static uint32_t le32(const uint8_t *p) { return (uint32_t)le16(p) | (uint32_t)le16(p + 2) << 16; }
+
+static void test_record(void)
+{
+    uint8_t o[56];
+    CHECK(rrec_crc16((const uint8_t *)"123456789", 9) == 0x29B1, "CRC-16/CCITT-FALSE check value 0x29B1");
+    uint8_t buf[300];
+    for (unsigned i = 0; i < sizeof buf; i++) {
+        buf[i] = (uint8_t)(i * 37u + 5u);
+    }
+    CHECK(rrec_crc16(buf, sizeof buf) == settings_crc16(buf, sizeof buf), "nibble-table CRC = the bitwise one");
+
+    /* Cold boot over garbage: cleared, nothing counted */
+    T = 1000;
+    memset(&rrec, 0xA5, sizeof rrec);
+    rrec_power = 0;
+    rrec_output = 0;
+    rrec_boot(0x0C000000u, T);
+    rrec_read(o, T);
+    bool zero = true;
+    for (unsigned i = 4; i < 56; i++) {
+        zero &= i == 28 || i == 30 || i == 31 || o[i] == 0;
+    }
+    CHECK(o[0] == 1 && o[1] == 0 && o[2] == RREC_HW_POR && o[3] == 0 && o[28] == 0xFF && le16(o + 30) == 0xFFFF && zero,
+          "bad record at boot: cleared (version 1, cause POR, profile none, no events)");
+    CHECK(rrec_sealed() && rrec.magic == RREC_MAGIC, "sealed after boot");
+
+    /* Layout, byte-exact (usb.md 7.5 table) */
+    rrec_rx_byte(T - 258u);
+    rrec.d.rx_bytes = 0x04030201u;
+    rrec.d.exchanges = 0x0A09;
+    rrec.d.pulses = 0x0C0B;
+    rrec.d.suppressed = 0x0E0D;
+    rrec.d.timeouts = 0x100F;
+    rrec.d.spi_errors = 0x1211;
+    rrec.d.overflows = 0x1413;
+    rrec.d.queued = 0x1615;
+    rrec.d.fetched = 0x1817;
+    rrec.d.last_cmd = 0x19;
+    rrec.d.last_notify = 0x1A;
+    rrec.d.link_state = 0x1B;
+    rrec.d.profile = 0x1D;
+    rrec.d.flags = 0x1E;
+    for (unsigned i = 0; i < 10; i++) {
+        rrec_event((uint8_t)(20 + i), 0x31002u + i); /* 17-bit time: only the low 16 bits are kept */
+    }
+    rrec.d.resets = 0x31;
+    rrec.d.cause = 0x32;
+    rrec.d.power = 0x33;
+    rrec.d.output = 0x1C; /* power and output are copied at each event: set after them */
+    rrec_read(o, T);
+    static const uint8_t head[32] = {0x01, 0x31, 0x32, 0x33, 0x01, 0x02, 0x03, 0x04, 0x09, 0x0A, 0x0B, 0x0C, 0x0D,
+                                     0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A,
+                                     0x1B, 0x1C, 0x1D, 0x1E, 0x02, 0x01};
+    bool ring = true;
+    for (unsigned k = 0; k < 8; k++) {
+        ring &= o[32 + 3 * k] == 22 + k && o[33 + 3 * k] == 0x04 + k && o[34 + 3 * k] == 0x10;
+    }
+    CHECK(!memcmp(o, head, 32), "layout: bytes 0-31 at their offsets, little-endian, 258 ms since the last byte");
+    CHECK(ring, "layout: the last 8 of 10 events, oldest first, code + u16 ms (wrapping)");
+
+    /* Saturation */
+    rrec.d.pulses = 0xFFFE;
+    RREC_INC16(pulses);
+    RREC_INC16(pulses);
+    rrec.d.rx_bytes = 0xFFFFFFFEu;
+    rrec_rx_byte(T);
+    rrec_rx_byte(T);
+    rrec_read(o, T + 70000u);
+    CHECK(rrec.d.pulses == 0xFFFF && le32(o + 4) == 0xFFFFFFFFu && le16(o + 30) == 0xFFFF,
+          "saturating: u16 counter, u32 bytes, ms since the last byte");
+
+    /* Sealing from the task: not before 10 ms after the last seal, every 1000 ms regardless */
+    rrec_seal(T);
+    rrec.d.timeouts = 3;
+    rrec_mark();
+    rrec_service(T + 5u);
+    CHECK(!rrec_sealed(), "written 5 ms after the last seal: not resealed yet");
+    rrec_service(T + 10u);
+    CHECK(rrec_sealed() && !rrec_dirty, "resealed at 10 ms");
+    rrec_rx_byte(T + 10u);
+    rrec_seal(T + 10u);
+    rrec_service(T + 900u);
+    CHECK(rrec.d.ms_since_rx == 0, "clean: no reseal before 1000 ms");
+    rrec_service(T + 1010u);
+    CHECK(rrec_sealed() && rrec.d.ms_since_rx == 1000, "clean: resealed every 1000 ms with ms since the last byte");
+
+    /* Reset cause codes (RCC_CSR bits 31-24) */
+    static const struct { uint8_t f, prev, want; } hc[] = {
+        {0x80, 0, RREC_HW_LPWR}, {0x40, 0, RREC_HW_WWDG}, {0x20, 0, RREC_HW_IWDG}, {0x10, 0, RREC_HW_SOFT},
+        {0x08, 0, RREC_HW_POR},  {0x04, 0, RREC_HW_PIN},  {0x02, 0, RREC_HW_OBL},  {0x01, 0, RREC_HW_FW},
+        {0x00, 0, RREC_HW_NONE}, {0x14, 0, RREC_HW_SOFT}, {0x0C, 0, RREC_HW_POR},  {0x3C, 0x1C, RREC_HW_IWDG},
+        {0x1C, 0x0C, RREC_HW_SOFT}, {0x1C, 0x1C, RREC_HW_SOFT},
+    };
+    bool hcok = true;
+    for (unsigned i = 0; i < sizeof hc / sizeof hc[0]; i++) {
+        hcok &= rrec_hw_cause(hc[i].f, hc[i].prev) == hc[i].want;
+    }
+    CHECK(hcok, "reset cause from RCC_CSR flags: priority, new flags first");
+
+    /* Surviving a reset: .noinit kept (this global), .bss state of radio_record.c re-initialised by the boot */
+    rrec_clear(T);
+    rrec_power = 0;
+    RREC_INC16(pulses);
+    RREC_INC16(timeouts);
+    rrec_event(RREC_EV_PULSE, T);
+    rrec_rx_byte(T);
+    rrec_pre_reset(PLATFORM_RESET_RADIO, T + 1234u);
+    CHECK(rrec_sealed() && rrec.why == PLATFORM_RESET_RADIO && rrec.d.ms_since_rx == 1234, "pre-reset: why and ms sealed");
+    T = 40;
+    rrec_power = 1;
+    rrec_boot(0x1C000000u, T); /* SFT new since the previous boot (POR + PIN) */
+    rrec_read(o, T + 500u);
+    CHECK(o[1] == 1 && o[2] == (RREC_HW_SOFT | PLATFORM_RESET_RADIO << 4) && o[3] == 0 && le16(o + 10) == 1 &&
+              le16(o + 14) == 1 && le32(o + 4) == 1,
+          "after a reset: resets survived 1, cause 0x34, counters kept, power as at the reset (USB)");
+    CHECK(ring_last(o) == RREC_EV_RESET && le16(o + 54) == 40 && o[50] == RREC_EV_PULSE,
+          "after a reset: event 14 at 40 ms after the pulse event");
+    CHECK(le16(o + 30) == 1234, "no byte since the boot: ms since the last byte as at the reset");
+    rrec_rx_byte(T + 100u);
+    rrec_read(o, T + 600u);
+    CHECK(le16(o + 30) == 500, "a byte since the boot: live value");
+    /* a reset the firmware did not announce (sealed periodically): the hardware cause only */
+    rrec_seal(T + 700u);
+    rrec_boot(0x1C000000u, 0u);
+    CHECK(rrec.d.resets == 2 && rrec.d.cause == RREC_HW_SOFT, "second reset, no reason given: cause 0x04");
+    rrec.d.resets = 0xFF;
+    rrec_seal(0);
+    rrec_boot(0x1C000000u, 0u);
+    CHECK(rrec.d.resets == 0xFF, "resets survived saturates at 255");
+
+    /* Corrupted: cleared, counts nothing else */
+    rrec.d.pulses ^= 1u; /* a write after the latest seal, then a reset no code path sealed */
+    rrec_boot(0x3C000000u, 0u);
+    rrec_read(o, 0);
+    CHECK(o[1] == 0 && le16(o + 10) == 0 && ring_count(o, 0) == 8 && o[2] == RREC_HW_IWDG,
+          "bad CRC at boot: cleared, no event, cause from the flags (IWDG new)");
+    rrec.magic ^= 0x100u;
+    rrec_seal(0);
+    RREC_INC16(pulses);
+    rrec_seal(0);
+    rrec_boot(0x3C000000u, 0u);
+    CHECK(rrec.d.pulses == 0 && rrec.d.resets == 0 && rrec.magic == RREC_MAGIC, "bad magic at boot: cleared");
+    rrec.d.version = 2;
+    rrec_seal(0);
+    rrec_boot(0x3C000000u, 0u);
+    CHECK(rrec.d.version == 1 && rrec.d.resets == 0, "other version at boot: cleared");
+
+    /* Sub 0x03: cleared, the latest boot's cause kept */
+    rrec.d.cause = 0x34;
+    RREC_INC16(queued);
+    rrec_event(RREC_EV_WAKE, 5);
+    hyb_diag_radio_clear();
+    hyb_diag_radio_record(o);
+    CHECK(o[0] == 1 && o[2] == 0x34 && le16(o + 20) == 0 && ring_count(o, 0) == 8 && rrec_sealed(),
+          "sub 0x03 clear: zero, cause kept, sealed");
+}
+
+static void test_record_link(void)
+{
+    uint8_t o[16], r[56];
+    T = 5000;
+    link_fresh();
+    rrec_clear(T);
+
+    xfer((const uint8_t[]){0x01, 0, 0}, 3, o);
+    rrec_read(r, T);
+    CHECK(le32(r + 4) == 3 && r[24] == 0x01 && le16(r + 8) == 1 && r[26] == RREC_LINK_IDLE && (r[29] & RREC_F_HELLO),
+          "hello: 3 bytes, last command 01, 1 exchange, link idle, hello flag");
+    CHECK(r[50] == RREC_EV_HELLO && r[53] == RREC_EV_REPLY, "hello: events hello, reply complete");
+
+    poll(o);
+    rrec_read(r, T);
+    CHECK(le32(r + 4) == 13 && le16(r + 8) == 2 && r[24] == 0x02 && r[50] == RREC_EV_COMMAND && r[53] == RREC_EV_REPLY &&
+              le16(r + 22) == 0,
+          "poll: 10 bytes, exchange 2, command + reply events, nothing fetched (current packet)");
+
+    static const uint8_t none[6] = {0};
+    uint8_t a[6] = {0x04};
+    link_queue_keyboard(&g_link, 0, a);
+    poll(o);
+    rrec_read(r, T);
+    CHECK(le16(r + 20) == 1 && le16(r + 22) == 1, "queued 1, fetched 1");
+    for (int i = 0; i < 9; i++) {
+        a[0] = (uint8_t)(4 + i);
+        link_queue_keyboard(&g_link, 0, a);
+    }
+    rrec_read(r, T);
+    CHECK(le16(r + 20) == 10 && le16(r + 18) == 1 && ring_count(r, RREC_EV_OVERFLOW) == 1,
+          "9 packets without polls: queued 10, 1 overflow (resync) and its event");
+    poll(o);
+    poll(o);
+    link_queue_consumer(&g_link, 0x0E9);
+    link_queue_consumer(&g_link, 0);
+    link_queue_keyboard(&g_link, 0, none);
+    rrec_read(r, T);
+    CHECK(le16(r + 22) == 3 && le16(r + 20) == 13, "fetched 3 (the two resync packets), queued 13 (consumer too)");
+
+    xfer((const uint8_t[]){0x83, 0x13}, 2, NULL);
+    rrec_read(r, T);
+    CHECK(r[25] == 0x13 && r[28] == 1 && (r[29] & RREC_F_CONNECTED) && ring_last(r) == RREC_EV_NOTIFY && r[24] == 0x02,
+          "notification 83 13: last notification, profile 1, connected, event 4 (0x83 not a command)");
+    xfer((const uint8_t[]){0x83, 0x01}, 2, NULL);
+    rrec_read(r, T);
+    CHECK(r[25] == 0x01 && r[28] == 0xFF && !(r[29] & RREC_F_CONNECTED), "disconnected: profile none");
+
+    xfer((const uint8_t[]){0x77}, 1, NULL);
+    rrec_read(r, T);
+    CHECK(r[24] == 0x77 && ring_last(r) == RREC_EV_COMMAND, "unknown command: recorded, no reply");
+
+    link_spi_error(&g_link, T);
+    rrec_read(r, T);
+    CHECK(le16(r + 16) == 1 && ring_last(r) == RREC_EV_OVERRUN, "SPI overrun: counted, event 7");
+
+    /* attention: a pulse when due, suppressed by the rate limit otherwise */
+    link_request_profile(&g_link, 2, false, T);
+    rrec_read(r, T);
+    uint16_t p0 = le16(r + 10), s0 = le16(r + 12);
+    CHECK(link_attention_take(&g_link, T) && !link_attention_take(&g_link, T + 1) && !link_attention_take(&g_link, T + 2),
+          "attention: due, then rate-limited");
+    rrec_read(r, T);
+    CHECK(le16(r + 10) == p0 + 1 && le16(r + 12) == s0 + 2 && ring_last(r) == RREC_EV_PULSE,
+          "pulse counted with its event, 2 suppressed");
+    CHECK(r[26] == RREC_LINK_PENDING, "select pending: link state 2");
+    poll(o);
+    rrec_read(r, T);
+    CHECK(r[26] == RREC_LINK_POLLED, "select polled: link state 3");
+    xfer((const uint8_t[]){0x06, 0x00, 0x00}, 3, o);
+    rrec_read(r, T);
+    CHECK(r[26] == RREC_LINK_IDLE && r[24] == 0x06, "follow-up answered: link idle, last command 06");
+    xfer((const uint8_t[]){0x02, 0x00}, 2, o); /* a poll cut short: reply still in progress */
+    rrec_read(r, T);
+    CHECK(r[26] == RREC_LINK_REPLY, "reply cut short: link state 4");
+    link_fresh();
+}
+
+static void test_record_task(void)
+{
+    uint8_t r[56];
+    /* first boot: a power-on, the RAM holds garbage */
+    memset(&rrec, 0x5A, sizeof rrec);
+    fake_csr = 0x0C000000u;
+    boot(true);
+    pass();
+    hyb_diag_radio_record(r);
+    CHECK(r[1] == 0 && r[2] == RREC_HW_POR && ring_count(r, 0) == 8, "first boot: cleared, cause POR");
+    R.alive = R.connect_on_select = R.disconnect_on_idle = true;
+    passes(30);
+    hyb_diag_radio_record(r);
+    CHECK(le32(r + 4) > 0 && le16(r + 8) >= 3 && le16(r + 10) >= 1 && r[25] == 0x03 && r[28] == 0 &&
+              (r[29] & (RREC_F_CONNECTED | RREC_F_HELLO)) == (RREC_F_CONNECTED | RREC_F_HELLO) && r[27] == 1 && r[3] == 1,
+          "battery: hello, select, connected to 0: bytes, exchanges, pulses, notification, output Bluetooth");
+    CHECK(rrec_sealed(), "sealed by the scan pass");
+    kb_report_t kr;
+    memset(&kr, 0, sizeof kr);
+    kr.slots[0] = 0x04;
+    uint16_t q0 = rrec.d.queued, f0 = rrec.d.fetched;
+    report_keyboard(&kr);
+    passes(10);
+    CHECK(rrec.d.queued == q0 + 1 && rrec.d.fetched == f0 + 1, "a key: queued and fetched");
+
+    /* power source and output changes (the ring holds 8: checked right after the pass that saw them) */
+    pin_bat = false;
+    pass();
+    hyb_diag_radio_record(r);
+    CHECK(ring_count(r, RREC_EV_POWER) == 1 && ring_count(r, RREC_EV_OUTPUT) == 1 && r[27] == 0 && r[3] == 0,
+          "USB plugged: power-source and output events, output USB, power USB");
+    passes(30);
+    output_bluetooth_key(0x7E10);
+    pass();
+    hyb_diag_radio_record(r);
+    CHECK(ring_count(r, RREC_EV_OUTPUT) == 1 && r[27] == 1, "toggle: output change to Bluetooth");
+    passes(30);
+
+    /* power-off with a radio that stopped answering: drain and idle exchange time out */
+    R.alive = false;
+    uint16_t t0 = rrec.d.timeouts;
+    report_keyboard(&kr);
+    output_bluetooth_key(0x7E0B);
+    pass();
+    hyb_diag_radio_record(r);
+    CHECK(!output_hybrid_powered() && le16(r + 14) == t0 + 2 && r[50] == RREC_EV_TIMEOUT && ring_last(r) == RREC_EV_OFF &&
+              (r[29] & RREC_F_OFF) && ring_count(r, RREC_EV_PULSE) >= 5,
+          "silent radio: drain and idle-exchange timeouts counted; pulses, the timeout, then OFF last");
+    /* soft-OFF wake */
+    passes(10);
+    pin_btn = true;
+    passes(25);
+    pin_btn = false;
+    pass();
+    hyb_diag_radio_record(r);
+    CHECK(output_hybrid_powered() && ring_count(r, RREC_EV_WAKE) == 1 && !(r[29] & RREC_F_OFF), "wake: event, OFF flag cleared");
+
+    /* OFF on battery: STOP; USB power while OFF from battery: the firmware's reset; the record survives it */
+    pin_bat = true;
+    R.alive = true;
+    passes(30);
+    output_bluetooth_key(0x7E0B);
+    pass();
+    pass();
+    CHECK(stop_calls >= 1, "STOP entered");
+    hyb_diag_radio_record(r);
+    CHECK((r[29] & (RREC_F_STOP_SEEN | RREC_F_OFF)) == (RREC_F_STOP_SEEN | RREC_F_OFF) && ring_count(r, RREC_EV_STOP) >= 1 &&
+              rrec_sealed(),
+          "STOP event, STOP-seen flag, sealed before STOP");
+    uint16_t pulses = rrec.d.pulses;
+    uint32_t bytes = rrec.d.rx_bytes;
+    pin_bat = false;
+    reset_armed = 1;
+    resets = 0;
+    if (!setjmp(reset_jmp)) {
+        pass();
+    }
+    reset_armed = 0;
+    CHECK(resets == 1 && reset_why == PLATFORM_RESET_USB_OFF && rrec_sealed() && rrec.why == PLATFORM_RESET_USB_OFF,
+          "USB power while OFF from battery: reset with its reason, sealed");
+    fake_csr = 0x1C000000u; /* SFT now set too */
+    boot(false);
+    hyb_diag_radio_record(r);
+    CHECK(r[1] == 1 && r[2] == (RREC_HW_SOFT | PLATFORM_RESET_USB_OFF << 4) && le16(r + 10) == pulses &&
+              le32(r + 4) == bytes && ring_last(r) == RREC_EV_RESET && ring_count(r, RREC_EV_STOP) >= 1,
+          "after the reset: resets 1, cause 0x44, counters kept, reset event after STOP");
+    CHECK((r[29] & RREC_F_OFF) && (r[29] & RREC_F_STOP_SEEN), "state bytes as at the reset until the next event");
+    fake_csr = 0x0C000000u;
+
+    /* corrupted while the MCU was reset (e.g. by code that does not seal): cleared at boot */
+    rrec.d.queued ^= 0x40u;
+    boot(false);
+    hyb_diag_radio_record(r);
+    CHECK(r[1] == 0 && le16(r + 10) == 0 && ring_count(r, 0) == 8, "corrupted record at boot: cleared");
+
+    /* the radio-wake reset (8.5): asleep (matrix wake), an idle follow-up stuck in flight, a button wake */
+    boot(false);
+    g_settings.matrix_wake = true;
+    R.alive = true;
+    passes(10);
+    output_bluetooth_key(0x7E0C);
+    pass();
+    pass();
+    CHECK(hyb_wake_armed, "asleep");
+    R.alive = false;
+    g_link.req = LINK_REQ_IDLE;
+    g_link.req_polled = true;
+    uint16_t to = rrec.d.timeouts;
+    reset_armed = 1;
+    resets = 0;
+    if (!setjmp(reset_jmp)) {
+        pin_btn = true;
+        pass();
+        pass();
+        T += 150;
+        pin_btn = false;
+        pass();
+        pass();
+    }
+    reset_armed = 0;
+    pin_btn = false;
+    g_settings.matrix_wake = false;
+    CHECK(resets == 1 && reset_why == PLATFORM_RESET_RADIO && rrec.d.timeouts == to + 1,
+          "radio stuck at wake: timeout counted, reset with reason 3");
+}
+
+/* Attention pulse (hybrid.md 5.6): a CPU running the wait loop, `cost` cycles per counter read, at `hz`. */
+static uint64_t sim_cyc;
+static uint32_t sim_psc, sim_reload, sim_cost;
+static uint32_t sim_tim2(void)
+{
+    sim_cyc += sim_cost;
+    return (uint32_t)((sim_cyc / (sim_psc + 1u)) & 0xFFFFu);
+}
+static uint32_t sim_systick(void)
+{
+    sim_cyc += sim_cost;
+    return sim_reload - (uint32_t)(sim_cyc % (sim_reload + 1u));
+}
+
+static void test_pulse(void)
+{
+    CHECK(HYB_ATTN_PULSE_US == 1600u, "default attention pulse 1600 us");
+    static const uint32_t clocks[2] = {4000000u, 32000000u};
+    static const uint32_t lens[2] = {500u, 1600u};
+    for (unsigned c = 0; c < 2; c++) {
+        uint32_t hz = clocks[c], per_us = hz / 1000000u;
+        for (unsigned l = 0; l < 2; l++) {
+            uint32_t us = lens[l];
+            /* TIM2: prescaler for 4 ticks/µs (ec-scan.md, PSC = hz / 4 MHz - 1), start just before a wrap */
+            sim_psc = hz / 4000000u - 1u;
+            sim_cost = 9u;
+            sim_cyc = (uint64_t)(0xFFF0u) * (sim_psc + 1u) + 3u;
+            uint64_t c0 = sim_cyc;
+            hyb_wait_up16(sim_tim2, hyb_attn_tim2_ticks(us));
+            double got = (double)(sim_cyc - c0) / per_us;
+            double slack = 2.0 * sim_cost / per_us + 0.5; /* the last poll and the first read's partial tick */
+            CHECK(got >= us && got <= us + slack, "TIM2 pulse at %u MHz for %u us: %.2f us", (unsigned)(hz / 1000000u),
+                  (unsigned)us, got);
+            /* SysTick fallback: down-counter at the core clock, 1 ms reload */
+            sim_reload = hz / 1000u - 1u;
+            sim_cyc = 12345u;
+            c0 = sim_cyc;
+            hyb_wait_down(sim_systick, sim_reload, hyb_attn_systick_cycles(hz, us));
+            got = (double)(sim_cyc - c0) / per_us;
+            CHECK(got >= us && got <= us + slack, "SysTick pulse at %u MHz for %u us: %.2f us",
+                  (unsigned)(hz / 1000000u), (unsigned)us, got);
+        }
+    }
+}
+
 int main(void)
 {
     test_link();
@@ -1257,6 +1693,10 @@ int main(void)
     test_writer();
 #endif
     test_task();
+    test_record();
+    test_record_link();
+    test_record_task();
+    test_pulse();
     (void)dump;
 #if defined(IKAROSU_VARIANT_RECOVERY)
     printf("host hybrid tests (recovery): %d checks, %d failures\n", checks, failures);

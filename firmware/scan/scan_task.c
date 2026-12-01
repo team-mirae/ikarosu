@@ -128,7 +128,7 @@ static scan_pass_result_t pass_checked(uint16_t *matrix)
         scan_adc_recover();
     }
     if (scan_adc_strike(&adc_strikes, timeout)) {
-        platform_reset(); /* three passes in a row ended in an ADC timeout */
+        platform_reset_why(PLATFORM_RESET_ADC); /* three passes in a row ended in an ADC timeout */
     }
     return r;
 }

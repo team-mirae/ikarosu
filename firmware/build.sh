@@ -5,9 +5,13 @@
 #   IKAROSU_VARIANT=recovery firmware/build.sh
 #   IKAROSU_UNIT=local/<unit>.json firmware/build.sh            # bound to that unit, packed into a .hfb
 #   IKAROSU_SCAN_WARMUP_USB_US=50 firmware/build.sh             # op-amp warm-up sweep (ec-scan.md question 8)
+#   IKAROSU_RADIO_PULSE_US=500 firmware/build.sh                 # attention pulse length (hybrid.md 5.6)
 #
 # IKAROSU_SCAN_WARMUP_USB_US / IKAROSU_SCAN_WARMUP_BAT_US: the op-amp warm-up in µs (default 100 / 200, the spec
 # values). Only for the warm-up sweep; set IKAROSU_VERSION too so the hardware log can tell the builds apart.
+#
+# IKAROSU_RADIO_PULSE_US: the attention pulse on PB6 in µs, 50-10000 (default 1600, hybrid.md 5.6). Only to try
+# other lengths on hardware (500 is the value the spec names); set IKAROSU_VERSION too.
 #
 # IKAROSU_UNIT: a unit file (relative to the repository root, or absolute) with type_number, revision, serial and
 # optionally usb_identity_override (firmware/tools/unit_identity.py). It is read on the host; its values reach
@@ -55,12 +59,16 @@ echo "version: $VERSION, variant: $VARIANT"
 WARM_USB="${IKAROSU_SCAN_WARMUP_USB_US:-}"
 WARM_BAT="${IKAROSU_SCAN_WARMUP_BAT_US:-}"
 [[ -z "$WARM_USB$WARM_BAT" ]] || echo "warning: op-amp warm-up override: USB ${WARM_USB:-100} us, battery ${WARM_BAT:-200} us (sweep build)" >&2
+PULSE="${IKAROSU_RADIO_PULSE_US:-}"
+[[ -z "$PULSE" ]] || echo "warning: attention pulse override: $PULSE us (default 1600 us; hybrid.md 5.6)" >&2
 docker run --rm -e VERSION="$VERSION" -e VARIANT="$VARIANT" -e WARM_USB="$WARM_USB" -e WARM_BAT="$WARM_BAT" \
+  -e PULSE="$PULSE" \
   -v "$FW":/fw -w /fw ikarosu-toolchain bash -c '
   set -euo pipefail
   cmake -G Ninja -S . -B build -C build/unit.cmake -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake \
         -DIKAROSU_VERSION="$VERSION" -DIKAROSU_VARIANT="$VARIANT" \
-        -DIKAROSU_SCAN_WARMUP_USB_US="$WARM_USB" -DIKAROSU_SCAN_WARMUP_BAT_US="$WARM_BAT" >/dev/null
+        -DIKAROSU_SCAN_WARMUP_USB_US="$WARM_USB" -DIKAROSU_SCAN_WARMUP_BAT_US="$WARM_BAT" \
+        -DIKAROSU_RADIO_PULSE_US="$PULSE" >/dev/null
   cmake --build build 2>&1 | grep -vE "^\[[0-9]+/[0-9]+\] (Building|Linking)" || true
   test -f build/ikarosu-fw.bin
   arm-none-eabi-size build/ikarosu-fw.elf

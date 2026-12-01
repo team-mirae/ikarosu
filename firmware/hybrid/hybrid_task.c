@@ -19,6 +19,7 @@
 #include "indicators.h"
 #include "output.h"
 #include "platform.h"
+#include "radio_record.h"
 #include "scan.h"
 #include "settings_needs.h"
 #include "settings_record.h"
@@ -68,6 +69,7 @@ typedef struct {
     uint32_t off_last_idle;
     hyb_batt_t batt;
     uint32_t batt_last;
+    bool out_known, out_bt;    /* radio record: output as last recorded */
     volatile bool batt_display;
     volatile uint32_t batt_display_start;
 } hyb_t;
@@ -134,6 +136,44 @@ void settings_save_service(uint32_t now)
 
 static bool output_bt(void) { return hyb_pin_battery() || H.manual_bt; }
 
+/* ---- radio record (usb.md 7.5 sub 0x05) ------------------------------------------------------------------- */
+
+/* The task-owned state: output, OFF flag (the STOP flag is sticky, set by RREC_EV_STOP). Under LINK_LOCK(). */
+static void rec_task_state(void)
+{
+    rrec_output = output_bt() ? 1u : 0u;
+    rrec.d.output = rrec_output;
+    if (H.powered) {
+        rrec.d.flags &= (uint8_t)~RREC_F_OFF;
+    } else {
+        rrec.d.flags |= RREC_F_OFF;
+    }
+}
+
+/* A task-side event: the link and task state bytes refreshed; a timeout is also counted. */
+static void rec_event(uint8_t code)
+{
+    uint32_t now = now_ms();
+    LINK_LOCK();
+    if (code == RREC_EV_TIMEOUT) {
+        RREC_INC16(timeouts);
+    } else if (code == RREC_EV_STOP) {
+        rrec.d.flags |= RREC_F_STOP_SEEN;
+    }
+    rec_task_state();
+    link_record_event(&g_link, code, now);
+    LINK_UNLOCK();
+}
+
+/* After a sub 0x03 clear (radio_record.c). */
+void rrec_hook_refresh(void)
+{
+    LINK_LOCK();
+    rec_task_state();
+    link_record_state(&g_link);
+    LINK_UNLOCK();
+}
+
 static void attention(uint32_t now)
 {
     if (link_attention_take(&g_link, now)) {
@@ -156,6 +196,9 @@ static void drain(uint32_t ms)
     for (uint32_t i = 0; i < ms && g_link.q_count; i++) {
         attention(now_ms());
         vTaskDelay(1);
+    }
+    if (g_link.q_count) {
+        rec_event(RREC_EV_TIMEOUT); /* the radio did not fetch the queue in time */
     }
 }
 
@@ -339,6 +382,7 @@ static void link_service(uint32_t now, bool bat)
         H.src_bat = bat;
     } else if (bat != H.src_bat) {
         H.src_bat = bat;
+        rec_event(RREC_EV_POWER);
         if (bat) {
             H.auto_due = true;
         } else if (!H.manual_bt) {
@@ -347,6 +391,15 @@ static void link_service(uint32_t now, bool bat)
             (void)link_queue_consumer(&g_link, 0u);
             (void)link_request_idle(&g_link, false);
         }
+    }
+    /* Radio record: output changes (toggle, profile requests, power source). */
+    bool ob = output_bt();
+    if (!H.out_known) {
+        H.out_known = true;
+        H.out_bt = ob;
+    } else if (ob != H.out_bt) {
+        H.out_bt = ob;
+        rec_event(RREC_EV_OUTPUT);
     }
     /* 2. Automatic selection. */
     if (H.powered && !H.sleeping && !H.off_claimed && output_bt() && H.auto_due && g_link.hello &&
@@ -380,7 +433,8 @@ static void radio_wake(void)
         vTaskDelay(1);
     }
     if (g_link.req == LINK_REQ_IDLE && g_link.req_polled) {
-        platform_reset(); /* the radio is unresponsive */
+        rec_event(RREC_EV_TIMEOUT);
+        platform_reset_why(PLATFORM_RESET_RADIO); /* the radio is unresponsive */
     }
     if (output_bt() && g_link.active_slot > 3u && !g_link.pairing && g_link.req != LINK_REQ_SELECT &&
         g_link.req != LINK_REQ_PAIR) {
@@ -398,6 +452,7 @@ static void radio_wake(void)
 /* Matrix wake steps (8.2 leaving sleep, 9.4 step 6). */
 static void wake_steps(void)
 {
+    rec_event(RREC_EV_WAKE);
     hyb_wake_irqs(false);
     H.sleeping = false;
     H.sleep_req = false;
@@ -508,8 +563,12 @@ static void power_off_procedure(void)
         attention(now_ms());
         vTaskDelay(1);
     }
+    if (g_link.req != LINK_REQ_NONE && g_link.req_polled) {
+        rec_event(RREC_EV_TIMEOUT); /* the follow-up in flight never came */
+    }
     (void)link_request_idle(&g_link, true);                            /* 4 (resets the back-off) */
     H.auto_due = false;
+    bool done = false;
     for (uint32_t pass = 1u; pass <= OFF_IDLE_PASSES_MAX; pass++) {
         vTaskDelay(1);
         attention(now_ms());
@@ -519,8 +578,12 @@ static void power_off_procedure(void)
         }
         if (pass >= OFF_IDLE_PASSES_MIN && g_link.req == LINK_REQ_NONE && g_link.active_slot > 3u &&
             !g_link.reply_active && !hyb_spi_busy()) {
+            done = true;
             break;
         }
+    }
+    if (!done) {
+        rec_event(RREC_EV_TIMEOUT); /* 3000 passes: OFF follows anyway */
     }
     LINK_LOCK();                                                       /* 5 */
     H.off_from_battery = start_bat;
@@ -530,6 +593,7 @@ static void power_off_procedure(void)
     H.powered = false;
     H.off_claimed = false;
     LINK_UNLOCK();
+    rec_event(RREC_EV_OFF);
     off_enter(now_ms());
 }
 
@@ -553,6 +617,7 @@ static void off_exchange_step(uint32_t now)
             H.off_exch = false;
             H.off_last_idle = now;
         } else if ((uint32_t)(now - H.off_exch_t0) >= OFF_IDLE_REPEAT_MS) {
+            rec_event(RREC_EV_TIMEOUT);
             hyb_link_discard(); /* discard the half-finished exchange */
             H.off_exch = false;
             H.off_last_idle = now;
@@ -566,7 +631,7 @@ static void off_service(void)
     uint32_t now = now_ms();
     bool bat = hyb_pin_battery();
     if (H.off_from_battery && !bat) {
-        platform_reset(); /* USB power while OFF from battery */
+        platform_reset_why(PLATFORM_RESET_USB_OFF); /* USB power while OFF from battery */
     }
     if (bat) {
         H.off_from_battery = true;
@@ -577,12 +642,18 @@ static void off_service(void)
             while (H.off_exch) {
                 vTaskDelay(1);
                 if (!hyb_pin_battery()) {
-                    platform_reset();
+                    platform_reset_why(PLATFORM_RESET_USB_OFF);
                 }
                 off_exchange_step(now_ms());
             }
         }
         vTaskDelay(10); /* lets the USB task tear the device stack down first (usb.md 9.3) */
+        rec_event(RREC_EV_STOP);
+        {
+            uint32_t m = cpu_irq_save();
+            rrec_seal(now_ms()); /* nothing reseals during STOP */
+            cpu_irq_restore(m);
+        }
         bool wake = hyb_stop(H.deep, hyb_pin_button());
         /* 9.4 step 3, the task's part */
         memset(&H.btn, 0, sizeof H.btn);
@@ -694,17 +765,25 @@ void scan_hook_task_start(void)
     H.powered = true;
     H.auto_due = true; /* selection is due at reset */
     H.batt_last = now_ms();
+    /* Radio record (usb.md 7.5 sub 0x05): before the SPI interrupt is enabled. The state bytes keep what they held
+     * at the reset until the next link event. */
+    rrec_power = hyb_pin_battery() ? 1u : 0u;
+    rrec_output = rrec_power; /* manual Bluetooth is cleared at reset */
+    rrec_boot(hyb_reset_csr(), now_ms());
     hyb_hw_init();
 }
 
 bool scan_hook_power_service(void)
 {
+    uint32_t now = now_ms();
+    bool bat = hyb_pin_battery();
+    rrec_power = bat ? 1u : 0u;
+    rrec_output = output_bt() ? 1u : 0u;
+    rrec_service(now); /* radio record: re-seal (CRC) when written */
     if (!H.powered) {
         off_service();
         return false;
     }
-    uint32_t now = now_ms();
-    bool bat = hyb_pin_battery();
     if (bat != H.clock_bat) {
         hyb_clock_switch(bat);
         H.clock_bat = bat;
