@@ -431,3 +431,58 @@ R10. **Reading after a hang.** The record survives a reset, not a power loss: re
 
 R11. **Size.** Main bound 47,136 B of Bank 2 (9bab759: 44,992 B), RAM 14,004 B static (68 B `.noinit`), main stack
     6,476 B; recovery 36,112 B / 11,912 B.
+
+## request log 2026-12-01 (usb.md 7.5 sub 0x06, after the second battery test)
+
+Q1. **Store.** The log (58 bytes as specified: used, oldest, refused u16, 18 x 3) sits in the `.noinit` store
+    right after the record's ring state, under the same magic and one CRC-16 over magic, record and log (122 B).
+    The magic changed ("CERR" -> "CER2") so a store of the earlier 68-byte layout is cleared, not misread; sub 0x05
+    byte 0 stays 1 as usb.md says. A boot also clears the whole store if `used` > 18 or `oldest` >= 18. Sub 0x03
+    clears it with the record. The store is now 128 B (`.noinit`); the CRC takes about 630 µs at 4 MHz (still
+    computed with interrupts on by the scan task; the resets the firmware makes, STOP entry and sub 0x03 compute it
+    with interrupts masked, as before).
+
+Q2. **Byte 1, "index of the oldest entry".** The entries in the reply are already rotated oldest first, so byte 1
+    is the ring slot (0-17) the oldest entry is stored in, not its position in the reply (which is always 0). With
+    `used` = 18 it tells how many entries were written modulo 18. usb.md could say so.
+
+Q3. **Which key is which.** 0x10 (profile key): 0x7E02-0x7E09, 0x7E0D, 0x7E0F, the keys that ask for a profile.
+    0x11 (power/display key): 0x7E0A, 0x7E0B, 0x7E0C, 0x7E0E and also the output keys 0x7E10, 0x7E11 (usb.md
+    names only "power/display"). Logged in the key task's key hooks (keys.c, through `output_key_pressed()`, weak
+    no-op without the hybrid module) for every press of 0x7E02-0x7E11 that reaches them, after the ANSI hook and
+    before the key acts; 0x7E11 is logged even when it then does nothing (output not Bluetooth on USB).
+
+Q4. **Refusal reasons in use.** 1 no hello, 2 pending (low nibble the pending kind), 3 bad slot are checked in this
+    order (hybrid.md 5.5's order). 4 "powered off" and 5 "other" are never logged: no code path refuses a profile
+    request for being OFF, and a request that passes the key task's check but loses the race inside
+    `link_request_profile` (the scan task's automatic select got there first) is logged with its real reason (2).
+    An idle request without replace while another request is pending (toggle to USB, USB plugged without manual
+    Bluetooth) is logged as refused, reason 2, and counted: hybrid.md treats it as "not requested".
+
+Q5. **Polled once.** 0x22 is logged at the first poll of each request only. A radio that polls the same request
+    again and again without the follow-up would otherwise fill the 18 entries in under 2 s (attention every 100
+    ms). The stale entry (0x25 after 10 s) marks that case; the radio record's exchange and pulse counters count
+    the repeats.
+
+Q6. **Dropped.** 0x25 is logged where a pending request is cleared without its follow-up: the OFF idle-exchange
+    timeout (`hyb_link_discard`), the STOP-exit and soft-OFF-wake link resets (`link_reset_after_stop`, also
+    pairing off), radio wake dropping an unpolled idle (8.5 step 3), `link_clear_request`; and once per request
+    after 10 s pending (the request is kept, `link_check_stale()` on every scan-task pass, also while OFF or
+    asleep; not during STOP, where the tick stops). Replacing (power-off, sleep, OFF repeats) logs 0x24 with the old
+    kind, then 0x20 for the idle.
+
+Q7. **Output and power source.** 0x41 where the link service sees the pin change (hybrid.md 5.7 step 1, the place
+    the firmware acts on it), immediately followed by 0x40 if the output changed with it; 0x40 also where manual
+    Bluetooth changes (a profile request on USB power, the toggle), before the request it leads to. The radio
+    record's event 9 moved to the same places (it was detected once per link-service pass).
+
+Q8. **Flooding.** Soft-OFF on USB repeats the idle exchange every 3 s: queued, polled, completed (3 entries), so
+    18 entries hold about 18 s of soft-OFF. Battery OFF (STOP) does not repeat it. Not filtered, as specified.
+
+Q9. **Not logged** (not in usb.md's list): the radio's hello (a radio that resets and says hello again while a
+    request is polled would never send the follow-up; the radio record's ring shows hello events, briefly), battery
+    reports, and replies cut short. Consider a 0x26 "hello while a request is pending".
+
+Q10. **Size.** Main bound 47,856 B of Bank 2 (+720 B), RAM 14,076 B static (128 B `.noinit`, +60), main stack
+    6,404 B; recovery 36,880 B / 11,980 B.
+

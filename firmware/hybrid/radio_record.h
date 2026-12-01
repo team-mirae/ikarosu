@@ -5,6 +5,11 @@
  * it; a bad one at boot clears it. Written in both variants whatever DIP SW5 says; read out (sub 0x05) only with
  * SW5 ON (pfu_channel.c).
  *
+ * The request log (usb.md 7.5 sub 0x06, added 2026-12-01 after the second battery test) lives in the same store,
+ * under the same magic and CRC, and is cleared with the record: the last 18 profile/power key presses, control
+ * requests (queued, refused with the reason, polled, completed, replaced, dropped or stale), notifications,
+ * pairing, output and power-source changes.
+ *
  * Pure logic, compiled on the host for the tests. Writers: the SPI1 interrupt (through hybrid_link.c) and the scan
  * task inside LINK_LOCK(). Every writer marks the record dirty; the scan task re-seals it (CRC) from its pass, and
  * every reset this firmware makes seals it first (platform_hook_pre_reset, hybrid_hw.c).
@@ -18,8 +23,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define RREC_VERSION 1u
-#define RREC_MAGIC   0x52524543u /* "CERR" in memory order: "RREC" as a little-endian word */
+#define RREC_VERSION 1u          /* sub 0x05 byte 0 (usb.md: 1); the store's layout is told apart by the magic */
+#define RREC_MAGIC   0x32524543u /* "CER2" in memory order: the store with the request log (was "CERR", 68 B) */
 #define RREC_SIZE    56u         /* reply data bytes (usb.md 7.5 sub 0x05) */
 #define RREC_EVENTS  8u
 
@@ -97,7 +102,45 @@ _Static_assert(offsetof(rrec_data_t, rx_bytes) == 4 && offsetof(rrec_data_t, exc
                    offsetof(rrec_data_t, ms_since_rx) == 30 && offsetof(rrec_data_t, ring) == 32,
                "radio record layout (usb.md 7.5 sub 0x05)");
 
-/* The .noinit image. The CRC covers bytes 0 .. 63 (magic through pad). */
+/* ---- the request log (usb.md 7.5 sub 0x06) ---------------------------------------------------------------- */
+
+#define RLOG_SIZE    58u /* reply data bytes */
+#define RLOG_ENTRIES 18u
+
+/* Events (argument). */
+#define RLOG_KEY_PROFILE 0x10u /* profile key pressed (keycode - 0x7E00): 0x7E02-0x7E09, 0x7E0D, 0x7E0F */
+#define RLOG_KEY_OTHER   0x11u /* power/display/output key pressed (keycode - 0x7E00): 0x7E0A-0C, 0E, 10, 11 */
+#define RLOG_QUEUED      0x20u /* request queued (kind, high nibble slot) */
+#define RLOG_REFUSED     0x21u /* request refused (reason << 4 | the pending request's kind for reason 2) */
+#define RLOG_POLLED      0x22u /* request polled by the radio, first poll only (kind) */
+#define RLOG_COMPLETED   0x23u /* request completed by the follow-up (kind) */
+#define RLOG_REPLACED    0x24u /* request replaced (old kind) */
+#define RLOG_DROPPED     0x25u /* request dropped by a timeout or a link reset, or pending > 10 s (kind) */
+#define RLOG_NOTIFY      0x30u /* notification (the full value byte after 0x83) */
+#define RLOG_PAIRING     0x31u /* pairing state change (1 on, 0 off) */
+#define RLOG_OUTPUT      0x40u /* output change (0 USB, 1 Bluetooth) */
+#define RLOG_POWER       0x41u /* power-source change (0 USB, 1 battery) */
+
+/* Refusal reasons (high nibble of the 0x21 argument). */
+#define RLOG_R_NO_HELLO 1u
+#define RLOG_R_PENDING  2u /* low nibble: the pending request's kind */
+#define RLOG_R_SLOT     3u
+#define RLOG_R_OFF      4u
+#define RLOG_R_OTHER    5u
+
+#define RLOG_STALE_MS 10000u /* a request pending longer is logged once as 0x25 (kept) */
+
+/* As stored: entries in ring order (`oldest` is the slot of the oldest one); a read rotates them oldest first. */
+typedef struct {
+    uint8_t used;     /* 0: entries used, 0-18 */
+    uint8_t oldest;   /* 1: ring slot of the oldest entry, 0-17 */
+    uint16_t refused; /* 2-3: requests refused since cleared, saturating */
+    uint8_t e[RLOG_ENTRIES][3]; /* 4-57: event, argument, ms since boot / 256 */
+} rlog_t;
+
+_Static_assert(sizeof(rlog_t) == RLOG_SIZE && offsetof(rlog_t, e) == 4, "request log: 58 bytes (usb.md 7.5 sub 0x06)");
+
+/* The .noinit image. The CRC covers everything before it (magic, record, its ring state, the request log). */
 typedef struct {
     uint32_t magic;
     rrec_data_t d;
@@ -105,11 +148,15 @@ typedef struct {
     uint8_t why;      /* software reset reason recorded before a reset by this firmware, 0 = none */
     uint8_t csr_prev; /* RCC_CSR reset flags (bits 24-31) seen at the latest boot */
     uint8_t pad;
+    rlog_t log;       /* 64-121 */
     uint16_t crc;
     uint16_t pad2;
 } rrec_store_t;
 
-_Static_assert(offsetof(rrec_store_t, crc) == 64 && sizeof(rrec_store_t) == 68, "radio record store layout");
+#define RREC_CRC_LEN 122u
+_Static_assert(offsetof(rrec_store_t, log) == 64 && offsetof(rrec_store_t, crc) == RREC_CRC_LEN &&
+                   sizeof(rrec_store_t) == 128,
+               "radio record store layout");
 
 extern rrec_store_t rrec;
 extern volatile uint8_t rrec_power;  /* the power source now (1 battery), copied into byte 3 at each event */
@@ -138,7 +185,14 @@ void rrec_seal(uint32_t now);
 /* Before a reset this firmware makes: remember why (platform.h PLATFORM_RESET_*), seal. */
 void rrec_pre_reset(uint8_t why, uint32_t now);
 
-/* Clear (sub 0x03): counters, state and events; the latest boot's reset cause is kept. */
+/* Request log writers (interrupt, or a task inside LINK_LOCK()). `now` = tick ms; stored as now / 256. */
+void rlog_put(uint8_t event, uint8_t arg, uint32_t now);
+/* A refused request: counted (saturating) and logged as 0x21 with `arg` (reason << 4 | kind). */
+void rlog_refused(uint8_t arg, uint32_t now);
+/* The 58 reply bytes (sub 0x06): entries oldest first, unused ones 0. */
+void rlog_read(uint8_t out[RLOG_SIZE]);
+
+/* Clear (sub 0x03): counters, state, events and the request log; the latest boot's reset cause is kept. */
 void rrec_clear(uint32_t now);
 
 /* The 56 reply bytes at `now`: the ring oldest first, ms_since_rx live if a byte arrived since this boot. */
@@ -147,8 +201,9 @@ void rrec_read(uint8_t out[RREC_SIZE], uint32_t now);
 /* Reset-cause code from RCC_CSR flags (bits 24-31) and the flags seen at the previous boot. */
 uint8_t rrec_hw_cause(uint8_t flags, uint8_t prev);
 
-/* usb/pfu_diag.h: sub 0x05 reads, sub 0x03 clears (the USB task). */
+/* usb/pfu_diag.h: sub 0x05 and 0x06 read, sub 0x03 clears (the USB task). */
 void hyb_diag_radio_record(uint8_t out[RREC_SIZE]);
+void hyb_diag_request_log(uint8_t out[RLOG_SIZE]);
 void hyb_diag_radio_clear(void);
 
 /* Provided elsewhere: tick ms (hybrid_hw.c on the target; the test harnesses on the host). */

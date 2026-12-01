@@ -1,8 +1,8 @@
 /*
- * The radio record (usb.md 7.5 sub 0x05). See radio_record.h.
+ * The radio record (usb.md 7.5 sub 0x05) and the request log (sub 0x06). See radio_record.h.
  *
- * Sealing without blocking the radio: the CRC (about 330 µs at 4 MHz) is computed with interrupts enabled, so the
- * SPI1 interrupt is never delayed by it. The dirty flag is cleared before the computation and every writer sets it
+ * Sealing without blocking the radio: the CRC (122 bytes, about 630 µs at 4 MHz) is computed with interrupts
+ * enabled, so the SPI1 interrupt is never delayed by it. The dirty flag is cleared before the computation and every writer sets it
  * again; the CRC is stored (interrupts masked for a few instructions) only if nothing was written meanwhile,
  * otherwise the next pass tries again. A reset this firmware makes seals first, with interrupts masked.
  *
@@ -47,7 +47,7 @@ uint16_t rrec_crc16(const uint8_t *p, uint32_t len)
     return crc;
 }
 
-static uint16_t store_crc(void) { return rrec_crc16((const uint8_t *)&rrec, offsetof(rrec_store_t, crc)); }
+static uint16_t store_crc(void) { return rrec_crc16((const uint8_t *)&rrec, RREC_CRC_LEN); }
 
 static uint16_t ms_since_rx(uint32_t now)
 {
@@ -75,6 +75,34 @@ void rrec_event(uint8_t code, uint32_t now)
     ring_put(code, now);
     rrec.d.power = rrec_power;
     rrec.d.output = rrec_output;
+}
+
+void rlog_put(uint8_t event, uint8_t arg, uint32_t now)
+{
+    rlog_t *g = &rrec.log;
+    uint8_t slot;
+    if (g->used < RLOG_ENTRIES) {
+        slot = (uint8_t)(g->oldest + g->used);
+        if (slot >= RLOG_ENTRIES) {
+            slot = (uint8_t)(slot - RLOG_ENTRIES);
+        }
+        g->used++;
+    } else {
+        slot = g->oldest; /* full: the oldest entry is overwritten */
+        g->oldest = (uint8_t)(g->oldest + 1u == RLOG_ENTRIES ? 0u : g->oldest + 1u);
+    }
+    g->e[slot][0] = event;
+    g->e[slot][1] = arg;
+    g->e[slot][2] = (uint8_t)(now >> 8);
+    rrec_mark();
+}
+
+void rlog_refused(uint8_t arg, uint32_t now)
+{
+    if (rrec.log.refused != 0xFFFFu) {
+        rrec.log.refused++;
+    }
+    rlog_put(RLOG_REFUSED, arg, now);
 }
 
 void rrec_rx_byte(uint32_t now)
@@ -149,6 +177,7 @@ uint8_t rrec_hw_cause(uint8_t flags, uint8_t prev)
 static void clear_data(void)
 {
     memset(&rrec.d, 0, sizeof rrec.d);
+    memset(&rrec.log, 0, sizeof rrec.log);
     rrec.magic = RREC_MAGIC;
     rrec.d.version = RREC_VERSION;
     rrec.d.profile = 0xFFu;
@@ -165,7 +194,7 @@ void rrec_boot(uint32_t csr, uint32_t now)
 {
     uint8_t flags = (uint8_t)(csr >> 24);
     bool valid = rrec.magic == RREC_MAGIC && rrec.d.version == RREC_VERSION && rrec.head < RREC_EVENTS &&
-                 rrec.crc == store_crc();
+                 rrec.log.used <= RLOG_ENTRIES && rrec.log.oldest < RLOG_ENTRIES && rrec.crc == store_crc();
     rx_seen = false;
     if (valid) {
         uint8_t why = rrec.why & 0x0Fu;
@@ -212,8 +241,28 @@ void rrec_read(uint8_t out[RREC_SIZE], uint32_t now)
     out[31] = (uint8_t)(ms >> 8);
 }
 
-/* ---- 0xF0 sub 0x05 / 0x03 (usb/pfu_diag.h), USB task ------------------------------------------------------ */
+void rlog_read(uint8_t out[RLOG_SIZE])
+{
+    memset(out, 0, RLOG_SIZE);
+    uint32_t m = cpu_irq_save();
+    const rlog_t *g = &rrec.log;
+    uint8_t used = g->used <= RLOG_ENTRIES ? g->used : RLOG_ENTRIES;
+    uint8_t k = g->oldest < RLOG_ENTRIES ? g->oldest : 0u;
+    out[0] = used;
+    out[1] = k;
+    out[2] = (uint8_t)g->refused;
+    out[3] = (uint8_t)(g->refused >> 8);
+    for (unsigned i = 0; i < used; i++) {
+        memcpy(out + 4u + 3u * i, g->e[k], 3);
+        k = (uint8_t)(k + 1u == RLOG_ENTRIES ? 0u : k + 1u);
+    }
+    cpu_irq_restore(m);
+}
+
+/* ---- 0xF0 sub 0x05 / 0x06 / 0x03 (usb/pfu_diag.h), USB task ------------------------------------------------- */
 
 void hyb_diag_radio_record(uint8_t out[RREC_SIZE]) { rrec_read(out, rrec_now()); }
+
+void hyb_diag_request_log(uint8_t out[RLOG_SIZE]) { rlog_read(out); }
 
 void hyb_diag_radio_clear(void) { rrec_clear(rrec_now()); }

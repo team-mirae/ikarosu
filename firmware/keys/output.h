@@ -15,6 +15,8 @@
  *                                    claimed and does nothing)
  *   output_toggle()                  key task, on press of 0x7E11 when output is Bluetooth on USB power
  *                                    (hybrid.md 4 "Toggle output")
+ *   output_key_pressed(code)         key task, on every press of 0x7E02-0x7E11 before it acts (the request log,
+ *                                    usb.md 7.5 sub 0x06)
  *   output_bluetooth_keyboard(r)     report producers while output is Bluetooth: the modifier byte and the six
  *   output_bluetooth_consumer(u)     slots / one consumer usage go to the radio instead of USB (the USB queue
  *                                    and its latest-state copies are not touched). Return false if not sent.
@@ -38,6 +40,7 @@ bool output_on_battery(void);
 bool output_hybrid_powered(void);
 void output_bluetooth_key(uint16_t code);
 void output_toggle(void);
+void output_key_pressed(uint16_t code);
 bool output_bluetooth_keyboard(const kb_report_t *r);
 bool output_bluetooth_consumer(uint16_t usage);
 bool output_led_override(unsigned led, uint32_t now_ms, bool *on);

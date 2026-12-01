@@ -33,7 +33,10 @@ void scan_diag_timing(uint8_t out[PFU_DIAG_TIMING_LEN]);
 #define PFU_DIAG_RADIO_LEN 56u
 /* Sub 0x05: the radio record (usb.md 7.5), 56 bytes. */
 void hyb_diag_radio_record(uint8_t out[PFU_DIAG_RADIO_LEN]);
-/* Sub 0x03 clears the radio record too. */
+#define PFU_DIAG_REQLOG_LEN 58u
+/* Sub 0x06: the request log (usb.md 7.5), 58 bytes. */
+void hyb_diag_request_log(uint8_t out[PFU_DIAG_REQLOG_LEN]);
+/* Sub 0x03 clears the radio record (and its request log) too. */
 void hyb_diag_radio_clear(void);
 
 /* One 0xF0 request (`len` bytes received, at least 5) -> exactly one 64-byte reply in `out`. */

@@ -258,8 +258,7 @@ void hyb_link_reset(void)
 void hyb_link_discard(void)
 {
     uint32_t m = cpu_irq_save();
-    g_link.req = LINK_REQ_NONE;
-    g_link.req_polled = false;
+    link_drop_request(&g_link, rrec_now()); /* request log: dropped by the timeout */
     g_link.reply_active = false;
     spi_tx_idle();
     cpu_irq_restore(m);

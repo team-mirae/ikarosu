@@ -14,6 +14,9 @@
  *  - The radio record (usb.md 7.5 sub 0x05): layout, CRC, surviving a simulated reset (the record is a global the
  *    "reset" does not touch, as .noinit), clearing when corrupted, saturation, each counter and event on the
  *    radio simulation; and the attention-pulse timing at 4 and 32 MHz (hybrid.md 5.6).
+ *  - The request log (usb.md 7.5 sub 0x06): layout and ring, the CRC covering it, surviving a reset, clearing;
+ *    each event on the radio simulation and through hybrid_task.c, including the second battery test's suspect
+ *    (an idle request pending, a select press refused with reason 2) and the 10 s stale rule.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -316,8 +319,7 @@ void hyb_link_reset(void)
 }
 void hyb_link_discard(void)
 {
-    g_link.req = LINK_REQ_NONE;
-    g_link.req_polled = false;
+    link_drop_request(&g_link, rrec_now());
     g_link.reply_active = false;
     spi_reset();
 }
@@ -1265,7 +1267,7 @@ static void test_task(void)
 /* 5. The radio record (usb.md 7.5 sub 0x05) and the attention-pulse timing (hybrid.md 5.6)                    */
 /* ============================================================================================================ */
 
-static bool rrec_sealed(void) { return rrec.crc == rrec_crc16((const uint8_t *)&rrec, 64); }
+static bool rrec_sealed(void) { return rrec.crc == rrec_crc16((const uint8_t *)&rrec, RREC_CRC_LEN); }
 
 static unsigned ring_count(const uint8_t o[56], uint8_t code)
 {
@@ -1640,6 +1642,325 @@ static void test_record_task(void)
           "radio stuck at wake: timeout counted, reset with reason 3");
 }
 
+/* ============================================================================================================ */
+/* 6. The request log (usb.md 7.5 sub 0x06)                                                                     */
+/* ============================================================================================================ */
+
+static uint8_t LG[58];
+
+static void log_get(void) { hyb_diag_request_log(LG); }
+
+/* Index of the first entry (event, arg) at or after `from`, oldest first; -1 if none. arg < 0: any. */
+static int log_find(uint8_t ev, int arg, int from)
+{
+    for (int i = from < 0 ? 0 : from; i < LG[0]; i++) {
+        if (LG[4 + 3 * i] == ev && (arg < 0 || LG[5 + 3 * i] == arg)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static unsigned log_count(uint8_t ev, int arg)
+{
+    unsigned n = 0;
+    for (int i = log_find(ev, arg, 0); i >= 0; i = log_find(ev, arg, i + 1)) {
+        n++;
+    }
+    return n;
+}
+
+/* The entries from `from` on are exactly `seq` (pairs event, arg), in order. */
+static bool log_seq_at(int from, const uint8_t *seq, int n)
+{
+    if (from < 0 || from + n > LG[0]) {
+        return false;
+    }
+    for (int i = 0; i < n; i++) {
+        if (LG[4 + 3 * (from + i)] != seq[2 * i] || LG[5 + 3 * (from + i)] != seq[2 * i + 1]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_reqlog_layout(void)
+{
+    T = 1000;
+    memset(&rrec, 0x3C, sizeof rrec);
+    rrec_boot(0x0C000000u, T);
+    log_get();
+    bool zero = true;
+    for (unsigned i = 0; i < 58; i++) {
+        zero &= LG[i] == 0;
+    }
+    CHECK(zero, "request log after a bad record at boot: all 58 bytes 0");
+
+    /* 3 entries: in order, ms / 256 (u8, wrapping), the rest 0 */
+    rlog_put(RLOG_KEY_PROFILE, 0x02, 0x00012345u);
+    rlog_put(RLOG_QUEUED, 0x01, 0x000123FFu);
+    rlog_refused(0x23, 0x00FFFFFFu);
+    log_get();
+    static const uint8_t want3[13] = {3, 0, 1, 0, 0x10, 0x02, 0x23, 0x20, 0x01, 0x23, 0x21, 0x23, 0xFF};
+    zero = true;
+    for (unsigned i = 13; i < 58; i++) {
+        zero &= LG[i] == 0;
+    }
+    CHECK(!memcmp(LG, want3, 13) && zero, "layout: used, oldest, refused u16, entries event/arg/(ms/256), rest 0");
+
+    /* 20 entries in an 18-entry ring: the last 18, oldest first; byte 1 = the oldest one's ring slot */
+    rrec_clear(T);
+    for (unsigned i = 0; i < 20; i++) {
+        rlog_put((uint8_t)(0x40 + i), (uint8_t)i, 256u * (100u + i));
+    }
+    log_get();
+    bool ring = LG[0] == 18 && LG[1] == 2 && le16(LG + 2) == 0;
+    for (unsigned k = 0; k < 18; k++) {
+        ring &= LG[4 + 3 * k] == 0x42 + k && LG[5 + 3 * k] == 2 + k && LG[6 + 3 * k] == 102 + k;
+    }
+    CHECK(ring, "ring: 20 entries -> the last 18 oldest first, oldest slot 2");
+    for (unsigned i = 0; i < 17; i++) {
+        rlog_put(0x50, (uint8_t)i, 0);
+    }
+    log_get();
+    CHECK(LG[0] == 18 && LG[1] == 1 && LG[4] == 0x53 && LG[5] == 19 && LG[7] == 0x50 && LG[8] == 0 && LG[55] == 0x50 && LG[56] == 16,
+          "ring wraps again: oldest slot 1, the newest last");
+
+    /* refused counter saturates */
+    rrec.log.refused = 0xFFFE;
+    rlog_refused(0x10, 0);
+    rlog_refused(0x10, 0);
+    log_get();
+    CHECK(le16(LG + 2) == 0xFFFF && LG[4 + 3 * 17] == RLOG_REFUSED && LG[5 + 3 * 17] == 0x10,
+          "refused: counted (saturating at 0xFFFF) and logged");
+
+    /* covered by the CRC; survives a reset; cleared with the record */
+    rrec_seal(T);
+    CHECK(rrec_sealed(), "sealed with the log");
+    rrec.log.e[3][1] ^= 1u;
+    CHECK(!rrec_sealed(), "the CRC covers the log");
+    rrec.log.e[3][1] ^= 1u;
+    rrec_pre_reset(PLATFORM_RESET_OTHER, T);
+    uint8_t before[58];
+    log_get();
+    memcpy(before, LG, 58);
+    rrec_boot(0x1C000000u, 5u);
+    log_get();
+    CHECK(!memcmp(before, LG, 58) && rrec.d.resets >= 1, "survives a reset: the log as before it");
+    rrec.log.used = 19; /* impossible, with a valid CRC */
+    rrec_seal(0);
+    rrec_boot(0x1C000000u, 0u);
+    log_get();
+    CHECK(LG[0] == 0 && le16(LG + 2) == 0 && rrec.d.resets == 0, "log with used > 18 at boot: record cleared");
+    rlog_put(0x10, 0x02, 0);
+    rrec.log.oldest = 18;
+    rrec_seal(0);
+    rrec_boot(0x1C000000u, 0u);
+    log_get();
+    CHECK(LG[0] == 0, "log with oldest >= 18 at boot: record cleared");
+    rlog_put(0x10, 0x02, 0);
+    rrec.log.e[0][0] ^= 0x80u; /* written after the latest seal, reset without one */
+    rrec_boot(0x1C000000u, 0u);
+    log_get();
+    CHECK(LG[0] == 0, "log changed after the seal, unsealed reset: cleared");
+    rlog_put(0x10, 0x02, 0);
+    rlog_refused(0x10, 0);
+    hyb_diag_radio_clear();
+    log_get();
+    CHECK(LG[0] == 0 && LG[1] == 0 && le16(LG + 2) == 0 && rrec_sealed(), "sub 0x03 clear: the log too, sealed");
+}
+
+static void test_reqlog_link(void)
+{
+    uint8_t o[16];
+    T = 0x2000;
+    link_fresh();
+    rrec_clear(T);
+
+    /* refused: no hello yet, bad slot */
+    CHECK(!link_request_profile(&g_link, 0, false, T), "no hello: refused");
+    xfer((const uint8_t[]){0x01, 0, 0}, 3, o);
+    CHECK(!link_request_profile(&g_link, 4, false, T), "slot 4: refused");
+    log_get();
+    CHECK(LG[0] == 2 && LG[4] == RLOG_REFUSED && LG[5] == 0x10 && LG[7] == RLOG_REFUSED && LG[8] == 0x30 &&
+              le16(LG + 2) == 2 && LG[6] == 0x20,
+          "refused: reason 1 (no hello), reason 3 (bad slot), counted, time / 256");
+
+    /* select: queued (slot 2, kind 1), polled once, completed */
+    rrec_clear(T);
+    CHECK(link_request_profile(&g_link, 2, false, T), "select 2 accepted");
+    poll(o);
+    poll(o); /* polled again before the follow-up: logged once */
+    xfer((const uint8_t[]){0x06, 0x00, 0x00}, 3, o);
+    log_get();
+    static const uint8_t sel[] = {RLOG_QUEUED, 0x21, RLOG_POLLED, 1, RLOG_COMPLETED, 1};
+    CHECK(LG[0] == 3 && log_seq_at(0, sel, 3), "select: queued 0x21, polled 1 (once), completed 1");
+
+    /* pair: queued (slot 1, kind 2) with pairing on, polled, completed; advertising, then connected to slot 1 */
+    rrec_clear(T);
+    CHECK(link_request_profile(&g_link, 1, true, T), "pair 1 accepted");
+    poll(o);
+    xfer((const uint8_t[]){0x03, 0x00, 0x00, 0x00}, 4, o);
+    CHECK(o[2] == 0x01 && o[3] == 0x01, "pair follow-up 01 01");
+    xfer((const uint8_t[]){0x83, 0x02}, 2, NULL);
+    xfer((const uint8_t[]){0x83, 0x13}, 2, NULL);
+    log_get();
+    static const uint8_t pair[] = {RLOG_QUEUED,  0x12, RLOG_PAIRING, 1,    RLOG_POLLED,  2,    RLOG_COMPLETED, 2,
+                                   RLOG_NOTIFY,  0x02, RLOG_NOTIFY,  0x13, RLOG_PAIRING, 0};
+    CHECK(LG[0] == 7 && log_seq_at(0, pair, 7),
+          "pair: queued 0x12, pairing on, polled 2, completed 2, notification 02 (already on), 13, pairing off");
+    xfer((const uint8_t[]){0x83, 0x01}, 2, NULL);
+    xfer((const uint8_t[]){0x85, 0x13}, 2, NULL); /* another notification command: not 0x83, not logged */
+    log_get();
+    CHECK(LG[0] == 8 && LG[4 + 21] == RLOG_NOTIFY && LG[5 + 21] == 0x01, "disconnected 0x01 logged; 0x85's value not");
+    CHECK(rrec.d.last_notify == 0x01, "radio record: last notification is the full byte");
+    xfer((const uint8_t[]){0x83, 0x33}, 2, NULL);
+    CHECK(rrec.d.last_notify == 0x33, "radio record: 0x33 kept whole (connected to slot 3)");
+
+    /* idle replacing a pending select; refused while pending; dropped by the OFF timeout */
+    rrec_clear(T);
+    CHECK(link_request_profile(&g_link, 0, false, T), "select 0 accepted");
+    CHECK(!link_request_profile(&g_link, 3, true, T), "pair while a select is pending: refused");
+    CHECK(!link_request_idle(&g_link, false), "idle without replace while a select is pending: refused");
+    CHECK(link_request_idle(&g_link, true), "idle with replace");
+    link_clear_request(&g_link);
+    log_get();
+    static const uint8_t repl[] = {RLOG_QUEUED, 0x01, RLOG_REFUSED, 0x21, RLOG_REFUSED, 0x21,
+                                   RLOG_REPLACED, 1, RLOG_QUEUED, 0x03, RLOG_DROPPED, 3};
+    CHECK(LG[0] == 6 && log_seq_at(0, repl, 6) && le16(LG + 2) == 2,
+          "queued 01, refused 21 (pending select) twice, replaced 1, queued idle 03, dropped 3");
+
+    /* a pair pending at a link reset (STOP exit): dropped, pairing off */
+    rrec_clear(T);
+    link_request_profile(&g_link, 2, true, T);
+    link_reset_after_stop(&g_link);
+    log_get();
+    static const uint8_t rst[] = {RLOG_QUEUED, 0x22, RLOG_PAIRING, 1, RLOG_DROPPED, 2, RLOG_PAIRING, 0};
+    CHECK(LG[0] == 4 && log_seq_at(0, rst, 4) && g_link.req == LINK_REQ_NONE, "link reset: pair dropped, pairing off");
+
+    /* stale: pending > 10 s logged once as 0x25, the request kept (no behaviour change) */
+    rrec_clear(T);
+    link_request_profile(&g_link, 1, false, T);
+    link_check_stale(&g_link, T + RLOG_STALE_MS);
+    log_get();
+    CHECK(LG[0] == 1, "pending exactly 10 s: not stale yet");
+    link_check_stale(&g_link, T + RLOG_STALE_MS + 1u);
+    link_check_stale(&g_link, T + 3u * RLOG_STALE_MS);
+    log_get();
+    CHECK(LG[0] == 2 && LG[7] == RLOG_DROPPED && LG[8] == 1 && g_link.req == LINK_REQ_SELECT && !g_link.req_polled,
+          "pending > 10 s: 0x25 once, the select still pending");
+    poll(o);
+    xfer((const uint8_t[]){0x06, 0x00, 0x00}, 3, o);
+    CHECK(o[2] == 0x01, "the stale select still completes when the radio asks");
+    link_fresh();
+}
+
+static void test_reqlog_task(void)
+{
+    /* On battery: hello, automatic select of profile 0, connected */
+    boot(true);
+    R.alive = R.connect_on_select = R.disconnect_on_idle = true;
+    passes(30);
+    CHECK(g_link.active_slot == 0, "battery: connected to profile 0");
+    log_get();
+    static const uint8_t autosel[] = {RLOG_QUEUED, 0x01, RLOG_POLLED, 1, RLOG_COMPLETED, 1, RLOG_NOTIFY, 0x03};
+    CHECK(log_seq_at(log_find(RLOG_QUEUED, 0x01, 0), autosel, 4), "automatic select: queued 01, polled, completed, 03");
+
+    /* Key presses through the key-task hook: 0x10 for profile keys, 0x11 for the others */
+    hyb_diag_radio_clear();
+    output_key_pressed(0x7E05);
+    output_key_pressed(0x7E0D);
+    output_key_pressed(0x7E0F);
+    output_key_pressed(0x7E0A);
+    output_key_pressed(0x7E10);
+    output_key_pressed(0x7E11);
+    log_get();
+    static const uint8_t keys[] = {0x10, 0x05, 0x10, 0x0D, 0x10, 0x0F, 0x11, 0x0A, 0x11, 0x10, 0x11, 0x11};
+    CHECK(LG[0] == 6 && log_seq_at(0, keys, 6), "key presses: 10/05 10/0D 10/0F 11/0A 11/10 11/11");
+
+    /* Fn+Q while connected to 0: pair 0; the radio advertises (pairing on before the poll) */
+    hyb_diag_radio_clear();
+    output_key_pressed(0x7E0D);
+    output_bluetooth_key(0x7E0D);
+    passes(10);
+    log_get();
+    static const uint8_t fnq[] = {0x10, 0x0D, RLOG_QUEUED, 0x02, RLOG_PAIRING, 1, RLOG_POLLED, 2, RLOG_COMPLETED, 2,
+                                  RLOG_NOTIFY, 0x02};
+    CHECK(log_seq_at(0, fnq, 6), "Fn+Q: key, queued pair 0, pairing on, polled, completed, advertising");
+
+    /* The scenario of the second battery test: USB plugged with a radio that stopped polling: an idle request
+     * stays pending; then Fn+Ctrl+1 (select profile 0) is refused with reason 2, the pending kind idle (3). */
+    output_key_pressed(0x7E02);
+    output_bluetooth_key(0x7E02);
+    passes(10);
+    R.alive = false;
+    hyb_diag_radio_clear();
+    pin_bat = false;
+    pass();
+    log_get();
+    static const uint8_t plug[] = {RLOG_POWER, 0, RLOG_OUTPUT, 0, RLOG_QUEUED, 0x03};
+    CHECK(log_seq_at(0, plug, 3) && g_link.req == LINK_REQ_IDLE, "USB plugged: power 0, output 0, idle queued (pending)");
+    output_key_pressed(0x7E02);
+    output_bluetooth_key(0x7E02);
+    log_get();
+    static const uint8_t refused[] = {0x10, 0x02, RLOG_REFUSED, 0x23};
+    CHECK(log_seq_at(3, refused, 2) && le16(LG + 2) == 1 && g_link.req == LINK_REQ_IDLE,
+          "select pressed while the idle is pending: refused, reason 2 with kind 3 (0x23), counted");
+    passes(RLOG_STALE_MS - 50u);
+    log_get();
+    CHECK(log_count(RLOG_DROPPED, 3) == 0, "idle pending < 10 s: not logged as stale");
+    passes(100);
+    passes(RLOG_STALE_MS);
+    log_get();
+    CHECK(log_count(RLOG_DROPPED, 3) == 1 && g_link.req == LINK_REQ_IDLE && LG[0] == 6,
+          "idle pending > 10 s: 0x25 03 logged once, still pending");
+
+    /* Toggle to Bluetooth on USB power (radio back): output change logged before the select it requests */
+    R.alive = true;
+    attn_pending = 1;
+    passes(20);
+    CHECK(g_link.req == LINK_REQ_NONE, "radio back: the idle completes");
+    hyb_diag_radio_clear();
+    output_key_pressed(0x7E10);
+    output_bluetooth_key(0x7E10);
+    passes(10);
+    log_get();
+    static const uint8_t tog[] = {0x11, 0x10, RLOG_OUTPUT, 1, RLOG_QUEUED, 0x01, RLOG_POLLED, 1, RLOG_COMPLETED, 1};
+    CHECK(log_seq_at(0, tog, 5), "toggle: key, output 1, select queued, polled, completed");
+
+    /* Unplugged: power 1 (output stays Bluetooth: no output entry) */
+    hyb_diag_radio_clear();
+    pin_bat = true;
+    pass();
+    log_get();
+    CHECK(LG[0] >= 1 && LG[4] == RLOG_POWER && LG[5] == 1 && log_count(RLOG_OUTPUT, -1) == 0,
+          "unplugged with manual Bluetooth: power 1, no output change");
+
+    /* Survives the firmware's reset (USB power while OFF from battery) with the scan task's boot */
+    passes(30);
+    output_bluetooth_key(0x7E0B);
+    pass();
+    pass();
+    log_get();
+    uint8_t before[58];
+    memcpy(before, LG, 58);
+    CHECK(log_find(RLOG_QUEUED, 0x03, 0) >= 0, "power-off: idle queued");
+    pin_bat = false;
+    reset_armed = 1;
+    resets = 0;
+    if (!setjmp(reset_jmp)) {
+        pass();
+    }
+    reset_armed = 0;
+    fake_csr = 0x1C000000u;
+    boot(false);
+    fake_csr = 0x0C000000u;
+    log_get();
+    CHECK(resets == 1 && LG[0] >= before[0] && !memcmp(LG + 4, before + 4, 3u * before[0]),
+          "the log survives the reset the firmware makes");
+    R.alive = false;
+}
+
 /* Attention pulse (hybrid.md 5.6): a CPU running the wait loop, `cost` cycles per counter read, at `hz`. */
 static uint64_t sim_cyc;
 static uint32_t sim_psc, sim_reload, sim_cost;
@@ -1696,6 +2017,9 @@ int main(void)
     test_record();
     test_record_link();
     test_record_task();
+    test_reqlog_layout();
+    test_reqlog_link();
+    test_reqlog_task();
     test_pulse();
     (void)dump;
 #if defined(IKAROSU_VARIANT_RECOVERY)

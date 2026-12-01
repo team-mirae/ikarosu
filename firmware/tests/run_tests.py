@@ -211,6 +211,30 @@ def calib_compat_tests(exe):
         check([(e[0], e[1]) for e in ev] == want + [("0", "14")] and "TIMEOUT" in ev[-2][2] and "reset seen" in ev[-1][2],
               f"tools/calib.py radio: 8 events oldest first, wrapped times, reset last ({ev})")
         check(serial not in out, "tools/calib.py radio prints no serial")
+        # requests (sub 0x06): the serve model's log of 20 entries (the ring wrapped: the last 18 shown)
+        rc, out, log = _run_calib(new_src, "calib_new", exe, U + ["requests"])
+        check(rc == 0 and any(q[2:6] == bytes([0xF0, 6, 0, 0]) for q in log), "tools/calib.py requests: sends AA AA F0 06 00")
+        ent = re.findall(r"^\s+(\d+)  ([0-9A-F]{2}) ([0-9A-F]{2})  (.*)$", out, re.M)
+        check("18 of 18 entries (oldest in ring slot 2), 4 requests refused since cleared" in out and len(ent) == 18,
+              f"tools/calib.py requests: header and 18 entries ({len(ent)})")
+        check([(e[1], e[2]) for e in ent[:2]] == [("41", "01"), ("40", "01")] and ent[0][0] == str(256 * 12) and
+              ent[-1][0] == str(256 * 29), "tools/calib.py requests: oldest first, times in 256 ms steps")
+        text = {(e[1], e[2]): e[3] for e in ent}
+        want = {("41", "01"): "power source -> battery", ("40", "01"): "output -> Bluetooth",
+                ("20", "01"): "request queued: select profile 1 (slot 0)", ("22", "01"): "request polled by the radio: select",
+                ("23", "01"): "request completed by the follow-up: select",
+                ("30", "13"): "notification 0x13 connected to profile 2 (slot 1)",
+                ("20", "03"): "request queued: idle",
+                ("10", "02"): "profile key pressed: 0x7E02 select profile 1",
+                ("21", "23"): "request REFUSED: another request pending (idle)",
+                ("10", "0D"): "profile key pressed: 0x7E0D pair (connected or last-used)",
+                ("25", "03"): "request DROPPED (timeout or link reset) or pending over 10 s (kept): idle",
+                ("11", "0B"): "power/display/output key pressed: 0x7E0B power OFF",
+                ("24", "03"): "request replaced: idle", ("31", "01"): "pairing on",
+                ("21", "10"): "request REFUSED: radio has not said hello", ("21", "30"): "request REFUSED: bad slot"}
+        bad = [(k, text.get(k), v) for k, v in want.items() if text.get(k) != v]
+        check(not bad, f"tools/calib.py requests: events and reasons named ({bad})")
+        check(serial not in out, "tools/calib.py requests prints no serial")
         rc, out, _ = _run_calib(new_src, "calib_new", exe, ["--unit", unit.replace("unit.json", "x.json"), "timing"])
         check(rc != 0, "tools/calib.py: missing unit file fails")
     print("calib.py compatibility (8082dae^ and tools/calib.py against the 0xF0 model): done")
@@ -351,8 +375,8 @@ def image_tests(elf_path):
     check(noinit is not None and noinit["addr"] == ebss and noinit["type"] == SHT_NOBITS,
           ".noinit follows .bss and is not loaded")
     rrec = elf.symbol("rrec")
-    check(rrec and noinit and noinit["addr"] <= rrec["value"] < noinit["addr"] + noinit["size"] and rrec["size"] == 68,
-          "the radio record (68 B) is in .noinit")
+    check(rrec and noinit and noinit["addr"] <= rrec["value"] < noinit["addr"] + noinit["size"] and rrec["size"] == 128,
+          "the radio record with its request log (128 B) is in .noinit")
     enoinit = elf.symbol("_enoinit")["value"] if elf.symbol("_enoinit") else ebss
     check(enoinit <= RAM_END - 2048, f"end of static RAM {enoinit:#x} leaves < 2048 B for the main stack")
     check(ebss <= RAM_END - 2048, f"end of zeroed data {ebss:#x} leaves < 2048 B for the main stack")

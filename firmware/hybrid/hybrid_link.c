@@ -56,6 +56,38 @@ void link_record_event(const link_t *l, uint8_t code, uint32_t now)
     link_record_state(l);
 }
 
+/* Request log (usb.md 7.5 sub 0x06): pairing changes where they happen. */
+static void pairing_set(link_t *l, bool on, uint32_t now)
+{
+    if (l->pairing != on) {
+        rlog_put(RLOG_PAIRING, on ? 1u : 0u, now);
+    }
+    l->pairing = on;
+}
+
+/* Set the control request (any pending one is replaced): logged as replaced (old kind) and queued. */
+static void req_set(link_t *l, uint8_t kind, uint8_t slot, uint32_t now)
+{
+    if (l->req != LINK_REQ_NONE) {
+        rlog_put(RLOG_REPLACED, l->req, now);
+    }
+    l->req = kind;
+    l->req_slot = slot;
+    l->req_polled = false;
+    l->req_stale = false;
+    l->req_since = now;
+    rlog_put(RLOG_QUEUED, (uint8_t)(slot << 4 | kind), now);
+}
+
+void link_drop_request(link_t *l, uint32_t now)
+{
+    if (l->req != LINK_REQ_NONE) {
+        rlog_put(RLOG_DROPPED, l->req, now);
+    }
+    l->req = LINK_REQ_NONE;
+    l->req_polled = false;
+}
+
 void link_spi_error(link_t *l, uint32_t now)
 {
     RREC_INC16(spi_errors);
@@ -125,6 +157,9 @@ void link_init(link_t *l)
 
 void link_reset_after_stop(link_t *l)
 {
+    uint32_t now = rrec_now();
+    link_drop_request(l, now); /* request log: a pending request is dropped by the reset */
+    pairing_set(l, false, now);
     bool hello = l->hello;
     uint8_t batt = l->batt_reported;
     bool batt_pending = l->batt_pending;
@@ -151,20 +186,21 @@ static void reply_start(link_t *l, const uint8_t *payload, uint8_t n)
 
 static void notification(link_t *l, uint8_t value, uint32_t now)
 {
-    rrec.d.last_notify = value;
+    rrec.d.last_notify = value; /* the full value byte, e.g. 0x13 = connected to slot 1 */
+    rlog_put(RLOG_NOTIFY, value, now);
     if (value == 0x02u) { /* pairing started (advertising) */
-        l->pairing = true;
+        pairing_set(l, true, now);
         l->pairing_active = true;
         l->active_slot = LINK_NO_SLOT;
     } else if (value == 0x01u) { /* disconnected */
-        l->pairing = false;
+        pairing_set(l, false, now);
         l->pairing_active = false;
         l->active_slot = LINK_NO_SLOT;
         l->disconnected = true;
         l->disconnected_since = now;
     } else if ((value & 0x0Fu) == 0x03u && (value >> 4) <= 3u) { /* connected to profile s */
         uint8_t s = (uint8_t)(value >> 4);
-        l->pairing = false;
+        pairing_set(l, false, now);
         l->pairing_active = false;
         l->active_slot = s;
         l->disconnected = false;
@@ -177,7 +213,7 @@ static void notification(link_t *l, uint8_t value, uint32_t now)
     link_record_event(l, RREC_EV_NOTIFY, now);
 }
 
-static bool command_reply(link_t *l, uint8_t cmd)
+static bool command_reply(link_t *l, uint8_t cmd, uint32_t now)
 {
     uint8_t p[LINK_PACKET_SIZE];
     switch (cmd) {
@@ -190,6 +226,9 @@ static bool command_reply(link_t *l, uint8_t cmd)
         if (l->req != LINK_REQ_NONE) {
             memset(p, 0, sizeof p);
             p[0] = l->req == LINK_REQ_SELECT ? 0x10u : 0x40u;
+            if (!l->req_polled) {
+                rlog_put(RLOG_POLLED, l->req, now); /* the first poll of this request */
+            }
             l->req_polled = true;
         } else if (l->batt_pending) {
             memset(p, 0, sizeof p);
@@ -214,6 +253,7 @@ static bool command_reply(link_t *l, uint8_t cmd)
                 p[0] = 0x10u;
                 p[1] = 0x00u;
             }
+            rlog_put(RLOG_COMPLETED, l->req, now);
             l->req = LINK_REQ_NONE;
             l->req_polled = false;
             reply_start(l, p, 2u);
@@ -227,6 +267,7 @@ static bool command_reply(link_t *l, uint8_t cmd)
     case LINK_CMD_FOLLOW_SEL:
         if (l->req == LINK_REQ_SELECT && l->req_polled) {
             p[0] = l->req_slot;
+            rlog_put(RLOG_COMPLETED, l->req, now);
             l->req = LINK_REQ_NONE;
             l->req_polled = false;
             reply_start(l, p, 1u);
@@ -246,7 +287,7 @@ static bool command_reply(link_t *l, uint8_t cmd)
 
 static bool command(link_t *l, uint8_t cmd, uint32_t now)
 {
-    bool reply = command_reply(l, cmd);
+    bool reply = command_reply(l, cmd, now);
     if (cmd != 0x00u && cmd != 0x83u && cmd != 0x85u && cmd != 0x61u && cmd != 0x93u) {
         /* a command from the radio (the notification prefixes are recorded with their value byte), after its
          * effect, so the state bytes show the reply in progress */
@@ -351,22 +392,37 @@ bool link_queue_consumer(link_t *l, uint16_t usage)
     return true;
 }
 
+uint8_t link_refusal(const link_t *l, uint8_t slot)
+{
+    if (slot > 3u) {
+        return RLOG_R_SLOT << 4;
+    }
+    if (!l->hello) {
+        return RLOG_R_NO_HELLO << 4;
+    }
+    if (l->req != LINK_REQ_NONE) {
+        return (uint8_t)(RLOG_R_PENDING << 4 | (l->req & 0x0Fu));
+    }
+    return 0u;
+}
+
 bool link_request_profile(link_t *l, uint8_t slot, bool pair, uint32_t now)
 {
     bool ok = false;
     LINK_LOCK();
-    if (slot <= 3u && l->hello && l->req == LINK_REQ_NONE) {
+    uint8_t why = link_refusal(l, slot);
+    if (!why) {
         kb_released(l->kb);
         memset(l->cons, 0, sizeof l->cons);
         queue_resync(l);
         l->backoff = 0u;
-        l->req = pair ? LINK_REQ_PAIR : LINK_REQ_SELECT;
-        l->req_slot = slot;
-        l->req_polled = false;
-        l->pairing = pair;
+        req_set(l, pair ? LINK_REQ_PAIR : LINK_REQ_SELECT, slot, now);
+        pairing_set(l, pair, now);
         l->pairing_active = false;
         link_display_show(l, slot, now);
         ok = true;
+    } else {
+        rlog_refused(why, now);
     }
     LINK_UNLOCK();
     return ok;
@@ -375,12 +431,13 @@ bool link_request_profile(link_t *l, uint8_t slot, bool pair, uint32_t now)
 bool link_request_idle(link_t *l, bool replace)
 {
     bool ok;
+    uint32_t now = rrec_now();
     LINK_LOCK();
     if (replace || l->req == LINK_REQ_NONE) {
-        l->req = LINK_REQ_IDLE;
-        l->req_slot = 0u;
-        l->req_polled = false;
+        req_set(l, LINK_REQ_IDLE, 0u, now);
         l->backoff = 0u;
+    } else {
+        rlog_refused((uint8_t)(RLOG_R_PENDING << 4 | (l->req & 0x0Fu)), now);
     }
     ok = l->req == LINK_REQ_IDLE;
     LINK_UNLOCK();
@@ -389,9 +446,19 @@ bool link_request_idle(link_t *l, bool replace)
 
 void link_clear_request(link_t *l)
 {
+    uint32_t now = rrec_now();
     LINK_LOCK();
-    l->req = LINK_REQ_NONE;
-    l->req_polled = false;
+    link_drop_request(l, now);
+    LINK_UNLOCK();
+}
+
+void link_check_stale(link_t *l, uint32_t now)
+{
+    LINK_LOCK();
+    if (l->req != LINK_REQ_NONE && !l->req_stale && (uint32_t)(now - l->req_since) > RLOG_STALE_MS) {
+        l->req_stale = true;
+        rlog_put(RLOG_DROPPED, l->req, now); /* logged only: the request stays pending */
+    }
     LINK_UNLOCK();
 }
 

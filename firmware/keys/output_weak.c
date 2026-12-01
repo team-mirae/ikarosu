@@ -10,6 +10,7 @@ __attribute__((weak)) bool output_on_battery(void) { return false; }
 __attribute__((weak)) bool output_hybrid_powered(void) { return true; }
 __attribute__((weak)) void output_bluetooth_key(uint16_t code) { (void)code; }
 __attribute__((weak)) void output_toggle(void) {}
+__attribute__((weak)) void output_key_pressed(uint16_t code) { (void)code; }
 __attribute__((weak)) bool output_bluetooth_keyboard(const kb_report_t *r)
 {
     (void)r;

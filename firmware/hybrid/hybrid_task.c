@@ -165,6 +165,26 @@ static void rec_event(uint8_t code)
     LINK_UNLOCK();
 }
 
+/* Output changes (radio record event 9, request log 0x40) where they happen: a profile request or the toggle
+ * changing manual Bluetooth (any task), the power source (link service). */
+static void output_track(void)
+{
+    bool ob = output_bt(), changed = false;
+    LINK_LOCK();
+    if (!H.out_known) {
+        H.out_known = true;
+        H.out_bt = ob;
+    } else if (ob != H.out_bt) {
+        H.out_bt = ob;
+        changed = true;
+        rlog_put(RLOG_OUTPUT, ob ? 1u : 0u, now_ms());
+    }
+    LINK_UNLOCK();
+    if (changed) {
+        rec_event(RREC_EV_OUTPUT);
+    }
+}
+
 /* After a sub 0x03 clear (radio_record.c). */
 void rrec_hook_refresh(void)
 {
@@ -220,12 +240,17 @@ static void notify_scan(void)
 /* Request a profile (5.5). */
 static bool profile_request(uint8_t slot, bool pair)
 {
-    if (slot > 3u || !g_link.hello || g_link.req != LINK_REQ_NONE) {
+    uint8_t why = link_refusal(&g_link, slot);
+    if (why) {
+        LINK_LOCK();
+        rlog_refused(why, now_ms());     /* request log (usb.md 7.5 sub 0x06) */
+        LINK_UNLOCK();
         return false;
     }
     send_released();                     /* 1 */
     if (!hyb_pin_battery()) {
         H.manual_bt = true;              /* 2: output becomes Bluetooth */
+        output_track();
     }
     if (!link_request_profile(&g_link, slot, pair, now_ms())) { /* 3 */
         return false;
@@ -279,9 +304,11 @@ static void toggle_output(void)
         drain(DRAIN_MS);
         (void)link_request_idle(&g_link, false);
         H.manual_bt = false;
+        output_track();
     } else if (!bat) {                                          /* 3 */
         if (g_link.hello) {
             H.manual_bt = true;
+            output_track();
             (void)profile_request(g_settings.last_profile & 3u, false);
         }
     } else {                                                    /* 4 */
@@ -312,6 +339,16 @@ bool output_hybrid_powered(void) { return H.powered; }
 bool scan_hook_output_bluetooth(void) { return output_bt(); }
 
 void output_toggle(void) { toggle_output(); }
+
+/* Request log (usb.md 7.5 sub 0x06): every press of 0x7E02-0x7E11 that reaches the key hooks (keys.c). */
+void output_key_pressed(uint16_t code)
+{
+    bool profile = (code >= 0x7E02u && code <= 0x7E09u) || code == 0x7E0Du || code == 0x7E0Fu;
+    uint32_t now = now_ms();
+    LINK_LOCK();
+    rlog_put(profile ? RLOG_KEY_PROFILE : RLOG_KEY_OTHER, (uint8_t)(code - 0x7E00u), now);
+    LINK_UNLOCK();
+}
 
 void output_bluetooth_key(uint16_t code)
 {
@@ -382,7 +419,13 @@ static void link_service(uint32_t now, bool bat)
         H.src_bat = bat;
     } else if (bat != H.src_bat) {
         H.src_bat = bat;
+        {
+            LINK_LOCK();
+            rlog_put(RLOG_POWER, bat ? 1u : 0u, now);
+            LINK_UNLOCK();
+        }
         rec_event(RREC_EV_POWER);
+        output_track(); /* the output follows the pin at once (manual Bluetooth aside) */
         if (bat) {
             H.auto_due = true;
         } else if (!H.manual_bt) {
@@ -392,15 +435,8 @@ static void link_service(uint32_t now, bool bat)
             (void)link_request_idle(&g_link, false);
         }
     }
-    /* Radio record: output changes (toggle, profile requests, power source). */
-    bool ob = output_bt();
-    if (!H.out_known) {
-        H.out_known = true;
-        H.out_bt = ob;
-    } else if (ob != H.out_bt) {
-        H.out_bt = ob;
-        rec_event(RREC_EV_OUTPUT);
-    }
+    /* Radio record: the first pass records the output (later changes are tracked where they happen). */
+    output_track();
     /* 2. Automatic selection. */
     if (H.powered && !H.sleeping && !H.off_claimed && output_bt() && H.auto_due && g_link.hello &&
         g_link.req == LINK_REQ_NONE) {
@@ -444,7 +480,7 @@ static void radio_wake(void)
     g_link.disconnected = false;
     g_link.link_wake = false;
     if (g_link.req == LINK_REQ_IDLE && !g_link.req_polled) {
-        g_link.req = LINK_REQ_NONE;
+        link_drop_request(&g_link, now_ms()); /* request log: dropped */
     }
     LINK_UNLOCK();
 }
@@ -780,6 +816,7 @@ bool scan_hook_power_service(void)
     rrec_power = bat ? 1u : 0u;
     rrec_output = output_bt() ? 1u : 0u;
     rrec_service(now); /* radio record: re-seal (CRC) when written */
+    link_check_stale(&g_link, now); /* request log: a request pending > 10 s (logged once, kept) */
     if (!H.powered) {
         off_service();
         return false;

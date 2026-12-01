@@ -314,6 +314,9 @@ static bool key_hooks(uint32_t code, bool pressed, uint32_t now)
     if (ansi_key_hook(code, pressed, now)) {
         return true;
     }
+    if (pressed && code >= KC_BT_FIRST && code <= KC_OUTPUT_USB) {
+        output_key_pressed((uint16_t)code); /* the request log (hybrid) */
+    }
     if (code == KC_OUTPUT_USB) { /* 8: only if output is Bluetooth on USB power: toggle back to USB */
         if (pressed && output_is_bluetooth() && !output_on_battery()) {
             output_toggle();
@@ -324,6 +327,9 @@ static bool key_hooks(uint32_t code, bool pressed, uint32_t now)
     (void)now;
     if (code == KC_NO_KEY) { /* recovery Fn+Q: claimed, does nothing */
         return true;
+    }
+    if (pressed && code >= KC_BT_FIRST && code <= KC_BT_LAST) {
+        output_key_pressed((uint16_t)code); /* the request log (hybrid) */
     }
 #endif
     if (code >= KC_BT_FIRST && code <= KC_BT_LAST) { /* the Bluetooth hook (hybrid, keys/output.h) */

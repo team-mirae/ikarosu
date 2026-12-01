@@ -246,6 +246,12 @@ void hyb_diag_radio_record(uint8_t out[56])
     }
 }
 void hyb_diag_radio_clear(void) { g_radio_clears++; }
+void hyb_diag_request_log(uint8_t out[58])
+{
+    for (unsigned i = 0; i < 58; i++) {
+        out[i] = (uint8_t)(0x80 + i);
+    }
+}
 bool pfu_hook_ep_ready(void) { return g_mounted && hidc_ready(ITF_VENDOR); }
 bool pfu_hook_send(const uint8_t report[64]) { return hidc_send(ITF_VENDOR, report, 64); }
 

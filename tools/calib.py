@@ -18,6 +18,9 @@ in 4 MHz ticks, error counts, passes).
 `radio` (2026-12-01) prints the radio record (sub 0x05, usb.md 7.5): the Bluetooth radio link's counters, its state
 at the latest event and the last 8 events. It survives a reset (not a power loss: never remove the batteries before
 reading it). `readings --reset` (sub 0x03) clears it too.
+`requests` (2026-12-01) prints the request log (sub 0x06, usb.md 7.5), kept and cleared with the radio record: the
+last 18 Bluetooth/power key presses, control requests (queued, refused and why, polled, completed, replaced,
+dropped or pending over 10 s), notifications, pairing, output and power-source changes, oldest first.
 """
 import argparse
 import struct
@@ -97,6 +100,63 @@ def notification_name(v):
     return "other"
 
 
+KEYS = {0x02: "select profile 1", 0x03: "select profile 2", 0x04: "select profile 3", 0x05: "select profile 4",
+        0x06: "pair profile 1", 0x07: "pair profile 2", 0x08: "pair profile 3", 0x09: "pair profile 4",
+        0x0A: "show battery", 0x0B: "power OFF", 0x0C: "sleep", 0x0D: "pair (connected or last-used)",
+        0x0E: "show profile", 0x0F: "next profile", 0x10: "toggle output", 0x11: "output to USB"}
+REQ_KINDS = {1: "select", 2: "pair", 3: "idle"}
+REFUSALS = {1: "radio has not said hello", 2: "another request pending", 3: "bad slot", 4: "powered off", 5: "other"}
+
+
+def request_kind(k):
+    return REQ_KINDS.get(k, f"kind {k}")
+
+
+def request_event(ev, arg):
+    """One request-log entry (usb.md 7.5 sub 0x06) -> text."""
+    if ev in (0x10, 0x11):
+        what = "profile key" if ev == 0x10 else "power/display/output key"
+        return f"{what} pressed: 0x{0x7E00 + arg:04X} {KEYS.get(arg, 'unknown')}"
+    if ev == 0x20:
+        kind, slot = arg & 0x0F, arg >> 4
+        where = "" if kind == 3 else f" profile {slot + 1} (slot {slot})"
+        return f"request queued: {request_kind(kind)}{where}"
+    if ev == 0x21:
+        reason, low = arg >> 4, arg & 0x0F
+        why = REFUSALS.get(reason, f"reason {reason}")
+        if reason == 2:
+            why += f" ({request_kind(low)})"
+        return f"request REFUSED: {why}"
+    if ev == 0x22:
+        return f"request polled by the radio: {request_kind(arg)}"
+    if ev == 0x23:
+        return f"request completed by the follow-up: {request_kind(arg)}"
+    if ev == 0x24:
+        return f"request replaced: {request_kind(arg)}"
+    if ev == 0x25:
+        return f"request DROPPED (timeout or link reset) or pending over 10 s (kept): {request_kind(arg)}"
+    if ev == 0x30:
+        return f"notification 0x{arg:02X} {notification_name(arg)}"
+    if ev == 0x31:
+        return "pairing " + ("on" if arg else "off")
+    if ev == 0x40:
+        return "output -> " + ("Bluetooth" if arg else "USB")
+    if ev == 0x41:
+        return "power source -> " + ("battery" if arg else "USB")
+    return f"unknown event 0x{ev:02X} (argument 0x{arg:02X})"
+
+
+def request_log(d):
+    """The 58 bytes of sub 0x06 -> printable lines."""
+    used, oldest, refused = d[0], d[1], d[2] | d[3] << 8
+    lines = [f"  {used} of 18 entries (oldest in ring slot {oldest}), {refused} requests refused since cleared",
+             "  oldest first; time = ms since the boot it happened in, in steps of 256 ms, wrapping every 65.5 s:"]
+    for i in range(min(used, 18)):
+        ev, arg, t = d[4 + 3 * i], d[5 + 3 * i], d[6 + 3 * i]
+        lines.append(f"    {t * 256:6}  {ev:02X} {arg:02X}  {request_event(ev, arg)}")
+    return lines
+
+
 def radio_record(d):
     """The 56 bytes of sub 0x05 -> printable lines (usb.md 7.5)."""
     (ver, resets, cause, power, rx, exch, pulses, supp, tmo, spi, ovf, queued, fetched, cmd, notif, link, out, prof,
@@ -146,7 +206,7 @@ def main():
     who = ap.add_mutually_exclusive_group(required=True)
     who.add_argument("--target", help="the keyboard's PFU serial")
     who.add_argument("--unit", help="a unit file (JSON with 'serial'); the serial is not printed")
-    ap.add_argument("what", choices=["eeprom", "readings", "thresholds", "learned", "timing", "radio"])
+    ap.add_argument("what", choices=["eeprom", "readings", "thresholds", "learned", "timing", "radio", "requests"])
     ap.add_argument("--reset", action="store_true")
     a = ap.parse_args()
     if a.unit:
@@ -186,6 +246,12 @@ def main():
             sys.exit(f"radio record: {r[5]} bytes, expected 56")
         print("radio record (sub 0x05)")
         print("\n".join(radio_record(r[6:6 + 56])))
+    elif a.what == "requests":
+        r = xfer(h, 0xF0, 6, b"")
+        if r[5] != 58:
+            sys.exit(f"request log: {r[5]} bytes, expected 58")
+        print("request log (sub 0x06)")
+        print("\n".join(request_log(r[6:6 + 58])))
     elif a.what == "timing":
         r = xfer(h, 0xF0, 4, b"")
         v = struct.unpack("<8HIBB", r[6:6 + 22])
@@ -201,7 +267,7 @@ def main():
     else:
         if a.reset:
             xfer(h, 0xF0, 3, b"")
-            print("min/max reset (and the radio record cleared)")
+            print("min/max reset (and the radio record and request log cleared)")
             return
         rows = []
         for kind in range(3):

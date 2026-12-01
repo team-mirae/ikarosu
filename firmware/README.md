@@ -37,12 +37,12 @@ warm-up before the first cell, the scan timing and per-key diagnostic records, a
 | `third_party/FreeRTOS-Kernel` | submodule, V11.3.3 (MIT); port `portable/GCC/ARM_CM0`, unmodified |
 | `third_party/tinyusb` | submodule, 0.21.0 (MIT): device stack, FSDEV driver |
 | `scan/` | EC scan, calibration, the settings record (ec-scan.md, calibration.md, eeprom.md); `scan_ram.c` also holds the op-amp warm-up and the diagnostic records, `scan_diag.c` their read-only views for 0xF0 |
-| `usb/pfu_diag.c/.h` | diagnostic command 0xF0 (usb.md 7.5): framing, the factory-table EEPROM read, kinds 0-7, timing, the radio record (sub 0x05); gated by DIP SW5 in `pfu_channel.c` |
+| `usb/pfu_diag.c/.h` | diagnostic command 0xF0 (usb.md 7.5): framing, the factory-table EEPROM read, kinds 0-7, timing, the radio record (sub 0x05), the request log (sub 0x06); gated by DIP SW5 in `pfu_channel.c` |
 | `keys/`, `usb/`, `vial/` | key processing, LEDs, presence chord; USB, PFU vendor channel, tide; Vial (keys.md, usb.md, vial.md) |
 | `hybrid/hybrid_link.c/.h` | the radio link at the wire level: SPI byte protocol, packets, queue, notifications, control requests, attention back-off (hybrid.md 5); pure, host-tested |
 | `hybrid/hybrid_logic.c/.h` | battery level and report rule, power button (ON, soft-OFF, STOP ticks), LED overrides and period (hybrid.md 6, 8-10, 12); pure |
 | `hybrid/hybrid_hw.c/.h` | pins, SPI1 slave + its IRQ (priority 0), attention pulse (`HYB_ATTN_PULSE_US`, default 1600 µs, on TIM2's count), clock switch, wake IRQs, STOP with LPTIM1 (priority 3), the pre-reset seal of the radio record |
-| `hybrid/radio_record.c/.h` | the radio record (usb.md 7.5 sub 0x05): counters, state, 8 events in `.noinit`, magic + CRC-16/CCITT-FALSE, reset cause; pure, host-tested |
+| `hybrid/radio_record.c/.h` | the radio record (usb.md 7.5 sub 0x05): counters, state, 8 events in `.noinit`, magic + CRC-16/CCITT-FALSE, reset cause; and the request log (sub 0x06, 18 entries) in the same store under the same CRC; pure, host-tested |
 | `hybrid/hybrid_task.c` | scan-task hooks (power service, sleep, power-off, soft-OFF, STOP), link service, output selection and Bluetooth keys (`keys/output.h`), `settings_save_service` (main) |
 | `hybrid/settings_writer.c/.h` | settings-record save, 500 ms deferred, word by word (eeprom.md "Save"); main only; pure with injected EEPROM I/O |
 | `tools/` | `fw_size.py` (budget lines), `check_ramcode.py` + `ramcode_allow.txt` (RAM-code rule), `elf32.py`, `unit_identity.py` (unit file -> build identity), `pack_hfb.py` (`.hfb` packer) |
@@ -133,8 +133,9 @@ flash code outside the allow-list.
   usb.md 15 0xF0 byte vectors on `usb/pfu_diag.c`.
 - calib.py compatibility: `git show 8082dae^:tools/calib.py` runs unchanged (its own request bytes and parsing,
   through a fake hidapi) against `host_scan_test serve`, a model keyboard answering 0xF0; then the restored
-  `tools/calib.py` (`learned`, `timing`, `radio`, `--unit`), which never prints a serial; `radio` against a model
-  record that survived a reset (counters, decoded state, the 8 events oldest first).
+  `tools/calib.py` (`learned`, `timing`, `radio`, `requests`, `--unit`), which never prints a serial; `radio`
+  against a model record that survived a reset (counters, decoded state, the 8 events oldest first); `requests`
+  against a model log that wrapped (18 entries oldest first, every event and refusal reason named).
 - `tests/test_kuv.py` (keys/usb/vial; its own runner), including the 0xF0 routing and the SW5 gate (OFF ->
   `55 55 99 01`, ON -> answered, flips, tide lease ended) and the SW1 presence bypass (E0, Vial critical write,
   Vial unlock, tide pairing; flips take effect on the next request).
@@ -151,7 +152,12 @@ flash code outside the allow-list.
   with the `.noinit` area kept (and cleared when its CRC, magic or version is bad), saturation, sealing, reset-cause
   codes, every counter and event on the radio simulation and in `hybrid_task.c` (timeouts, OFF, STOP, wake, the
   resets for USB-while-OFF and an unresponsive radio). The attention pulse at 4 and 32 MHz for 500 and 1600 µs
-  (TIM2 and the SysTick fallback). `test_kuv.py`: sub 0x05 under the SW5 gate.
+  (TIM2 and the SysTick fallback). The request log (usb.md 7.5 sub 0x06): layout and ring byte-exact, covered by
+  the CRC, kept over a reset and cleared with the record; every event on the radio simulation (refusal reasons 1,
+  2, 3; queued, polled once, completed, replaced, dropped, stale after 10 s with the request kept; notifications
+  with the full byte; pairing) and in `hybrid_task.c` (key presses, output and power-source changes, the idle
+  request left pending by a silent radio and a select press refused with reason 2). `test_kuv.py`: sub 0x05 and
+  0x06 under the SW5 gate.
 - `tests/test_pack_identity.py`: unit-file validation, the CMake cache and the header `usb/module.cmake`
   generates from it (host cmake), output names; packer rule and CRCs; with `vendor/` present, a packed container
   passes `ikarosu check` and damaged ones (Bank 2 byte, nRF byte, size) fail it.

@@ -1360,8 +1360,22 @@ static void test_f0_vectors(void)
     CHECK(r[6] == 1 && r[16] == 0 && r[17] == 0 && r[6 + 28] == 0xFF, "sub 3 clears the radio record (version 1, profile none)");
     F0(r, 0x05, 0x01, 0x00);
     CHECK(!memcmp(r, "\x55\x55\xF0\x01\x05\x00", 6), "sub 5 with len 1: status 1, sub echoed");
+    /* sub 0x06: the request log, 58 bytes as rlog_read gives them (the reply fills all 64 bytes) */
+    rlog_put(RLOG_KEY_PROFILE, 0x02, 0x1234u);
+    rlog_refused(0x23, 0x1300u);
     F0(r, 0x06, 0x00);
-    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x06\x00", 6), "sub 6: status 1, sub echoed");
+    uint8_t wantlog[58];
+    rlog_read(wantlog);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x00\x06\x3A", 6) && !memcmp(r + 6, wantlog, 58) && r[6] == 2 && r[8] == 1 &&
+              r[10] == 0x10 && r[11] == 0x02 && r[12] == 0x12 && r[13] == 0x21 && r[14] == 0x23 && r[15] == 0x13,
+          "sub 6: 55 55 F0 00 06 3A + the 58 log bytes");
+    F0(r, 0x03, 0x00);
+    F0(r, 0x06, 0x00);
+    CHECK(r[3] == 0 && r[6] == 0 && r[8] == 0 && r[10] == 0, "sub 3 clears the request log");
+    F0(r, 0x06, 0x01, 0x00);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x06\x00", 6), "sub 6 with len 1: status 1, sub echoed");
+    F0(r, 0x07, 0x00);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x07\x00", 6), "sub 7: status 1, sub echoed");
     F0(r, 0x04, 0x01, 0x00);
     CHECK(!memcmp(r, "\x55\x55\xF0\x01\x04\x00", 6), "sub 4 with len 1: status 1, sub echoed");
     uint8_t shortq[6] = {0xAA, 0xAA, 0xF0, 0x01, 0x03, 0x00};
@@ -1425,6 +1439,20 @@ static int serve(void)
     rrec_power = 1u;
     rrec_boot(0x1C000000u, 0u); /* SFT is new */
     rrec_clock = 5000u;
+    /* A request log (tools/calib.py requests, run_tests.py): 20 entries, so the ring has wrapped (the first two,
+     * 0x41/0x00 at 0 ms and 0x40/0x00, are gone): an idle pending, profile keys refused, the stale mark. */
+    static const uint8_t lg[20][2] = {
+        {0x41, 0x00}, {0x40, 0x00}, {0x41, 0x01}, {0x40, 0x01}, {0x20, 0x01}, {0x22, 0x01}, {0x23, 0x01},
+        {0x30, 0x13}, {0x41, 0x00}, {0x20, 0x03}, {0x10, 0x02}, {0x21, 0x23}, {0x10, 0x0D}, {0x21, 0x23},
+        {0x25, 0x03}, {0x11, 0x0B}, {0x24, 0x03}, {0x31, 0x01}, {0x21, 0x10}, {0x21, 0x30},
+    };
+    for (unsigned i = 0; i < 20; i++) {
+        if (lg[i][0] == 0x21) {
+            rlog_refused(lg[i][1], 256u * (10u + i));
+        } else {
+            rlog_put(lg[i][0], lg[i][1], 256u * (10u + i));
+        }
+    }
     char line[512];
     while (fgets(line, sizeof line, stdin)) {
         uint8_t q[64] = {0}, out[64] = {0};

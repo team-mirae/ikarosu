@@ -877,6 +877,13 @@ static void test_f0_gate(void)
     }
     CHECK(g_last_reply_n == 1 && !memcmp(pfu_reply(0), "\x55\x55\x99\x01", 4) && zero,
           "SW5 OFF: sub 0x05 (radio record) is an unknown command, nothing of the record sent");
+    pfu("AA AA F0 06 00");
+    zero = true;
+    for (int i = 4; i < 64; i++) {
+        zero &= pfu_reply(0)[i] == 0;
+    }
+    CHECK(g_last_reply_n == 1 && !memcmp(pfu_reply(0), "\x55\x55\x99\x01", 4) && zero,
+          "SW5 OFF: sub 0x06 (request log) is an unknown command, nothing of the log sent");
     /* SW5 ON (read at this request, no replug): answered */
     g_dip = 0x10;
     pfu("AA AA F0 02 03 03 00 02");
@@ -893,6 +900,14 @@ static void test_f0_gate(void)
     CHECK(rec && pfu_reply(0)[62] == 0 && pfu_reply(0)[63] == 0, "SW5 ON: sub 0x05 = 55 55 F0 00 05 38 + the 56 record bytes");
     pfu("AA AA F0 05 01 00");
     CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x01\x05\x00", 6), "SW5 ON: sub 0x05 with len 1: status 1");
+    pfu("AA AA F0 06 00");
+    rec = g_last_reply_n == 1 && !memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x06\x3A", 6);
+    for (int i = 0; i < 58; i++) {
+        rec &= pfu_reply(0)[6 + i] == 0x80 + i;
+    }
+    CHECK(rec, "SW5 ON: sub 0x06 = 55 55 F0 00 06 3A + the 58 log bytes (the whole report)");
+    pfu("AA AA F0 06 01 00");
+    CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x01\x06\x00", 6), "SW5 ON: sub 0x06 with len 1: status 1");
     pfu("AA AA F0 04 00");
     CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x04\x16\xA0", 7) && pfu_reply(0)[27] == 0xB5 && pfu_reply(0)[28] == 0,
           "SW5 ON: timing, 22 bytes");
@@ -903,6 +918,8 @@ static void test_f0_gate(void)
     CHECK(pfu_reply(0)[2] == 0x99, "SW5 flipped OFF: unknown command again");
     pfu("AA AA F0 05 00");
     CHECK(pfu_reply(0)[2] == 0x99 && pfu_reply(0)[6] == 0, "SW5 flipped OFF: sub 0x05 unknown again");
+    pfu("AA AA F0 06 00");
+    CHECK(pfu_reply(0)[2] == 0x99 && pfu_reply(0)[6] == 0, "SW5 flipped OFF: sub 0x06 unknown again");
     /* other commands are unaffected by SW5 */
     g_dip = 0x10;
     pfu("AA AA 05 00 00");

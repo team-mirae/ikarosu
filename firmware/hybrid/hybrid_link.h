@@ -50,6 +50,8 @@ typedef struct {
     uint8_t req;                /* link_req_t: at most one control request */
     uint8_t req_slot;
     bool req_polled;
+    bool req_stale;             /* request log: this request was logged as pending > 10 s */
+    uint32_t req_since;         /* request log: tick the request was set */
     uint8_t queue[LINK_QUEUE_DEPTH][LINK_PACKET_SIZE];
     uint8_t q_head, q_count;
     uint8_t kb[LINK_PACKET_SIZE]; /* current keyboard packet, 01 mods k1..k6 */
@@ -114,16 +116,28 @@ bool link_queue_consumer(link_t *l, uint16_t usage);
 /* Consumer usage -> (byte index 0-3 for r2..r5, bit). False if not in the map. 0 is the release. */
 bool link_consumer_bit(uint16_t usage, uint8_t *byte, uint8_t *bit);
 
+/* Why a profile request for `slot` would be refused now (5.5): 0 = accepted, else the request log's 0x21
+ * argument (radio_record.h: reason << 4, the pending kind in the low nibble for reason 2). */
+uint8_t link_refusal(const link_t *l, uint8_t slot);
+
 /* Request a profile (5.5 step 3, the atomic part). Refused (false) if slot > 3, no hello, or a request is
- * pending. Profile display until now + 3 s. */
+ * pending. Profile display until now + 3 s. Request log: queued, or refused with the reason. */
 bool link_request_profile(link_t *l, uint8_t slot, bool pair, uint32_t now);
 
 /* Idle request. replace = true: replaces any request (power-off 8.3 step 4); else only if none is pending.
- * Resets the attention back-off. Returns true if the idle request is now pending. */
+ * Resets the attention back-off. Returns true if the idle request is now pending. Request log: replaced and
+ * queued, or refused (another request pending). */
 bool link_request_idle(link_t *l, bool replace);
 
-/* Clear the control request (OFF idle-exchange timeout, 8.4). */
+/* Clear the control request (OFF idle-exchange timeout, 8.4). Request log: dropped. */
 void link_clear_request(link_t *l);
+
+/* The same without taking the lock (callers that already mask interrupts: hybrid_hw.c, link resets). */
+void link_drop_request(link_t *l, uint32_t now);
+
+/* Request log (usb.md 7.5 sub 0x06): a request pending more than 10 s is logged once as dropped (0x25) and kept
+ * (no behaviour change). Called on every scan-task pass. */
+void link_check_stale(link_t *l, uint32_t now);
 
 /* Battery level reported (6): remember and mark pending. */
 void link_report_battery(link_t *l, uint8_t level);
