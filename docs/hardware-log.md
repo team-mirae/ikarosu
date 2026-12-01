@@ -415,3 +415,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   scan timing (pipelined scanner, 2 µs row settle). Pending: every-key and calibration check (actuation compared
   with the previous build), Vial, tide.
   User: **it works.** This image is the reference build for the clean-room rewrite (tag `ref-dmk-6cdd1ce`).
+- 2026-12-01: **first install of the clean-room firmware** (`firmware/`, `1d9d530`, main, bound, Bank 2 43,764 B,
+  our own packer, container A2.50) on the test keyboard, USB only, batteries out, `ikarosu flash` with the chord;
+  bada's tide link paused during the install. Updater accepted it; back as A2.00, same serial; the PFU `0x02`
+  identity reply and the USB descriptors (Vial serial string) come from our own USB stack. Pending: every key,
+  Vial unlock, tide, then E0 back to stock A2.49 and reinstall (proves the way back).
