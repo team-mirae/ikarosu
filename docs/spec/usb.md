@@ -405,7 +405,30 @@ status byte, 56 bytes:
 Event codes: 1 hello, 2 command sent, 3 reply complete, 4 notification, 5 attention pulse, 6 timeout, 7 overrun,
 8 queue overflow, 9 output change, 10 power-source change, 11 OFF entered, 12 STOP entered, 13 wake, 14 reset seen.
 
-Sub 0x05 is gated by SW5 like the rest of 0xF0. The record is written in both variants whether SW5 is ON or not
+Request log (sub 0x06, added 2026-12-01 after the second battery test: keys registered on battery, Fn+Ctrl+1 and Fn+Q
+were pressed, yet no profile was ever active and pairing never started). Kept in the same reset-surviving area and
+cleared with the radio record. Reply data, after the status byte, 58 bytes:
+
+| Bytes | Value |
+|---|---|
+| 0 | entries used, 0-18 |
+| 1 | index of the oldest entry |
+| 2–3 | requests refused since cleared, u16 |
+| 4–57 | 18 entries, 3 bytes each, oldest first after rotation: event, argument, milliseconds since boot / 256 (u8, wrapping every ~65 s) |
+
+Request events (argument in brackets):
+- 0x10 profile key pressed (keycode − 0x7E00), 0x11 power/display key pressed (keycode − 0x7E00);
+- 0x20 request queued (kind: 1 select, 2 pair, 3 idle; high nibble slot);
+- 0x21 request refused (reason: 1 no hello yet, 2 another request pending (low nibble its kind), 3 bad slot,
+  4 powered off, 5 other);
+- 0x22 request polled by the radio (kind), 0x23 request completed by the follow-up (kind), 0x24 request replaced
+  (old kind), 0x25 request dropped (kind; by a timeout or reset of the link);
+- 0x30 notification (the full byte, e.g. 0x01 disconnected, 0x13 connected to slot 1), 0x31 pairing state change
+  (1 on, 0 off);
+- 0x40 output change (0 USB, 1 Bluetooth), 0x41 power-source change (0 USB, 1 battery).
+A pending request older than 10 s is logged once as 0x25 with its kind, and kept (no behaviour change).
+
+Sub 0x05 and 0x06 are gated by SW5 like the rest of 0xF0. The record is written in both variants whether SW5 is ON or not
 (it is the only evidence after a hang), but only read out with SW5 ON.
 
 Compatibility with the old tool: it finds the keyboard by VID 0x04FE, PID 0x0022, usage page 0xFF00, usage 0x01
