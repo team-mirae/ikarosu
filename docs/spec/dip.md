@@ -17,7 +17,7 @@ on behaviour; their positions are only reported to the PFU keymap tool.
 
 | Switch | Pin | Stock meaning (PFU manual) | ikarosu |
 |---|---|---|---|
-| SW1 | PA3 | keyboard mode, bit 1 (with SW2: HHKB / Windows / Mac / …) | **no effect** |
+| SW1 | PA3 | keyboard mode, bit 1 (with SW2: HHKB / Windows / Mac / …) | **presence bypass: ON = every A S D F chord request is granted at once** |
 | SW2 | PA4 | keyboard mode, bit 2 | **no effect** |
 | SW3 | PA5 | Delete key = BS / Delete | **no effect** |
 | SW4 | PA6 | left ◇ = ◇ / Fn | **no effect** |
@@ -83,8 +83,15 @@ always wakes a suspended host). Battery behaviour: hybrid.md.
 
 ## SW1–SW5
 
-- SW1–SW4 change nothing: the keymap is fixed (recovery) or Vial-defined (main), always behaving like stock's Mac
+- SW2–SW4 change nothing: the keymap is fixed (recovery) or Vial-defined (main), always behaving like stock's Mac
   mode; Delete/BS, ◇/Fn and Alt/◇ are keymap matters only.
+- **SW1 bypasses the presence chord** (decided by the user 2026-12-01). While SW1 reads ON, every request that
+  would wait for the A S D F chord (E0 install, tide pairing and unpair-all, Vial unlock and critical Vial writes;
+  docs/presence.md) is granted at once, as if the chord had just been held. SW1 is read at the moment each request
+  asks for the chord, so flipping it needs no replug. With SW1 OFF the chord works as specified. Nothing else
+  changes: keys, layers and the keyboard-mode reply are unaffected. Reason: a DIP switch is itself physical access,
+  and a keyboard whose matrix holds a key (the 2026-12-01 failure: Ctrl stuck, chord impossible) can still be
+  reinstalled over USB. Production keyboards must have SW1 OFF (docs/stable.md).
 - **SW5 gates the diagnostic command** (decided 2026-12-01): ON = 0xF0 is answered, OFF = it is not (usb.md 7.5).
   It is read for each 0xF0 request, so it can be flipped without a replug. It changes nothing about keys.
 - **SW1 paranoid mode is absent on purpose.** Upstream dmk latches SW1 at boot and, when ON, hides every USB
@@ -94,7 +101,8 @@ always wakes a suspended host). Battery behaviour: hybrid.md.
 - **SW5 + SW6 erase is absent.** Upstream dmk with its compact storage format erases its own EEPROM records when
   SW5 and SW6 are both ON at boot; ikarosu doesn't use that storage format and doesn't compile the erase. SW5 has
   no effect on the SW6 path.
-- No switch is read at runtime for any purpose other than the PFU reply and the SW5 diagnostic gate.
+- No switch is read at runtime for any purpose other than the PFU reply, the SW1 presence bypass and the SW5
+  diagnostic gate.
 
 ## PFU reply: GetDipswInformation (`0x05`)
 
@@ -154,4 +162,4 @@ Host-checkable (GPIO model):
 
 1. Does the HHKB Hybrid board have external pull-ups on the DIP lines, and what mode does Bank 1 leave PA3–PA7
    in? (Decides whether the rewrite's own pull-up configuration changes anything electrically.)
-2. Should SW1–SW5 ever mean something (e.g. SW2 for ANSI mode at boot)? Not today.
+2. SW1 (presence bypass) and SW5 (diagnostics) have a meaning since 2026-12-01; SW2–SW4 still have none.
