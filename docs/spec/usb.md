@@ -317,8 +317,7 @@ answered only while DIP SW5 (PA7, dip.md) reads ON. The switch is read for each 
 with SW5 OFF, 0xF0 is an unknown command and gets stock's answer `55 55 99 01` (all other bytes 0), exactly as if
 the command did not exist, and its readings are not collected. Reason: kinds 0–2 and 7 show which keys are being
 pressed to any program that can open the vendor interface, the state reporting docs/presence.md removed; a
-physical switch keeps that off unless the owner turns it on. The test keyboard runs with SW5 ON; production
-keyboards should keep SW5 OFF (docs/stable.md).
+physical switch keeps that off unless the owner turns it on.
 
 **Routing.** 0xF0 goes through the PFU handler like every vendor request (7.4): one request, exactly one reply
 queued; dropped like any request while replies are queued. In main, the request is first offered to bada-tide,

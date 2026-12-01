@@ -18,10 +18,3 @@ keyboards marked `"stable_only": true` in `local/`.
 The history was rewritten on 2026-11-28 to remove a keyboard serial, so commits changed hashes: `667d968` was
 `6dbf5e3`, with the same source. Images built before that carry `6dbf5e3` in their dmk stamp (both installed
 keyboards); `stable.json` keeps it so `ikarosu flash` still accepts them. New builds stamp `667d968`.
-
-## DIP SW1 and SW5
-
-In the clean-room firmware (`firmware/`), DIP SW5 ON makes the keyboard answer the 0xF0 diagnostic command, which
-reports raw key readings (docs/spec/usb.md 7.5), and DIP SW1 ON skips the A S D F chord for installs, tide
-pairing and Vial writes (docs/spec/dip.md). **Set SW1 and SW5 OFF on a production keyboard before it gets a
-`firmware/` build.** Stock uses SW1 for the keyboard mode; ikarosu ignores that.

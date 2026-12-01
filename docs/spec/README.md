@@ -160,7 +160,7 @@ From hardware, added 2026-12-01 after the hardware failure:
 
 Policy, settled (2026-12-01):
 - usb.md 6: the 0xF0 diagnostic is in every build and answered only while DIP SW5 is ON (dip.md).
-- dip.md: DIP SW1 ON grants every presence-chord request at once (service switch; production keyboards: SW1 OFF).
+- dip.md: DIP SW1 ON grants every presence-chord request at once (a service switch).
 
 Policy choices, settled by the user (2026-12-01):
 - KC_NO (keys.md 4, vial.md 5.1, eeprom.md): its own stored value, `40000000`, from the first build. Same

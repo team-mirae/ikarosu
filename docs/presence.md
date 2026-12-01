@@ -40,8 +40,8 @@ keyboard resets.
 ## Bypass switch (clean-room firmware)
 
 In `firmware/`, DIP SW1 ON grants every chord request at once (docs/spec/dip.md). It is a service switch for a
-keyboard on the bench, e.g. one whose matrix holds a key so the chord can never be held. Keep SW1 OFF in normal
-use; the dmk-based builds ignore SW1.
+keyboard on the bench, e.g. one whose matrix holds a key so the chord can never be held. The dmk-based builds
+ignore SW1.
 
 ## What was removed with it (no state reporting beyond normal use)
 

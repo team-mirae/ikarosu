@@ -91,7 +91,7 @@ always wakes a suspended host). Battery behaviour: hybrid.md.
   asks for the chord, so flipping it needs no replug. With SW1 OFF the chord works as specified. Nothing else
   changes: keys, layers and the keyboard-mode reply are unaffected. Reason: a DIP switch is itself physical access,
   and a keyboard whose matrix holds a key (the 2026-12-01 failure: Ctrl stuck, chord impossible) can still be
-  reinstalled over USB. Production keyboards must have SW1 OFF (docs/stable.md).
+  reinstalled over USB.
 - **SW5 gates the diagnostic command** (decided 2026-12-01): ON = 0xF0 is answered, OFF = it is not (usb.md 7.5).
   It is read for each 0xF0 request, so it can be flipped without a replug. It changes nothing about keys.
 - **SW1 paranoid mode is absent on purpose.** Upstream dmk latches SW1 at boot and, when ON, hides every USB
