@@ -1,3 +1,4 @@
 # Flash functions that RAM-resident code may call (one name per line, with the reason).
-# Empty: the platform RAM routines call nothing, and neither does the EC scan (scan/scan_ram.c: the pass and
-# its decision code are self-contained; the start and end of a pass run from flash, before and after it).
+# Empty: the platform RAM routines call nothing, and neither does the EC scan (scan/scan_ram.c: the pass, from the
+# op-amp enable and its warm-up to the op-amp disable, its decision code and the diagnostic records are
+# self-contained; sensor power, ADC preparation, the settings snapshot and the battery ADC disable run from flash).

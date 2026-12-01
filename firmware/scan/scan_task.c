@@ -74,6 +74,7 @@ void TIM2_IRQHandler(void)
 
 void scan_timer_stop(void)
 {
+    scan_diag_gap();
     TIM2->DIER &= ~TIM_DIER_CC1IE;
     nvic_disable(IRQ_TIM2);
     TIM2->SR = ~TIM_SR_CC1IF;
@@ -110,9 +111,18 @@ void scan_publish_released(void)
 
 /* ---- Passes with the ADC timeout rule (ec-scan.md "ADC states") ----------------------------------- */
 
+static TickType_t last_pass_tick;
+static bool have_last_pass;
+
 static scan_pass_result_t pass_checked(uint16_t *matrix)
 {
+    /* Off time beyond the 16-bit timer (16.38 ms; scan-rate index 0 is 20 ms): unknown, reads 0xFFFF. */
+    if (!have_last_pass || (TickType_t)(xTaskGetTickCount() - last_pass_tick) >= pdMS_TO_TICKS(16)) {
+        scan_diag_gap();
+    }
     scan_pass_result_t r = scan_pass(matrix);
+    last_pass_tick = xTaskGetTickCount();
+    have_last_pass = true;
     bool timeout = r == SCAN_PASS_ADC_TIMEOUT;
     if (timeout) {
         scan_adc_recover();
@@ -155,6 +165,7 @@ static void power_saving_enter(void)
     scan_timer_stop();
     (void)ulTaskNotifyTake(pdTRUE, 0); /* drop pending scan notifications */
     GPIOC->BRR = SCAN_PC_SENSOR_PWR | SCAN_PC_OPAMP;
+    scan_diag_gap();
     power_saving_active = true;
 }
 

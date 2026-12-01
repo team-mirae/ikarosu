@@ -70,6 +70,9 @@ void scan_publish_released(void);
  * is recovered and the timeout counts as a strike). Sensor power and the 10 ms settle are the caller's. */
 bool scan_probe_pass(uint16_t scratch[5]);
 
+/* Diagnostic command 0xF0 (usb.md 7.5): scan/scan_diag.c provides the read-only views declared in
+ * usb/pfu_diag.h (scan_diag_value, scan_diag_request_reset, scan_diag_timing). */
+
 /* The live matrix (5 rows, bit c = column c), scan task's copy. Read-only for others. */
 extern uint16_t scan_live[5];
 

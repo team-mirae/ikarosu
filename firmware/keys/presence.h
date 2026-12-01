@@ -30,6 +30,9 @@ void presence_poll(uint32_t now);
 /* A gated request. 1 = allowed now (the grant is used up); 0 = refused, recorded as pending: hold the chord,
  * then send it again within PRESENCE_GRANT_MS. A different request pending meanwhile cancels both. */
 int presence_request(presence_kind_t kind, uint32_t tag, uint32_t now);
+/* DIP SW1 (docs/spec/dip.md): 1 = ON = every request is granted at once (presence_request returns 1 and the
+ * grant hook runs, as if the chord had just been held). Read at each request. Weak default 0. */
+int presence_bypass_switch(void);
 /* For Vial's unlock poll: ms the chord has been held (0 if not held). */
 uint32_t presence_held_ms(uint32_t now);
 /* Called when the chord confirms a pending request; the platform may take the grant at once (return 1), e.g.

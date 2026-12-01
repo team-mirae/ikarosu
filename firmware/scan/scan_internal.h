@@ -38,6 +38,19 @@
 #define SCAN_USB_SETTLE_TICKS      (2u * SCAN_TICKS_PER_US)   /* >= 2 µs row settle */
 #define SCAN_BAT_DISCHARGE_TICKS   (4u * SCAN_TICKS_PER_US)   /* >= 4 µs from the last release */
 #define SCAN_BAT_SETTLE_TICKS      (25u * SCAN_TICKS_PER_US)  /* >= 25 µs row settle */
+/* Op-amp warm-up (ec-scan.md "Start of pass" step 6, revised 2026-12-01 after the hardware failure): minimum time
+ * from the PC7-high write (t_on) to column 0's multiplexer address write, on every pass. One constant per power
+ * source, in µs, so the hardware sweep of open question 8 can rebuild with another value
+ * (IKAROSU_SCAN_WARMUP_USB_US / _BAT_US in firmware/build.sh). Spec values: >= 100 µs USB, >= 200 µs battery. */
+#ifndef SCAN_OPAMP_WARMUP_USB_US
+#define SCAN_OPAMP_WARMUP_USB_US   100u
+#endif
+#ifndef SCAN_OPAMP_WARMUP_BAT_US
+#define SCAN_OPAMP_WARMUP_BAT_US   200u
+#endif
+#define SCAN_USB_WARMUP_TICKS      (SCAN_OPAMP_WARMUP_USB_US * SCAN_TICKS_PER_US)
+#define SCAN_BAT_WARMUP_TICKS      (SCAN_OPAMP_WARMUP_BAT_US * SCAN_TICKS_PER_US)
+_Static_assert(SCAN_USB_WARMUP_TICKS <= 40000u && SCAN_BAT_WARMUP_TICKS <= 40000u, "warm-up must fit the 16-bit timer");
 #define SCAN_CELL_POLLS            5000u                      /* ADSTP / EOC polls per cell */
 #define SCAN_ADC_WAIT_TICKS        (1000u * SCAN_TICKS_PER_US) /* every other ADC wait: 1 ms */
 #define SCAN_ADC_INIT_POLLS        100000u                    /* ADCAL / ADRDY at init */
@@ -108,6 +121,41 @@ typedef struct {
 
 extern scan_params_t scan_params;
 
+/* ---- Diagnostic record (calibration.md "State and lifetime", ec-scan.md "Scan timing record"; usb.md 7.5) ---- */
+
+#define SCAN_DIP_SW5_PIN 7u     /* PA7, active low: ON = the 0xF0 diagnostic is answered and readings collected */
+
+/* Per key position (RAM index col * 5 + row): latest valid reading, minimum, maximum, logical-state changes.
+ * Written only by scan_decide (RAM code), and only while SW5 read ON at the start of the pass. */
+extern uint16_t scan_diag_latest[SCAN_CELLS];
+extern uint16_t scan_diag_min[SCAN_CELLS];
+extern uint16_t scan_diag_max[SCAN_CELLS];
+extern uint16_t scan_diag_changes[SCAN_CELLS];
+extern uint8_t scan_diag_collect; /* this pass: SW5 ON */
+
+/* Scan timing record, 4 MHz ticks. Written only by the RAM pass code (and scan_diag_note_adc_timeout). */
+typedef struct {
+    uint16_t warm_last, warm_min, warm_max; /* t_on -> first cell's ADSTART */
+    uint16_t pass_last, pass_max;           /* t_on -> end-of-pass PC7 write */
+    uint16_t off_last;                      /* previous end-of-pass PC7 write -> t_on; 0xFFFF unknown/too long */
+    uint16_t adc_timeouts, invalid;         /* since boot or reset, saturating */
+    uint32_t passes;                        /* completed passes since boot, wrapping */
+    uint16_t prev_off;                      /* timer at the previous end-of-pass PC7 write */
+    uint8_t prev_off_valid;                 /* 0 after boot or a pause: the next off time reads 0xFFFF */
+} scan_timing_t;
+extern scan_timing_t scan_timing;
+
+/* Diagnostic reset requests (usb.md 7.5 sub 0x03): the USB task increments scan_diag_reset_req; the next pass
+ * applies it (scan_pass_cells) and copies it to its own count, so no request is lost. */
+extern volatile uint8_t scan_diag_reset_req;
+
+/* Boot: minimum 0xFFFF, the rest 0; off time unknown. */
+void scan_diag_init(void);
+
+/* Flash code: scanning paused (timer stopped, sensor off, power saving, > 16 ms since the last pass), so the next
+ * off time can't be measured with the 16-bit timer. */
+static inline void scan_diag_gap(void) { scan_timing.prev_off_valid = 0u; }
+
 /* ---- RAM code (scan_ram.c, section .RamFunc) ------------------------------------------------------ */
 
 #ifdef PLATFORM_HOST_MODEL
@@ -121,10 +169,15 @@ void host_model_step(void);
 #define SCAN_HW_SYNC() do { } while (0)
 #endif
 
-/* One pass over the 69 populated cells (ec-scan.md "Per column", "Per populated cell", pipelined decision),
- * into `matrix` (5 rows x 15-bit columns). The start-of-pass pin and ADC preparation and the end of pass are
- * the caller's (scan_hw.c). Returns true if any bit of `matrix` changed. Flash code calls it: long call. */
+/* One pass (ec-scan.md "Start of pass" 4 and 6, "Per column", "Per populated cell", "End of pass" 1-2) into
+ * `matrix` (5 rows x 15-bit columns): a pending diagnostic reset, SW5 read, rows high + op-amp on (t_on), the
+ * timed op-amp warm-up with interrupts on, the 69 cells with the pipelined decision, the op-amp off, and the
+ * scan timing record. Steps 1-2 and 5 (sensor power, ADC, settings snapshot) and the battery ADC disable are the
+ * caller's (scan_hw.c). Returns true if any bit of `matrix` changed. Flash code calls it: long call. */
 PLATFORM_LONG_CALL bool scan_pass_cells(uint16_t *matrix, bool battery);
+
+/* A pass ended by an ADC timeout (ec-scan.md "Scan timing record"): count it (saturating). RAM code. */
+PLATFORM_LONG_CALL void scan_diag_note_adc_timeout(void);
 
 /* Decide one sample (calibration.md "Decision order"); `valid` false = invalid sample (keeps the logical
  * state). Returns the key's resulting logical state. Called from scan_pass_cells and the host tests. */

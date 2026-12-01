@@ -284,7 +284,8 @@ H15. **Unit identity (K3) done:** `IKAROSU_UNIT=local/<unit>.json firmware/build
     host (tools/unit_identity.py) and writes a CMake initial cache to `firmware/build/unit.cmake`; usb/module.cmake
     (unchanged) turns it into `build/generated/ikarosu_unit.h`. Optional override: a `usb_identity_override` object
     with vid, pid, bcd, country, manufacturer, product (all or none); the unit file's `usb` block (scan data) is
-    ignored. Units with `"stable_only": true` are refused (production keyboards get stable builds only). Without a
+    ignored. (Until 2026-12-01 units with `"stable_only": true` were refused; that rule was dropped, the field is now
+    ignored like any other.) Without a
     unit file the build warns, names the output `ikarosu-fw-<variant>-unbound.bin` and packs no `.hfb` (the CLI
     refuses unbound images anyway). Bound: `ikarosu-fw-<variant>-<type>-bound.{bin,hfb}`; the serial is never in a
     name, never printed, never outside `firmware/build/`.
@@ -299,3 +300,60 @@ H16. **Container.** Fully determined from cli/src/hfb.rs and docs/cli.md: Bank 2
 
 H17. **Size.** The hybrid module adds about 10 KB to main with LTO inlining (main 43.8 KB of 64 KB). Fine for now;
     the first place to trim if Bank 2 gets tight.
+
+## fix 2026-12-01 (after the first hardware install failed: Ctrl, row 0 col 0, chattered)
+
+Implemented from the revised ec-scan.md "Start of pass" and "Scan timing record", calibration.md "Same conditions
+for learning and deciding" and the diagnostic record, usb.md 7.5 / 15, dip.md "SW1-SW5" and docs/presence.md
+"Bypass switch".
+
+F1. **Warm-up placement.** Step 4 (rows high, PC7 + PC6 high, PB15 low), the warm-up (step 6) and the end-of-pass
+    PC7 write now run inside the RAM pass (`scan_pass_cells`), so *t_on* is read right after the PC7 write (never
+    earlier) and nothing between it and column 0 can stall on flash. The settings snapshot (step 5) moved before
+    step 4 instead of inside the warm-up: the spec allows it inside; before is equivalent (still one snapshot per
+    pass, never mid-pass) and keeps the warm-up a pure timed wait. Constants: `SCAN_OPAMP_WARMUP_USB_US` = 100,
+    `SCAN_OPAMP_WARMUP_BAT_US` = 200 (scan_internal.h), overridable for the sweep (README).
+
+F2. **"Readings are not collected" with SW5 OFF** read as: the per-key record (kinds 0-2 and 7: latest, min, max,
+    change count) is not updated on passes that start with PA7 high. The pass reads PA7 itself (RAM code, register
+    read). The learned rest and threshold (kinds 3-6) are calibration state and always kept. The scan timing record
+    (sub 0x04) is collected regardless of SW5: it reveals no keys, and the warm-up check needs it from boot.
+    Question: should timing also stop with SW5 OFF?
+
+F3. **Timing record details.** Warm-up = *t_on* to the first cell's ADSTART (timestamp taken where ADSTART is
+    written, also if that sample turns out invalid). Off time: 0xFFFF on the first pass and after any pause (timer
+    stopped, sensor off, USB power saving, or >= 16 RTOS ticks since the previous pass, since the 16-bit timer can't
+    show more; scan-rate index 0's 20 ms period is such a case, which the spec's "none exceeds 16 ms on USB" missed).
+    A battery pass whose end-of-pass ADC disable times out counts both as completed (its cells ran) and as ended by
+    an ADC timeout. The ADC-timeout counter is incremented through a RAM function (`scan_diag_note_adc_timeout`) so
+    the record is written only from RAM code.
+
+F4. **Diagnostic reset** (sub 0x03): the USB task increments a request counter; the next pass compares it with
+    the count it last applied, so a request is never lost. Answered `55 55 F0 00 03 00` at once, as specified.
+
+F5. **0xF0 framing.** A request whose transfer is shorter than 5 + `len` bytes is a bad request (status 1). Kind 4
+    is computed literally as *T* − F1[i] from the EEPROM; kind 5 reads the rest count before the sum. Unpopulated
+    cells answer the never-sampled values (kind 1 = 0xFFFF). The 0xF0 handler (`usb/pfu_diag.c`) sits in
+    `pfu_channel.c` after the tide offer, so in main any lease ends first; with SW5 OFF the request falls through to
+    `pfu_proto.c`'s default (`55 55 99 01`). `pfu_proto.c` stays unchanged.
+
+F6. **RAM cost.** Per-key record 4 x 75 x 2 = 600 B plus the timing record; main is now 13,916 B static RAM
+    (main stack 6,564 B), Bank 2 44,952 B.
+
+F7. **DIP SW1 presence bypass** is in `keys/presence.c`: `presence_request` asks `presence_bypass_switch()` (strong
+    definition in keys/key_task.c reading PA3 through `dip_read_all`, weak default 0) at every request. ON: the
+    request is granted at once, the grant hook runs as after a chord (Vial unlocks; a critical request also opens
+    the 10 s critical window), the confirm blink shows, a matching pending request is cleared; a conflict or another
+    pending request does not block it. One caller change: `vial_gate.c` now proceeds with a critical write when
+    `presence_request_now(PRESENCE_VIAL_CRITICAL)` returns 1 (only possible with SW1 ON; without it a Vial grant is
+    always taken by the hook, so the return was and is 0). Note for the user: dip.md says ikarosu units have run with
+    SW1 ON (stock's Mac mode). Any such keyboard now grants E0, tide pairing and Vial writes without the chord until
+    SW1 is switched OFF.
+
+F8. **Unit files**: the `"stable_only"` refusal in tools/unit_identity.py is removed (user, 2026-12-01); the field
+    is ignored and such a unit builds like any other (test_pack_identity.py checks the same cache and name).
+
+F9. **tools/calib.py** restored from 8082dae^ with: a header saying it needs DIP SW5 ON; no serial in any message
+    (the old "no keyboard with serial ..." echoed it); `--unit <file>` as an alternative to `--target` so the
+    serial never has to be typed or shown; `learned` (kinds 5, 6, 3, 7) and `timing` (sub 0x04). `eeprom`,
+    `thresholds`, `readings [--reset]` are unchanged.

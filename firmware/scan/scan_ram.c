@@ -2,7 +2,9 @@
  * RAM-resident part of the EC scan (docs/spec/ec-scan.md "One scan pass", "State and lifetime";
  * calibration.md "Decision order"). Placed in .RamFunc and compiled without LTO, so the scan keeps its timing
  * while flash fetches stall during data-EEPROM programming. Nothing here calls flash code: no library calls,
- * no division, only register and RAM accesses (tools/check_ramcode.py checks it).
+ * no division, only register and RAM accesses (tools/check_ramcode.py checks it). Since 2026-12-01 the op-amp
+enable, its warm-up, the op-amp disable and the diagnostic record are here too, so t_on is exact and the record is
+written only from RAM.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -20,6 +22,16 @@ uint8_t scan_populated[SCAN_COLS] = {0x1Du, 0x1Bu, 0x1Du, 0x1Fu, 0x1Du, 0x1Du, 0
 scan_key_t scan_keys[SCAN_CELLS];
 uint32_t scan_scale[SCAN_CELLS];
 scan_params_t scan_params;
+
+/* Diagnostic record (usb.md 7.5); minimum starts at 0xFFFF (scan_diag_init). */
+uint16_t scan_diag_latest[SCAN_CELLS];
+uint16_t scan_diag_min[SCAN_CELLS];
+uint16_t scan_diag_max[SCAN_CELLS];
+uint16_t scan_diag_changes[SCAN_CELLS];
+uint8_t scan_diag_collect;
+scan_timing_t scan_timing;
+volatile uint8_t scan_diag_reset_req;
+static uint8_t diag_reset_done;
 
 static inline uint16_t tim_now(void) { return (uint16_t)TIM2->CNT; }
 
@@ -89,14 +101,10 @@ static inline bool rapid_trigger(scan_key_t *k, uint16_t v, const scan_params_t 
     return (k->flags & SCAN_KEY_DOWN) != 0u;
 }
 
-SCAN_RAMFUNC bool scan_decide(unsigned col, unsigned row, uint16_t reading, bool valid)
+/* Always inlined: a separate copy would land in flash (.text), which RAM code must not call. */
+static inline __attribute__((always_inline)) bool decide_valid(scan_key_t *k, unsigned i, unsigned col, unsigned row,
+                                                               uint16_t reading)
 {
-    unsigned i = SCAN_CELL(col, row);
-    scan_key_t *k = &scan_keys[i];
-    if (!valid) {
-        return (k->flags & SCAN_KEY_DOWN) != 0u; /* invalid sample: nothing changes */
-    }
-
     /* 1. Rest sampling, always first. */
     rest_learn(k, col, row, reading);
 
@@ -131,6 +139,60 @@ SCAN_RAMFUNC bool scan_decide(unsigned col, unsigned row, uint16_t reading, bool
     return (k->flags & SCAN_KEY_DOWN) != 0u;
 }
 
+SCAN_RAMFUNC bool scan_decide(unsigned col, unsigned row, uint16_t reading, bool valid)
+{
+    unsigned i = SCAN_CELL(col, row);
+    scan_key_t *k = &scan_keys[i];
+    bool before = (k->flags & SCAN_KEY_DOWN) != 0u;
+    if (!valid) {
+        return before; /* invalid sample: nothing changes, the diagnostic record included */
+    }
+    bool after = decide_valid(k, i, col, row, reading);
+
+    /* Diagnostic record (calibration.md, revised 2026-12-01): only while SW5 is ON (usb.md 7.5). */
+    if (scan_diag_collect) {
+        scan_diag_latest[i] = reading;
+        if (reading < scan_diag_min[i]) {
+            scan_diag_min[i] = reading;
+        }
+        if (reading > scan_diag_max[i]) {
+            scan_diag_max[i] = reading;
+        }
+        if (after != before && scan_diag_changes[i] != 0xFFFFu) {
+            scan_diag_changes[i]++;
+        }
+    }
+    return after;
+}
+
+static inline uint16_t sat_add16(uint16_t a, uint16_t b)
+{
+    uint32_t s = (uint32_t)a + b;
+    return s > 0xFFFFu ? 0xFFFFu : (uint16_t)s;
+}
+
+SCAN_RAMFUNC void scan_diag_note_adc_timeout(void) { scan_timing.adc_timeouts = sat_add16(scan_timing.adc_timeouts, 1u); }
+
+/* usb.md 7.5 sub 0x03, applied at the start of a pass by the scan task. */
+static inline __attribute__((always_inline)) void diag_reset_apply(void)
+{
+    uint8_t req = scan_diag_reset_req;
+    if (req == diag_reset_done) {
+        return;
+    }
+    diag_reset_done = req;
+    for (unsigned i = 0; i < SCAN_CELLS; i++) {
+        scan_diag_min[i] = 0xFFFFu;
+        scan_diag_max[i] = 0u;
+        scan_diag_changes[i] = 0u;
+    }
+    scan_timing.warm_min = 0xFFFFu;
+    scan_timing.warm_max = 0u;
+    scan_timing.pass_max = 0u;
+    scan_timing.adc_timeouts = 0u;
+    scan_timing.invalid = 0u;
+}
+
 /* ---- The pass ----------------------------------------------------------------------------------------- */
 
 static inline bool set_bit(uint16_t *matrix, unsigned col, unsigned row, bool down)
@@ -149,11 +211,32 @@ SCAN_RAMFUNC bool scan_pass_cells(uint16_t *matrix, bool battery)
     adc_regs_t *adc = ADC1;
     const uint16_t discharge = battery ? SCAN_BAT_DISCHARGE_TICKS : SCAN_USB_DISCHARGE_TICKS;
     const uint16_t settle = battery ? SCAN_BAT_SETTLE_TICKS : SCAN_USB_SETTLE_TICKS;
+    const uint16_t warmup = battery ? SCAN_BAT_WARMUP_TICKS : SCAN_USB_WARMUP_TICKS;
     bool changed = false;
     bool have_pending = false, pend_valid = false;
     uint8_t pend_col = 0u, pend_row = 0u;
     uint16_t pend_val = 0u;
     uint16_t last_release = 0u;
+    bool first_cell = true;
+    uint16_t t_first = 0u;
+    uint16_t invalid = 0u;
+
+    /* Diagnostics: a pending reset; SW5 (PA7, active low) decides whether this pass's readings are recorded. */
+    diag_reset_apply();
+    scan_diag_collect = (GPIOA->IDR & (1u << SCAN_DIP_SW5_PIN)) ? 0u : 1u;
+
+    /* Start of pass 4: all rows high, op-amp on (t_on), PC6 high, PB15 low. */
+    pb->BSRR = SCAN_ROW_PINS_MASK;
+    SCAN_HW_SYNC();
+    pc->BSRR = SCAN_PC_OPAMP | SCAN_PC_SELA;
+    SCAN_HW_SYNC();
+    const uint16_t t_on = tim_now(); /* read after the write: never earlier than the op-amp enable */
+    pb->BRR = SCAN_PB_SELB;
+    SCAN_HW_SYNC();
+
+    /* Start of pass 6 (revised 2026-12-01 after the hardware failure): op-amp warm-up, a minimum measured from t_on
+     * with interrupts on, the same on every pass. Only then column 0's address and the first cell. */
+    WAIT_TICKS_SINCE(t_on, warmup);
 
     for (unsigned col = 0; col < SCAN_COLS; col++) {
         uint8_t populated = scan_populated[col];
@@ -212,6 +295,9 @@ SCAN_RAMFUNC bool scan_pass_cells(uint16_t *matrix, bool battery)
 
             /* 8-9. Convert. */
             uint16_t val = 0u;
+            if (first_cell) {
+                t_first = tim_now(); /* the first cell's ADSTART (or where it would be, if invalid) */
+            }
             if (valid) {
                 adc->ISR = ADC_ISR_EOC;
                 SCAN_HW_SYNC();
@@ -239,6 +325,10 @@ SCAN_RAMFUNC bool scan_pass_cells(uint16_t *matrix, bool battery)
             cpu_primask_set(pm);
 
             /* 11. */
+            first_cell = false;
+            if (!valid) {
+                invalid++;
+            }
             last_release = tim_now();
             have_pending = true;
             pend_col = (uint8_t)col;
@@ -250,5 +340,31 @@ SCAN_RAMFUNC bool scan_pass_cells(uint16_t *matrix, bool battery)
     if (have_pending) {
         changed |= set_bit(matrix, pend_col, pend_row, scan_decide(pend_col, pend_row, pend_val, pend_valid));
     }
+
+    /* End of pass 2: op-amp off. */
+    pc->BRR = SCAN_PC_OPAMP;
+    SCAN_HW_SYNC();
+    const uint16_t t_off = tim_now();
+
+    /* Scan timing record (ec-scan.md, revised 2026-12-01), outside every masked window. */
+    scan_timing_t *tr = &scan_timing;
+    uint16_t warm = (uint16_t)(t_first - t_on);
+    uint16_t dur = (uint16_t)(t_off - t_on);
+    tr->off_last = tr->prev_off_valid ? (uint16_t)(t_on - tr->prev_off) : 0xFFFFu;
+    tr->prev_off = t_off;
+    tr->prev_off_valid = 1u;
+    tr->warm_last = warm;
+    if (warm < tr->warm_min) {
+        tr->warm_min = warm;
+    }
+    if (warm > tr->warm_max) {
+        tr->warm_max = warm;
+    }
+    tr->pass_last = dur;
+    if (dur > tr->pass_max) {
+        tr->pass_max = dur;
+    }
+    tr->invalid = sat_add16(tr->invalid, invalid);
+    tr->passes++;
     return changed;
 }

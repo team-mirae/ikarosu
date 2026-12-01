@@ -27,6 +27,12 @@ __attribute__((weak)) int presence_grant_hook(presence_kind_t kind, uint32_t now
     return 0;
 }
 
+/* DIP SW1 ON (docs/spec/dip.md "SW1-SW5", docs/presence.md "Bypass switch"): read at each request; 1 = ON. The
+ * target glue (keys/key_task.c) reads PA3; weak default 0 (no switch: the chord as before). */
+__attribute__((weak)) int presence_bypass_switch(void) {
+    return 0;
+}
+
 static int before(uint32_t now, uint32_t until) { return (int32_t)(until - now) > 0; }
 
 void presence_key(int pos, int pressed, uint32_t now) {
@@ -67,6 +73,15 @@ void presence_poll(uint32_t now) {
 
 int presence_request(presence_kind_t kind, uint32_t tag, uint32_t now) {
     presence_poll(now);
+    if (presence_bypass_switch()) {
+        /* SW1 ON: granted at once, as if the chord had just been held for this request. A waiting request of
+         * the same kind and tag is the one granted; a conflict or another pending request doesn't block it. */
+        if (s_pending == (uint8_t)kind && s_pending_tag == tag) s_pending = PRESENCE_NONE;
+        if (s_grant == kind && s_grant_tag == tag) s_grant = PRESENCE_NONE;
+        (void)presence_grant_hook(kind, now); /* Vial: unlock now (and open the critical window) */
+        s_confirm_until = now + 1500U;
+        return 1;
+    }
     if (s_conflict) return 0;
     if (s_grant == kind && s_grant_tag == tag) {
         s_grant = PRESENCE_NONE;

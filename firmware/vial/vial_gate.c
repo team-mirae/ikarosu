@@ -178,10 +178,13 @@ bool vial_gate(const uint8_t *req, uint8_t *resp, uint32_t now)
     bool write = is_write(req);
     /* 3. a critical write with the window closed: a fresh chord for this one, unlocked or not */
     if (write && is_critical(req) && !critical_open(now)) {
-        (void)presence_request_now(PRESENCE_VIAL_CRITICAL, 0);
-        memcpy(resp, req, VIAL_REPORT_LEN);
-        resp[0] = 0xFF;
-        return true;
+        /* 1 only with DIP SW1 ON (the grant hook has then opened the window and unlocked): go on with this
+         * write. Without SW1 a Vial grant is always taken by the hook when the chord completes, so 0 here. */
+        if (!presence_request_now(PRESENCE_VIAL_CRITICAL, 0)) {
+            memcpy(resp, req, VIAL_REPORT_LEN);
+            resp[0] = 0xFF;
+            return true;
+        }
     }
     /* 4. write */
     if (write) {

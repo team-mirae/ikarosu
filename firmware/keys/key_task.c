@@ -53,6 +53,9 @@ void keys_hook_reset(void) { platform_reboot(); } /* keys.md 12: held keys are n
 
 /* ---- presence glue (everyone outside the key engine) ------------------------------------------------- */
 
+/* DIP SW1 ON bypasses the chord (dip.md "SW1-SW5"): PA3 read now, at each request (dip_read_all bit 0). */
+int presence_bypass_switch(void) { return (dip_read_all() & 0x01u) != 0u; }
+
 int presence_request_now(presence_kind_t kind, uint32_t tag)
 {
     int ok;

@@ -216,6 +216,7 @@ void platform_matrix_hw_init(void)
     scan_adc_init(false); /* the platform tree is the USB one (32 MHz); the hybrid module switches later */
     (void)settings_record_load();
     scan_calib_init();
+    scan_diag_init();
 }
 
 /* ---- One pass --------------------------------------------------------------------------------------- */
@@ -252,26 +253,22 @@ scan_pass_result_t scan_pass(uint16_t *matrix)
     /* 2. ADC. A timeout ends the pass before any cell: every key keeps its state. */
     if (scan_adc_needs_recovery || !adc_prepare(battery, eff)) {
         scan_adc_needs_recovery = true;
+        scan_diag_note_adc_timeout();
         return SCAN_PASS_ADC_TIMEOUT;
     }
 
-    /* 3. (op-amp kept on for calibration: never in ikarosu.) 4. Rows high, op-amp on, mux on columns 0-7. */
-    GPIOB->BSRR = SCAN_ROW_PINS_MASK;
-    GPIOC->BSRR = SCAN_PC_OPAMP | SCAN_PC_SELA;
-    SCAN_HW_SYNC();
-    GPIOB->BRR = SCAN_PB_SELB;
-    SCAN_HW_SYNC();
-
-    /* 5. Settings snapshot for this pass. */
+    /* 5. Settings snapshot for this pass, taken just before the op-amp goes on (the spec allows it inside the
+     * warm-up; before it is equivalent and keeps the warm-up a pure, RAM-resident timed wait). */
     scan_params_snapshot(&scan_params);
 
+    /* 3. (op-amp kept on for calibration: never in ikarosu.) 4 and 6 (op-amp on, warm-up), the cells and end of
+     * pass 1-2 (last decision, op-amp off) run from RAM. */
     bool changed = scan_pass_cells(matrix, battery);
 
-    /* End of pass: op-amp off; on battery the ADC is disabled. */
-    GPIOC->BRR = SCAN_PC_OPAMP;
-    SCAN_HW_SYNC();
+    /* End of pass 3: on battery the ADC is disabled. */
     if (battery && !adc_disable()) {
         scan_adc_needs_recovery = true;
+        scan_diag_note_adc_timeout();
         return SCAN_PASS_ADC_TIMEOUT;
     }
     return changed ? SCAN_PASS_CHANGED : SCAN_PASS_SAME;
@@ -317,6 +314,7 @@ bool scan_battery_pin(void) { return gpio_read(GPIOC, SCAN_PC_POWER_SRC); }
 
 void scan_sensor_off(bool all_pins)
 {
+    scan_diag_gap();
     if (!adc_disable()) {
         scan_adc_needs_recovery = true;
     }

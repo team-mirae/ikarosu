@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "cm0plus.h"
+#include "pfu_diag.h"
 #include "platform.h"
 #include "scan.h"
 #include "scan_internal.h"
@@ -117,6 +118,56 @@ static uint16_t min_discharge = 0xFFFF, min_settle = 0xFFFF;
 
 static uint16_t now(void) { return (uint16_t)m.tim2.CNT; }
 
+/* Op-amp warm-up observations (ec-scan.md test vector 9): per pass, PC7-high write -> first multiplexer address
+ * write. A simulated interrupt can be injected `irq_at` steps after the PC7 write, lasting `irq_ticks`. */
+static bool warm_wait;            /* PC7 written high, column-0 address not yet written */
+static uint16_t warm_t_on, warm_steps;
+static unsigned warm_passes, warm_irq_masked, warm_strobed;
+static uint16_t warm_min_seen = 0xFFFF, warm_max_seen;
+static int irq_at = -1;
+static uint16_t irq_ticks;
+
+static void warm_observe(void)
+{
+    uint32_t wb = m.gpio[1].BSRR, wc = m.gpio[2].BSRR;
+    if (wc & SCAN_PC_OPAMP) {
+        warm_wait = true;
+        warm_t_on = now();
+        warm_steps = 0;
+        return;
+    }
+    if (!warm_wait) {
+        return;
+    }
+    if (wb & (SCAN_MUX_ADDR_MASK | (SCAN_MUX_ADDR_MASK << 16))) { /* the column-0 address write */
+        uint16_t d = (uint16_t)(now() - warm_t_on);
+        warm_wait = false;
+        warm_passes++;
+        if (d < warm_min_seen) {
+            warm_min_seen = d;
+        }
+        if (d > warm_max_seen) {
+            warm_max_seen = d;
+        }
+        return;
+    }
+    if (primask) {
+        warm_irq_masked++; /* interrupts must stay enabled during the warm-up */
+    }
+    if (irq_at >= 0 && warm_steps == (uint16_t)irq_at) {
+        m.tim2.CNT = (m.tim2.CNT + irq_ticks) & 0xFFFFu; /* an interrupt handler ran here */
+    }
+    warm_steps++;
+}
+
+static void warm_reset(void)
+{
+    warm_wait = false;
+    warm_passes = warm_irq_masked = warm_strobed = 0;
+    warm_min_seen = 0xFFFF;
+    warm_max_seen = 0;
+}
+
 static void gpio_apply(gpio_regs_t *g)
 {
     if (g->BSRR) {
@@ -148,6 +199,7 @@ void host_model_step(void)
         adc_reset_model();
     }
 
+    warm_observe();
     uint32_t ob = m.gpio[1].ODR, oc = m.gpio[2].ODR;
     for (int i = 0; i < 4; i++) {
         gpio_apply(&m.gpio[i]);
@@ -196,6 +248,9 @@ void host_model_step(void)
                                             (uint8_t)selb, t};
         }
         n_strobes++;
+        if (warm_wait) {
+            warm_strobed++; /* a cell strobed before the column-0 address write */
+        }
         strobing = true;
         t_strobe = t;
         if (!primask || (nc & SCAN_PC_DISCHARGE) || row == 99) {
@@ -1022,8 +1077,346 @@ static void test_sensor_power(void)
     CHECK(scan_battery_pin(), "PC13 high = battery");
 }
 
-int main(void)
+/* ---- Tests: op-amp warm-up (ec-scan.md test vector 9, revised 2026-12-01 after the hardware failure) -------- */
+
+static void test_warmup(void)
 {
+    CHECK(SCAN_USB_WARMUP_TICKS >= 400 && SCAN_BAT_WARMUP_TICKS >= 800, "warm-up constants >= 400 / 800 ticks");
+
+    /* USB, the first passes right after reset (the rest-learning passes) and later ones */
+    boot();
+    set_all_readings(180);
+    uint16_t mat[5] = {0};
+    warm_reset();
+    for (int i = 0; i < 40; i++) {
+        scan_pass(mat);
+    }
+    CHECK(warm_passes == 40, "every pass: PC7 high, then the column-0 address write (%u)", warm_passes);
+    CHECK(warm_min_seen >= 400 && warm_max_seen < 420, "USB warm-up >= 400 ticks on every pass, first included (%u..%u)",
+          warm_min_seen, warm_max_seen);
+    CHECK(warm_irq_masked == 0, "interrupts enabled during the warm-up");
+    CHECK(warm_strobed == 0, "no cell strobed before the column-0 address write");
+    CHECK(scan_keys[0].threshold == 1847, "Ctrl's rest learned with the same warm-up (T = 1847)");
+
+    /* the first pass after reset on its own */
+    boot();
+    warm_reset();
+    scan_pass(mat);
+    CHECK(warm_passes == 1 && warm_min_seen >= 400 && warm_irq_masked == 0 && warm_strobed == 0,
+          "first pass after reset: warm-up %u ticks", warm_min_seen);
+
+    /* a simulated 50 µs interrupt inside the warm-up: never shorter, at most 50 µs longer than the minimum */
+    static const int at[3] = {5, 200, 395};
+    for (int k = 0; k < 3; k++) {
+        boot();
+        warm_reset();
+        irq_at = at[k];
+        irq_ticks = 200;
+        scan_pass(mat);
+        irq_at = -1;
+        CHECK(warm_passes == 1 && warm_min_seen >= 400 && warm_min_seen <= 400 + 200 + 4,
+              "interrupt of 50 µs at step %d: column 0 after %u ticks (400..604)", at[k], warm_min_seen);
+    }
+
+    /* battery: 200 µs */
+    boot();
+    set_all_readings(180);
+    scan_pass(mat);
+    scan_power_prepare_switch();
+    platform_core_clock_hz = 4000000u;
+    scan_power_finish_switch(true);
+    battery_mode_expected = true;
+    warm_reset();
+    for (int i = 0; i < 3; i++) {
+        scan_pass(mat);
+    }
+    CHECK(warm_passes == 3 && warm_min_seen >= 800 && warm_irq_masked == 0 && warm_strobed == 0,
+          "battery warm-up >= 800 ticks (%u)", warm_min_seen);
+    battery_mode_expected = false;
+    settings_defaults(&g_settings);
+}
+
+/* ---- Tests: scan timing record (ec-scan.md "Scan timing record") --------------------------------------- */
+
+static void test_timing_record(void)
+{
+    boot();
+    set_all_readings(180);
+    uint16_t mat[5] = {0};
+    CHECK(scan_timing.warm_min == 0xFFFF && scan_timing.off_last == 0xFFFF && scan_timing.passes == 0, "boot values");
+    scan_pass(mat);
+    const scan_timing_t *t = &scan_timing;
+    CHECK(t->passes == 1 && t->off_last == 0xFFFF, "first pass: off time unknown (0xFFFF)");
+    CHECK(t->warm_last >= 400 + 16 && t->warm_last < 460 && t->warm_min == t->warm_last && t->warm_max == t->warm_last,
+          "warm-up record = t_on -> first ADSTART (includes discharge and settle): %u", t->warm_last);
+    CHECK(t->pass_last > t->warm_last && t->pass_max == t->pass_last, "pass duration %u", t->pass_last);
+    for (int i = 0; i < 1000; i++) {
+        host_model_step(); /* 250 µs with the op-amp off */
+    }
+    scan_pass(mat);
+    CHECK(t->passes == 2 && t->off_last >= 1000 && t->off_last < 1010, "off time between passes %u", t->off_last);
+    scan_diag_gap();
+    scan_pass(mat);
+    CHECK(t->off_last == 0xFFFF, "after a pause: 0xFFFF");
+    eoc_fail_col = 3;
+    eoc_fail_row = 0;
+    scan_pass(mat);
+    eoc_fail_col = eoc_fail_row = -1;
+    CHECK(t->invalid == 1, "invalid samples counted (%u)", t->invalid);
+    scan_diag_note_adc_timeout();
+    CHECK(t->adc_timeouts == 1, "ADC-timeout passes counted");
+    uint32_t passes = t->passes;
+    scan_diag_request_reset();
+    scan_pass(mat);
+    CHECK(t->adc_timeouts == 0 && t->invalid == 0 && t->warm_min == t->warm_last && t->passes == passes + 1,
+          "diagnostic reset: minimum, maxima, error counts cleared; passes keep counting");
+}
+
+/* ---- Tests: diagnostic record (calibration.md test vectors 6-7) ---------------------------------------- */
+
+static void test_diag_record(void)
+{
+    boot();
+    factory_tables(0xAAAA, 1667);
+    keys_reset();
+    scan_diag_init();
+    scan_diag_collect = 1;
+    const unsigned c = 3, r = 0, i = SCAN_CELL(3, 0), idx = 3 * 8 + 0;
+    /* 6. latest / min / max */
+    feed(c, r, 180);
+    feed(c, r, 175);
+    feed(c, r, 2700);
+    feed(c, r, 190);
+    CHECK(scan_diag_value(0, idx) == 190 && scan_diag_value(1, idx) == 175 && scan_diag_value(2, idx) == 2700,
+          "vector 6: latest 190, min 175, max 2700");
+    /* change count with T = 1847 already set */
+    keys_reset();
+    scan_diag_init();
+    for (int k = 0; k < 16; k++) {
+        feed(c, r, 180);
+    }
+    CHECK(scan_keys[i].threshold == 1847, "T = 1847");
+    scan_diag_init();
+    feed(c, r, 100);
+    feed(c, r, 1900);
+    scan_decide(c, r, 0, false);
+    CHECK(scan_diag_value(0, idx) == 1900 && scan_diag_value(1, idx) == 100, "an invalid sample changes nothing");
+    feed(c, r, 1900);
+    feed(c, r, 100);
+    CHECK(scan_diag_value(7, idx) == 2, "vector 6: change count 2 (one press, one release), got %u",
+          scan_diag_value(7, idx));
+    /* SW5 OFF: nothing collected */
+    scan_diag_collect = 0;
+    feed(c, r, 3000);
+    CHECK(scan_diag_value(2, idx) == 1900 && scan_diag_value(7, idx) == 4 - 2, "SW5 OFF: readings not collected");
+    CHECK(scan_keys[i].flags & SCAN_KEY_DOWN, "SW5 OFF: decisions unaffected");
+    /* diagnostic reset, applied by the next pass (here with SW5 OFF, so no new sample is recorded) */
+    set_all_readings(180);
+    keys_reset();
+    scan_diag_collect = 1;
+    feed(c, r, 190);
+    scan_diag_request_reset();
+    m.gpio[0].IDR = 1u << 7; /* PA7 high = SW5 OFF */
+    uint16_t mat[5] = {0};
+    scan_pass(mat);
+    CHECK(!scan_diag_collect, "the pass read SW5 OFF");
+    CHECK(scan_diag_value(1, idx) == 0xFFFF && scan_diag_value(2, idx) == 0 && scan_diag_value(7, idx) == 0 &&
+              scan_diag_value(0, idx) == 190,
+          "vector 6: after a reset and no sample: min 0xFFFF, max 0, changes 0, latest unchanged");
+    m.gpio[0].IDR = 0;
+    scan_pass(mat);
+    CHECK(scan_diag_collect && scan_diag_value(0, idx) == 180 && scan_diag_value(1, idx) == 180,
+          "SW5 ON again: collected from the next pass");
+    CHECK(scan_diag_value(1, 1) == 0xFFFF && scan_diag_value(2, 1) == 0 && scan_diag_value(6, 1) == 0,
+          "unpopulated cell (0,1): the never-sampled values");
+
+    /* 7. learned rest as reported */
+    keys_reset();
+    for (int k = 0; k < 16; k++) {
+        feed(c, r, 900);
+    }
+    CHECK(scan_diag_value(5, idx) == 900 && scan_diag_value(6, idx) == 16 && scan_diag_value(3, idx) == 0 &&
+              scan_diag_value(4, idx) == 0,
+          "vector 7: rest 900 -> kind 5 = 900, kind 6 = 16, T = 0, kind 4 = 0");
+    keys_reset();
+    for (int k = 0; k < 10; k++) {
+        feed(c, r, 900);
+    }
+    CHECK(scan_diag_value(5, idx) == 0 && scan_diag_value(6, idx) == 10, "vector 7: 10 samples -> kind 5 = 0, kind 6 = 10");
+    CHECK(scan_diag_value(0, 15 * 8) == 0 && scan_diag_value(1, 5) == 0 && scan_diag_value(1, 127) == 0,
+          "col >= 15 or row >= 5: 0 for every kind");
+}
+
+/* ---- Tests: 0xF0 byte vectors (usb.md 15) ------------------------------------------------------------- */
+
+static void f0(const uint8_t *req, unsigned len, uint8_t out[64])
+{
+    uint8_t q[64] = {0};
+    memcpy(q, req, len);
+    pfu_diag_reply(q, 64, out);
+}
+
+#define F0(out, ...)                                         \
+    do {                                                     \
+        static const uint8_t q_[] = {0xAA, 0xAA, 0xF0, __VA_ARGS__}; \
+        f0(q_, sizeof q_, out);                              \
+    } while (0)
+
+static bool zero_from(const uint8_t *r, unsigned from)
+{
+    for (unsigned i = from; i < 64; i++) {
+        if (r[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_f0_vectors(void)
+{
+    boot();
+    for (unsigned a = 0x1000; a < 0x1800; a++) {
+        m.eeprom[a] = (uint8_t)(a * 7u + 3u);
+    }
+    uint8_t r[64];
+    F0(r, 0x01, 0x03, 0x00, 0x10, 0x3A);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x00\x01\x3A", 6) && !memcmp(r + 6, m.eeprom + 0x1000, 58),
+          "sub 1 0x1000 x 58: 55 55 F0 00 01 3A + the 58 bytes");
+    F0(r, 0x01, 0x03, 0x06, 0x13, 0x3A);
+    CHECK(r[3] == 0 && r[5] == 0x3A && !memcmp(r + 6, m.eeprom + 0x1306, 58), "0x1306 + 58 = 0x1340: accepted");
+    F0(r, 0x01, 0x03, 0x07, 0x13, 0x3A);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x01\x00", 6) && zero_from(r, 6), "0x1307 + 58: 55 55 F0 01 01 00");
+    F0(r, 0x01, 0x03, 0x00, 0x17, 0x10);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x01\x00", 6) && zero_from(r, 6), "tide keys at 0x1700: refused, nothing read");
+    F0(r, 0x01, 0x03, 0xFF, 0x0F, 0x02);
+    CHECK(r[3] == 1, "0x0FFF (below the tables): refused");
+    F0(r, 0x01, 0x03, 0x00, 0x10, 0x3B);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x01\x00", 6), "59 bytes: refused");
+
+    /* Ctrl with T = 2194 and F1 = 1926 */
+    eeprom_w16(SCAN_FACTORY_VALID_ADDR, SCAN_FACTORY_VALID);
+    eeprom_w16(SCAN_FACTORY_F1_ADDR, 1926);
+    keys_reset();
+    for (int k = 0; k < 16; k++) {
+        feed(0, 0, 268);
+    }
+    CHECK(scan_keys[0].threshold == 2194, "Ctrl T = 2194");
+    F0(r, 0x02, 0x03, 0x03, 0x00, 0x01);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x00\x02\x02\x92\x08", 8) && zero_from(r, 8), "kind 3 index 0 = 92 08");
+    F0(r, 0x02, 0x03, 0x04, 0x00, 0x01);
+    CHECK(r[6] == 0x0C && r[7] == 0x01, "kind 4 = 0C 01 (268)");
+    F0(r, 0x02, 0x03, 0x05, 0x00, 0x01);
+    CHECK(r[6] == 0x0C && r[7] == 0x01, "kind 5 = 268");
+
+    F0(r, 0x02, 0x03, 0x03, 0x74, 0x0C);
+    bool col15 = true;
+    for (unsigned k = 4; k < 12; k++) {
+        col15 &= r[6 + 2 * k] == 0 && r[7 + 2 * k] == 0;
+    }
+    CHECK(r[3] == 0 && r[4] == 2 && r[5] == 0x18 && col15 && zero_from(r, 6 + 0x18), "kind 3, 116-127: n = 0x18, col 15 = 0");
+    F0(r, 0x02, 0x03, 0x03, 0x75, 0x0C);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x02\x00", 6) && zero_from(r, 6), "117 + 12 > 128: 55 55 F0 01 02 00");
+    F0(r, 0x02, 0x03, 0x08, 0x00, 0x01);
+    CHECK(r[3] == 1 && r[4] == 2, "kind 8: status 1");
+    F0(r, 0x02, 0x03, 0x00, 0x00, 0x1E);
+    CHECK(r[3] == 1, "cnt 30: status 1");
+    F0(r, 0x02, 0x03, 0x00, 0x00, 0x1D);
+    CHECK(r[3] == 0 && r[5] == 58, "cnt 29: 58 bytes");
+
+    F0(r, 0x03, 0x00);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x00\x03\x00", 6) && zero_from(r, 6), "reset: 55 55 F0 00 03 00");
+    m.gpio[0].IDR = 1u << 7; /* the reset is applied by the next pass; SW5 OFF so nothing is sampled into it */
+    uint16_t mat[5] = {0};
+    scan_pass(mat);
+    m.gpio[0].IDR = 0;
+    F0(r, 0x02, 0x03, 0x01, 0x00, 0x01);
+    CHECK(r[6] == 0xFF && r[7] == 0xFF, "kind 1 for a key not sampled since the reset: FF FF");
+
+    set_all_readings(180);
+    scan_pass(mat);
+    F0(r, 0x04, 0x00);
+    uint16_t wmin = (uint16_t)(r[8] | r[9] << 8);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x00\x04\x16", 6) && zero_from(r, 6 + 22), "timing: 55 55 F0 00 04 16 + 22 bytes");
+    CHECK(wmin >= 400, "timing: minimum warm-up >= 400 ticks at 1 kHz on USB (%u)", wmin);
+    CHECK(r[6 + 20] == 0 && r[6 + 21] == 4, "timing: USB, rate index 4");
+    uint32_t passes = (uint32_t)r[22] | (uint32_t)r[23] << 8 | (uint32_t)r[24] << 16 | (uint32_t)r[25] << 24;
+    CHECK(passes == scan_timing.passes && passes >= 2, "timing: completed passes (%u)", passes);
+
+    F0(r, 0x05, 0x00);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x05\x00", 6), "sub 5: status 1, sub echoed");
+    F0(r, 0x04, 0x01, 0x00);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x04\x00", 6), "sub 4 with len 1: status 1, sub echoed");
+    uint8_t shortq[6] = {0xAA, 0xAA, 0xF0, 0x01, 0x03, 0x00};
+    pfu_diag_reply(shortq, 6, r);
+    CHECK(r[3] == 1, "payload cut short by the transfer: status 1");
+}
+
+/* `serve`: a model keyboard for the old tools/calib.py (tests/test_calib_compat in run_tests.py). Hex requests in
+ * on stdin (64 bytes, one per line), hex replies out. 0x02 is answered with a fake serial; 0xF0 by pfu_diag. */
+static int serve(void)
+{
+    boot();
+    for (unsigned k = 0; k < 128; k++) {
+        eeprom_w16(0x08081000u + 2 * k, (uint16_t)(1000 + k));       /* T0 */
+        eeprom_w16(SCAN_FACTORY_F1_ADDR + 2 * k, (uint16_t)(1600 + k)); /* F1 */
+        eeprom_w16(0x08081200u + 2 * k, (uint16_t)(-k));              /* T2, signed */
+    }
+    for (unsigned a = 0x1300; a < 0x1340; a++) {
+        m.eeprom[a] = (uint8_t)a;
+    }
+    eeprom_w16(SCAN_FACTORY_VALID_ADDR, 0xAAAA);
+    for (unsigned c = 0; c < SCAN_COLS; c++) {
+        for (unsigned r = 0; r < SCAN_ROWS; r++) {
+            reading[c][r] = (uint16_t)(100 + c * 8 + r);
+        }
+    }
+    uint16_t mat[5] = {0};
+    for (int i = 0; i < 20; i++) {
+        scan_pass(mat);
+    }
+    reading[0][0] = 3000; /* Ctrl: one press and one release */
+    scan_pass(mat);
+    reading[0][0] = 100;
+    scan_pass(mat);
+    char line[512];
+    while (fgets(line, sizeof line, stdin)) {
+        uint8_t q[64] = {0}, out[64] = {0};
+        unsigned n = 0, v;
+        char *p = line;
+        int used;
+        while (n < 64 && sscanf(p, "%2x%n", &v, &used) == 1) {
+            q[n++] = (uint8_t)v;
+            p += used;
+        }
+        if (n >= 3 && q[2] == 0x02) {
+            static const char ser[] = "HOSTMODEL0000001";
+            out[0] = 0x55;
+            out[1] = 0x55;
+            out[2] = 0x02;
+            out[5] = 0x39;
+            memcpy(out + 30, ser, 16);
+        } else if (n >= 3 && q[2] == 0xF0) {
+            pfu_diag_reply(q, 64, out);
+        } else {
+            out[0] = 0x55;
+            out[1] = 0x55;
+            out[2] = 0x99;
+            out[3] = 0x01;
+        }
+        for (unsigned i = 0; i < 64; i++) {
+            printf("%02x", out[i]);
+        }
+        printf("\n");
+        fflush(stdout);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && !strcmp(argv[1], "serve")) {
+        return serve();
+    }
     test_tables();
     test_timer_math();
     test_oversampling_rule();
@@ -1038,6 +1431,10 @@ int main(void)
     test_battery_and_oversampling();
     test_adc_timeouts();
     test_sensor_power();
+    test_warmup();
+    test_timing_record();
+    test_diag_record();
+    test_f0_vectors();
     printf("host scan tests: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

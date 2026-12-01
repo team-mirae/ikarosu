@@ -43,7 +43,8 @@ CFLAGS = ["-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-deprec
           "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
 KEYS = ["keys/keys.c", "keys/keymap.c", "keys/indicators.c", "keys/presence.c", "keys/output_weak.c",
         "keys/settings_weak.c"]
-USB = ["usb/usb_descriptors.c", "usb/report_pipeline.c", "usb/pfu_channel.c", "usb/pfu_proto.c", "usb/eeprom_word.c"]
+USB = ["usb/usb_descriptors.c", "usb/report_pipeline.c", "usb/pfu_channel.c", "usb/pfu_proto.c", "usb/pfu_diag.c",
+       "usb/eeprom_word.c"]
 MAIN_ONLY = ["keys/ansi.c", "keys/keymap_store.c", "vial/vial.c", "vial/vial_gate.c", "vial/vial_translate.c",
              "usb/ikarosu_tide.c", "usb/ikarosu_crypto.c"]
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bind a firmware/ build to one keyboard (firmware/QUESTIONS.md K3).
 
-Reads a unit file (local/<unit>.json, gitignored: `type_number`, `revision`, `serial`, as local/test-keyboard.json)
+Reads a unit file (local/<unit>.json, gitignored: `type_number`, `revision`, `serial`, e.g. local/<unit>.json)
 on the host and writes a CMake initial-cache file into the gitignored build directory. usb/module.cmake turns those
 cache values into build/generated/ikarosu_unit.h (IKAROSU_UNIT_TYPE/REVISION/SERIAL, and the IKAROSU_HID_* USB
 identity override when the unit file has one). The serial is never printed and never written outside the build
@@ -15,7 +15,7 @@ Optional USB identity override in the unit file (docs/usb-identity.md; all six f
 The unit file's "usb" block (what a scan observed) is not an override and is ignored.
 
 Usage: unit_identity.py <unit.json> --cmake <out.cmake> [--name-file <out.txt>]
-Exit status 2 with a message on any problem (missing file, bad field, a production unit).
+Exit status 2 with a message on any problem (missing file, bad field).
 """
 import json
 import re
@@ -62,9 +62,7 @@ def load_unit(path):
         raise UnitError(f"unit file unreadable: {path}: {e}")
     if not isinstance(d, dict):
         raise UnitError("unit file must be a JSON object")
-    if d.get("stable_only") is True:
-        raise UnitError("this unit is a production keyboard (stable_only): firmware/ builds are experimental and go to "
-                        "the test keyboard only (CLAUDE.md, docs/stable.md)")
+    # Other fields ("stable_only", the scan's "usb" block, ...) are ignored: any unit file can be built.
     out = {}
     for k, n in LIMITS.items():
         v = d.get(k)

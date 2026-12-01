@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host tests for binding a build to a unit and packing it (no hardware, nothing sent to a keyboard).
 
-[I] tools/unit_identity.py: unit-file validation (fields, production units refused, override fields), the CMake
+[I] tools/unit_identity.py: unit-file validation (fields, other fields such as stable_only ignored, override fields), the CMake
     initial cache, output names (never the serial), and that usb/module.cmake turns the cache into exactly the
     expected build/generated/ikarosu_unit.h (host cmake, a throwaway project that includes only that file).
 [P] tools/pack_hfb.py: CRC-16/MCRF4XX, packer acceptance rule, and, when vendor/HHKB820_FW_JP_A249.hfb is present,
@@ -73,9 +73,11 @@ def test_identity():
         for bad, what in [({"serial": "ab12"}, "lower case"), ({"serial": "X" * 17}, "serial > 16"),
                           ({"revision": "A8888"}, "revision > 4"), ({"type_number": "PD-KB800B"}, "not a Hybrid JIS"),
                           ({"serial": None}, "missing serial"), ({"type_number": 5}, "not a string"),
-                          ({"serial": 'A"B'}, "quote"), ({"stable_only": True}, "production unit")]:
+                          ({"serial": 'A"B'}, "quote")]:
             check(raises(lambda: unit_identity.load_unit(write_unit(tmp, **bad))), f"refused: {what}")
         check(raises(lambda: unit_identity.load_unit(pathlib.Path(tmp) / "missing.json")), "refused: missing file")
+        check(unit_identity.load_unit(write_unit(tmp, stable_only=True)) == u,
+              "a unit file with \"stable_only\": true reads like any other (field ignored)")
 
         ov = {"vid": "0x1209", "pid": 1, "bcd": "0x0001", "country": 33, "manufacturer": "Test", "product": "Kbd"}
         u2 = unit_identity.load_unit(write_unit(tmp, usb_identity_override=ov))
@@ -96,12 +98,14 @@ def test_identity():
             rc = unit_identity.main(["x", str(write_unit(tmp)), "--cmake", str(out), "--name-file", str(name)])
         check(rc == 0 and out.exists() and FAKE_SERIAL not in buf.getvalue(), "main(): ok, serial not printed")
         check(name.read_text().strip() == "ikarosu-fw-main-PD-KB820WS-bound", "main(): name file")
-        devnull = io.StringIO()
-        with redirect_stdout(devnull):
-            import contextlib
-            with contextlib.redirect_stderr(io.StringIO()):
-                rc = unit_identity.main(["x", str(write_unit(tmp, stable_only=True)), "--cmake", str(out)])
-        check(rc == 2, "main(): production unit refused (exit 2)")
+        out2 = pathlib.Path(tmp) / "unit2.cmake"
+        name2 = pathlib.Path(tmp) / "unit2.name"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = unit_identity.main(["x", str(write_unit(tmp, stable_only=True)), "--cmake", str(out2),
+                                     "--name-file", str(name2)])
+        check(rc == 0 and out2.read_text() == out.read_text() and name2.read_text() == name.read_text() and
+              FAKE_SERIAL not in buf.getvalue(), "main(): a stable_only unit builds like any other (same cache, name)")
 
         # usb/module.cmake turns the cache into the header
         cmake = shutil.which("cmake")

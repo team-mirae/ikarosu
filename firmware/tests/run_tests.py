@@ -63,10 +63,10 @@ def host_scan_tests():
     cc = os.environ.get("CC", "cc")
     with tempfile.TemporaryDirectory() as tmp:
         exe = os.path.join(tmp, "host_scan_test")
-        srcs = ["tests/host_scan_test.c"] + [f"scan/{n}.c" for n in
-                                             ("scan_ram", "scan_logic", "scan_hw", "settings_record")]
+        srcs = ["tests/host_scan_test.c", "usb/pfu_diag.c"] + [f"scan/{n}.c" for n in
+                                             ("scan_ram", "scan_logic", "scan_hw", "settings_record", "scan_diag")]
         cmd = [cc, "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-DPLATFORM_HOST_MODEL",
-               "-Iplatform", "-Iscan", *srcs, "-o", exe]
+               "-Iplatform", "-Iscan", "-Iusb", *srcs, "-o", exe]
         r = subprocess.run(cmd, cwd=FW, capture_output=True, text=True)
         if r.returncode:
             print(r.stdout + r.stderr)
@@ -75,6 +75,124 @@ def host_scan_tests():
         r = subprocess.run([exe], capture_output=True, text=True)
         print(r.stdout.rstrip())
         check(r.returncode == 0, "host scan tests failed")
+        calib_compat_tests(exe)
+
+
+class _FakeHidDevice:
+    """hidapi's device, wired to `host_scan_test serve` (one request line in, one reply line out)."""
+
+    def __init__(self, proc, log):
+        self.p, self.log, self.pending = proc, log, []
+
+    def open_path(self, path):
+        pass
+
+    def write(self, data):
+        data = bytes(data)
+        assert data[0] == 0 and len(data) == 65, "report ID 0 + 64 bytes"
+        self.log.append(data[1:])
+        self.p.stdin.write(data[1:].hex() + "\n")
+        self.p.stdin.flush()
+        self.pending.append(bytes.fromhex(self.p.stdout.readline().strip()))
+        return len(data)
+
+    def read(self, n, timeout=0):
+        return list(self.pending.pop(0)) if self.pending else []
+
+    def close(self):
+        pass
+
+
+def _run_calib(src, name, exe, argv):
+    """Run a calib.py source against the model keyboard; returns (exit code, stdout, request log)."""
+    import contextlib
+    import io
+    import types
+    proc = subprocess.Popen([exe, "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    log = []
+    hid = types.ModuleType("hid")
+    hid.enumerate = lambda vid, pid: ([{"usage_page": 0xFF00, "usage": 0x01, "path": b"model"}]
+                                      if (vid, pid) == (0x04FE, 0x0022) else [])
+    hid.device = lambda: _FakeHidDevice(proc, log)
+    saved_hid, saved_argv = sys.modules.get("hid"), sys.argv
+    sys.modules["hid"] = hid
+    sys.argv = [name] + argv
+    out, rc = io.StringIO(), 0
+    try:
+        ns = {"__name__": name}
+        with contextlib.redirect_stdout(out):
+            exec(compile(src, name, "exec"), ns)
+            ns["main"]()
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else 1
+        if e.code and not isinstance(e.code, int):
+            out.write(str(e.code))
+    finally:
+        sys.argv = saved_argv
+        if saved_hid is None:
+            del sys.modules["hid"]
+        else:
+            sys.modules["hid"] = saved_hid
+        proc.stdin.close()
+        proc.wait()
+    return rc, out.getvalue(), log
+
+
+def calib_compat_tests(exe):
+    """usb.md 7.5: the tools/calib.py of 8082dae^ works unchanged against our 0xF0 replies (its own request bytes
+    and parsing, driven through a fake hidapi into the scan model), and the restored tools/calib.py too."""
+    serial = "HOSTMODEL0000001"  # the model's fake serial (no real keyboard)
+    r = subprocess.run(["git", "-C", FW, "show", "8082dae^:tools/calib.py"], capture_output=True, text=True)
+    if r.returncode:
+        check(False, "calib.py compatibility: git show 8082dae^:tools/calib.py failed")
+        return
+    old = r.stdout
+    T = ["--target", serial]
+    sub2_starts = [(0, 29), (29, 29), (58, 29), (87, 29), (116, 12)]
+
+    rc, out, log = _run_calib(old, "calib_old", exe, T + ["eeprom"])
+    check(rc == 0, f"old calib.py eeprom: exit {rc} {out[-200:]!r}")
+    check("    Esc [  4]   1004    1604      -4" in out, "old calib.py eeprom: T0/F1/T2 of Esc (1004, 1604, -4)")
+    tail = bytearray(range(0x40))
+    tail[0x10:0x12] = b"\xaa\xaa"  # the factory validity word at 0x08081310
+    check("0x08081300: " + tail.hex(" ") in out, "old calib.py eeprom: words at 0x1300")
+    f0 = [q for q in log if q[2] == 0xF0]
+    check(all(q[3] == 1 and q[4] == 3 and q[7] <= 58 and 0x1000 <= q[5] | q[6] << 8 for q in f0) and
+          sum(q[7] for q in f0) == 3 * 256 + 0x40, "old calib.py eeprom: its sub 0x01 requests, 58 bytes at most")
+
+    rc, out, log = _run_calib(old, "calib_old", exe, T + ["thresholds"])
+    check(rc == 0 and "    Esc [  4]    104    1708" in out and "   Ctrl [  0]    100    1700" in out,
+          "old calib.py thresholds: rest (kind 4) and threshold (kind 3)")
+    f0 = [(q[5], q[6], q[7]) for q in log if q[2] == 0xF0]
+    check(f0 == [(k, s, c) for k in (4, 3) for s, c in sub2_starts], "old calib.py thresholds: its exact sub 0x02 requests")
+    check(all(q[8:] == bytes(56) for q in log), "old calib.py: zero padding after the payload")
+
+    rc, out, log = _run_calib(old, "calib_old", exe, T + ["readings"])
+    check(rc == 0 and "   Ctrl [  0]    100     100    3000" in out and "    Esc [  4]    104     104     104" in out,
+          "old calib.py readings: last/min/max (kinds 0-2)")
+    rc, out, log = _run_calib(old, "calib_old", exe, T + ["readings", "--reset"])
+    check(rc == 0 and "min/max reset" in out and log[-1][:5] == bytes([0xAA, 0xAA, 0xF0, 3, 0]),
+          "old calib.py readings --reset: AA AA F0 03 00 accepted")
+    check(serial not in out, "old calib.py prints no serial")
+
+    new_src = open(os.path.join(os.path.dirname(FW), "tools", "calib.py"), encoding="utf-8").read()
+    with tempfile.TemporaryDirectory() as tmp:
+        unit = os.path.join(tmp, "unit.json")
+        with open(unit, "w") as f:
+            f.write('{"type_number": "PD-KB820WS", "revision": "A8", "serial": "%s"}' % serial)
+        U = ["--unit", unit]
+        rc, out, _ = _run_calib(new_src, "calib_new", exe, U + ["readings"])
+        check(rc == 0 and "   Ctrl [  0]    100     100    3000" in out, "tools/calib.py readings (old behaviour kept)")
+        rc, out, _ = _run_calib(new_src, "calib_new", exe, U + ["learned"])
+        check(rc == 0 and "   Ctrl [  0]    100      16    1700       2" in out,
+              "tools/calib.py learned: Ctrl rest 100, 16 samples, T 1700, 2 changes")
+        rc, out, _ = _run_calib(new_src, "calib_new", exe, U + ["timing"])
+        m = re.search(r"warm-up, minimum\s+(\d+)", out)
+        check(rc == 0 and m and int(m.group(1)) >= 400 and "USB" in out, "tools/calib.py timing: minimum warm-up >= 400")
+        check(serial not in out, "tools/calib.py prints no serial")
+        rc, out, _ = _run_calib(new_src, "calib_new", exe, ["--unit", unit.replace("unit.json", "x.json"), "timing"])
+        check(rc != 0, "tools/calib.py: missing unit file fails")
+    print("calib.py compatibility (8082dae^ and tools/calib.py against the 0xF0 model): done")
 
 
 def host_hybrid_tests():

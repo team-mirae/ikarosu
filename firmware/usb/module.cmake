@@ -75,6 +75,7 @@ list(APPEND MODULE_SRC
   ${_U}/report_pipeline.c
   ${_U}/pfu_channel.c
   ${_U}/pfu_proto.c
+  ${_U}/pfu_diag.c
   ${_U}/eeprom_word.c
 )
 if(IKAROSU_VARIANT STREQUAL "main")

@@ -12,6 +12,7 @@
 #include "eeprom_word.h"
 #include "ikarosu_unit.h"
 #include "kuv_os.h"
+#include "pfu_diag.h"
 #include "pfu_proto.h"
 #include "presence.h"
 
@@ -77,6 +78,15 @@ void pfu_channel_request(const uint8_t *buf, uint16_t len, uint32_t now)
     ikarosu_tide_other_command(now);
     KUV_CRITICAL_EXIT();
 #endif
+    /* 0xF0 diagnostic (usb.md 7.5): answered only while DIP SW5 reads ON, read now for this request. With SW5 OFF
+     * it falls through to the PFU handler, which answers stock's unknown-command reply 55 55 99 01. */
+    if (len >= 5u && buf[0] == 0xAAu && buf[1] == 0xAAu && buf[2] == PFU_DIAG_CMD && (pfu_hook_dip() & PFU_DIP_SW5)) {
+        pfu_diag_reply(buf, len, s_tx[0]);
+        s_tx_head = 0;
+        s_tx_count = 1;
+        pfu_channel_flush();
+        return;
+    }
     uint8_t replies[PFU_MAX_REPLIES * PFU_REPORT_LEN];
     pfu_action_t action;
     int n = pfu_handle_report(&s_identity, pfu_hook_dip(), buf, len, replies, &action);

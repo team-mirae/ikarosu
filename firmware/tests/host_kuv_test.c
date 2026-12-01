@@ -221,7 +221,22 @@ uint8_t hidc_protocol(uint8_t itf) { return itf == 0 ? g_protocol0 : HID_PROTOCO
 void hidc_out_resume(uint8_t itf) { (void)itf; }
 
 /* PFU endpoint: the same model through the class driver's interface 2 */
-uint8_t pfu_hook_dip(void) { return 0x11; } /* SW1 + SW5 ON, as on the captured keyboard */
+/* DIP state (bit i = SW(i+1) ON). Default SW5 ON only: SW1 ON would bypass the presence chord (dip.md), which
+ * the chord tests must not see; test_sw1_bypass flips it. */
+static uint8_t g_dip = 0x10;
+uint8_t pfu_hook_dip(void) { return g_dip; }
+int presence_bypass_switch(void) { return g_dip & 1u; } /* key_task.c reads PA3 at each request */
+
+/* The scan's side of 0xF0 (scan/scan_diag.c; its own tests are in host_scan_test.c): fakes that show the routing. */
+static int g_diag_resets;
+uint16_t scan_diag_value(unsigned kind, unsigned index) { return (uint16_t)(kind * 1000u + index); }
+void scan_diag_request_reset(void) { g_diag_resets++; }
+void scan_diag_timing(uint8_t out[22])
+{
+    for (unsigned i = 0; i < 22; i++) {
+        out[i] = (uint8_t)(0xA0 + i);
+    }
+}
 bool pfu_hook_ep_ready(void) { return g_mounted && hidc_ready(ITF_VENDOR); }
 bool pfu_hook_send(const uint8_t report[64]) { return hidc_send(ITF_VENDOR, report, 64); }
 

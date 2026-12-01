@@ -1,0 +1,87 @@
+/*
+ * The scan's side of the diagnostic command 0xF0 (usb.md 7.5, revised 2026-12-01 after the hardware failure):
+ * per-key values by kind, the scan timing bytes, the reset request. Reads only; the record itself is written by
+ * the RAM pass code (scan_ram.c). Called from the USB task. Compiled for the host tests too.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include "pfu_diag.h"
+#include "scan.h"
+#include "scan_internal.h"
+
+#include "settings_record.h"
+
+void scan_diag_init(void)
+{
+    for (unsigned i = 0; i < SCAN_CELLS; i++) {
+        scan_diag_latest[i] = 0u;
+        scan_diag_min[i] = 0xFFFFu;
+        scan_diag_max[i] = 0u;
+        scan_diag_changes[i] = 0u;
+    }
+    scan_timing = (scan_timing_t){.warm_min = 0xFFFFu, .off_last = 0xFFFFu};
+}
+
+uint16_t scan_diag_value(unsigned kind, unsigned index)
+{
+    unsigned col = index / 8u, row = index % 8u;
+    if (col >= SCAN_COLS || row >= SCAN_ROWS) {
+        return 0u; /* outside the matrix: 0 for every kind */
+    }
+    unsigned i = SCAN_CELL(col, row);
+    const scan_key_t *k = &scan_keys[i];
+    switch (kind) {
+    case 0:
+        return scan_diag_latest[i];
+    case 1:
+        return scan_diag_min[i];
+    case 2:
+        return scan_diag_max[i];
+    case 3:
+        return k->threshold;
+    case 4: { /* T - F1[i] (the old tool's "rest") */
+        uint16_t t = k->threshold;
+        if (t == 0u) {
+            return 0u;
+        }
+        uint16_t f1 = *PERIPH(const volatile uint16_t, SCAN_FACTORY_F1_ADDR + 2u * SCAN_FACTORY_INDEX(col, row));
+        return (uint16_t)(t - f1);
+    }
+    case 5: { /* learned rest once 16 valid samples were counted, whether or not T was set */
+        uint8_t n = k->rest_n; /* count first: the sum is final once it reads 16 */
+        return n >= SCAN_REST_SAMPLES ? (uint16_t)(k->rest_sum >> 4) : 0u;
+    }
+    case 6:
+        return k->rest_n;
+    case 7:
+        return scan_diag_changes[i];
+    default:
+        return 0u;
+    }
+}
+
+void scan_diag_request_reset(void) { scan_diag_reset_req = (uint8_t)(scan_diag_reset_req + 1u); }
+
+static void put16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+
+void scan_diag_timing(uint8_t out[PFU_DIAG_TIMING_LEN])
+{
+    const scan_timing_t *t = &scan_timing;
+    put16(out + 0, t->warm_last);
+    put16(out + 2, t->warm_min);
+    put16(out + 4, t->warm_max);
+    put16(out + 6, t->pass_last);
+    put16(out + 8, t->pass_max);
+    put16(out + 10, t->off_last);
+    put16(out + 12, t->adc_timeouts);
+    put16(out + 14, t->invalid);
+    uint32_t n = t->passes;
+    put16(out + 16, (uint16_t)n);
+    put16(out + 18, (uint16_t)(n >> 16));
+    out[20] = scan_on_battery ? 1u : 0u;
+    out[21] = (uint8_t)scan_effective_rate(scan_on_battery, g_settings.scan_rate);
+}

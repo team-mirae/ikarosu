@@ -780,6 +780,136 @@ static void test_tide_reports(void)
 }
 #endif
 
+
+/* ---- DIP SW1 bypasses the presence chord (dip.md "SW1-SW5", docs/presence.md "Bypass switch") ------------- */
+
+#if MAIN
+static void tide_pair_req(char *req, uint8_t first)
+{
+    strcpy(req, "AA AA F1 20 20");
+    for (int i = 0; i < 32; i++) {
+        sprintf(req + strlen(req), " %02X", (uint8_t)(first + i));
+    }
+}
+#endif
+
+static void test_sw1_bypass(void)
+{
+    /* E0 with SW1 ON: granted without the chord */
+    setup_e0();
+    g_now = 20000;
+    g_dip = 0x11;
+    pfu("AA AA E0 00 00");
+    CHECK(g_last_reply_n == 1 && !memcmp(pfu_reply(0), "\x55\x55\xE0\x00\x00\x00", 6),
+          "SW1 ON: E0 without the chord -> 55 55 E0 00");
+    CHECK(pfu_channel_handoff_pending(), "SW1 ON: handoff pending");
+    g_now += 50;
+    CHECK(run_service_expect_handoff() && g_nlog == 3, "SW1 ON: the handoff runs as after the chord");
+
+    /* Flipping SW1 between requests: OFF refuses (waits for the chord), ON on the next request grants */
+    setup_e0();
+    g_now = 40000;
+    g_dip = 0x10;
+    pfu("AA AA E0 00 00");
+    CHECK(pfu_reply(0)[3] == 2 && !pfu_channel_handoff_pending(), "SW1 OFF: E0 waits for the chord (2)");
+    g_dip = 0x11;
+    g_now += 100;
+    pfu("AA AA E0 00 00");
+    CHECK(pfu_reply(0)[3] == 0 && pfu_channel_handoff_pending(), "SW1 flipped ON: the next E0 is granted");
+    g_dip = 0x10;
+
+#if MAIN
+    /* Vial: a critical write while locked is granted at once with SW1 ON */
+    setup_keys();
+    g_now = 100000;
+    g_dip = 0x11;
+    vial("05 00 00 06 52 21", "05 00 00 06 52 21");
+    CHECK(keymap_get(0, 34) == 0x10000001u, "SW1 ON: critical Vial write (G = MO(1)) granted without the chord");
+    vial("FE 08", "32*FF");
+    vial("FE 06", "01 00 30*FF");
+    CHECK(presence_led_state(g_now) == 2, "SW1 ON: Vial unlock granted at once (confirm blink)");
+    /* SW1 OFF again: the next request waits for the chord */
+    vial("FE 08", "32*FF");
+    g_dip = 0x10;
+    g_now += 20000;
+    vial("05 00 00 06 00 05", "FF 00 00 06 00 05");
+    CHECK(keymap_get(0, 34) == 0x10000001u && presence_led_state(g_now) == 4,
+          "SW1 flipped OFF: refused, waits for the chord");
+
+    /* Tide pairing: ON pairs without the chord; OFF on the next request needs the chord again (5) */
+    setup_e0();
+    g_now = 200000;
+    char req[200];
+    tide_pair_req(req, 100);
+    g_dip = 0x11;
+    pfu(req);
+    CHECK(pfu_reply(0)[3] == 0 && ee_peek(0x08081700) == 0x50444954u, "SW1 ON: pairing stored without the chord");
+    g_dip = 0x10;
+    tide_pair_req(req, 50);
+    g_now += 100;
+    pfu(req);
+    CHECK(pfu_reply(0)[3] == 5, "SW1 flipped OFF: pairing needs the chord (5)");
+#endif
+}
+
+
+/* ---- 0xF0 diagnostic routing and the DIP SW5 gate (usb.md 7.5, 15; dip.md) -------------------------------- */
+
+static void test_f0_gate(void)
+{
+    setup_e0();
+    g_now = 300000;
+    /* SW5 OFF: stock's unknown-command reply, nothing collected or reset */
+    g_dip = 0x00;
+    pfu("AA AA F0 02 03 00 00 1D");
+    CHECK(g_last_reply_n == 1 && !memcmp(pfu_reply(0), "\x55\x55\x99\x01\x00\x00", 6), "SW5 OFF: 55 55 99 01");
+    bool zero = true;
+    for (int i = 6; i < 64; i++) {
+        zero &= pfu_reply(0)[i] == 0;
+    }
+    CHECK(zero, "SW5 OFF: all other bytes 0");
+    pfu("AA AA F0 03 00");
+    CHECK(pfu_reply(0)[2] == 0x99 && g_diag_resets == 0, "SW5 OFF: sub 0x03 not acted on");
+    /* SW5 ON (read at this request, no replug): answered */
+    g_dip = 0x10;
+    pfu("AA AA F0 02 03 03 00 02");
+    CHECK(g_last_reply_n == 1 && !memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x02\x04\xB8\x0B\xB9\x0B", 10),
+          "SW5 ON: 55 55 F0 00 02 04 + kind 3 values");
+    pfu("AA AA F0 03 00");
+    CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x03\x00", 6) && g_diag_resets == 1, "SW5 ON: reset requested");
+    pfu("AA AA F0 04 00");
+    CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x00\x04\x16\xA0", 7) && pfu_reply(0)[27] == 0xB5 && pfu_reply(0)[28] == 0,
+          "SW5 ON: timing, 22 bytes");
+    pfu("AA AA F0 01 03 00 17 10");
+    CHECK(!memcmp(pfu_reply(0), "\x55\x55\xF0\x01\x01\x00", 6), "SW5 ON: tide keys refused");
+    g_dip = 0x00;
+    pfu("AA AA F0 04 00");
+    CHECK(pfu_reply(0)[2] == 0x99, "SW5 flipped OFF: unknown command again");
+    /* other commands are unaffected by SW5 */
+    g_dip = 0x10;
+    pfu("AA AA 05 00 00");
+    CHECK(!memcmp(pfu_reply(0), "\x55\x55\x05\x00\x00\x0C\x00\x00\x00\x00\x01\x00", 12), "0x05 reports SW5 ON");
+    /* one reply each; dropped like any request while replies are queued */
+    g_auto_ready = false;
+    g_ep_ready[ITF_VENDOR] = true;
+    pfu("AA AA 87 00 02 01 00");
+    pfu("AA AA F0 04 00");
+    CHECK(g_last_reply_n == 0 && pfu_channel_queued() == 2, "0xF0 with replies queued: dropped");
+    g_auto_ready = true;
+#if MAIN
+    /* a tide lease ends on 0xF0, as on any other vendor command */
+    setup_e0();
+    g_dip = 0x10;
+    g_now = 400000; /* past the 10 s tide block of the commands above */
+    pfu("AA AA F1 01 12 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
+    CHECK(pfu_reply(0)[2] == 0xF1 && pfu_reply(0)[3] == 0, "tide hello answered");
+    pfu("AA AA F0 04 00");
+    CHECK(pfu_reply(0)[2] == 0xF0 && pfu_reply(0)[3] == 0, "0xF0 answered by the diagnostic, not tide");
+    pfu("AA AA F1 01 12 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
+    CHECK(pfu_reply(0)[3] == 4, "after 0xF0, tide hello is blocked (4): the lease ended");
+#endif
+}
+
 #if MAIN
 #define TESTS_2                                                                                             \
     {"vial.md 11 request/response vectors", test_vial_vectors},                                              \
@@ -790,9 +920,13 @@ static void test_tide_reports(void)
         {"eeprom.md keymap slots (checksum, choice, save, power loss, retry)", test_keymap_store},           \
         {"eeprom.md tide pairing slots", test_tide_slots},                                                   \
         {"usb.md 7.4 PFU channel and the E0 handoff", test_e0},                                              \
-        {"bada-tide on the channel (ANSI refusal, key announcements)", test_tide_reports},
+        {"bada-tide on the channel (ANSI refusal, key announcements)", test_tide_reports},                   \
+        {"dip.md SW1 presence bypass (E0, Vial critical write, tide pairing, flips)", test_sw1_bypass},      \
+        {"usb.md 7.5 0xF0 routing and the SW5 gate", test_f0_gate},
 #else
 #define TESTS_2                                                                                             \
     {"indicators.md 9 vectors", test_indicators},                                                            \
-        {"usb.md 7.4 PFU channel and the E0 handoff", test_e0},
+        {"usb.md 7.4 PFU channel and the E0 handoff", test_e0},                                              \
+        {"dip.md SW1 presence bypass (E0, flips)", test_sw1_bypass},                                         \
+        {"usb.md 7.5 0xF0 routing and the SW5 gate", test_f0_gate},
 #endif

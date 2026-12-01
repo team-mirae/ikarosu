@@ -7,7 +7,10 @@ flashed. Hardware rules (CLAUDE.md, CAUTION.md) apply before any image from this
 
 State: every module of the specs is implemented (platform, scan + calibration, keys, USB, Vial, hybrid), the
 settings-record writer runs, a build can be bound to one keyboard, and bound builds are packed into a `.hfb`
-that the ikarosu CLI accepts. Host-tested only: nothing from this tree has run on a keyboard.
+that the ikarosu CLI accepts. The first install (2026-12-01, hardware log) failed: Ctrl, the first cell of every
+pass, chattered. Fixed after the spec revision of 2026-12-01 (QUESTIONS.md, "fix 2026-12-01"): an explicit op-amp
+warm-up before the first cell, the scan timing and per-key diagnostic records, and the 0xF0 diagnostic command
+(answered only while DIP SW5 is ON). DIP SW1 ON bypasses the presence chord. Host-tested; not yet on hardware.
 
 ## Layout
 
@@ -33,7 +36,8 @@ that the ikarosu CLI accepts. Host-tested only: nothing from this tree has run o
 | `core/rtos_hooks.c` | idle (WFI), stack overflow (reset), malloc-failed (counts) |
 | `third_party/FreeRTOS-Kernel` | submodule, V11.3.3 (MIT); port `portable/GCC/ARM_CM0`, unmodified |
 | `third_party/tinyusb` | submodule, 0.21.0 (MIT): device stack, FSDEV driver |
-| `scan/` | EC scan, calibration, the settings record (ec-scan.md, calibration.md, eeprom.md) |
+| `scan/` | EC scan, calibration, the settings record (ec-scan.md, calibration.md, eeprom.md); `scan_ram.c` also holds the op-amp warm-up and the diagnostic records, `scan_diag.c` their read-only views for 0xF0 |
+| `usb/pfu_diag.c/.h` | diagnostic command 0xF0 (usb.md 7.5): framing, the factory-table EEPROM read, kinds 0-7, timing; gated by DIP SW5 in `pfu_channel.c` |
 | `keys/`, `usb/`, `vial/` | key processing, LEDs, presence chord; USB, PFU vendor channel, tide; Vial (keys.md, usb.md, vial.md) |
 | `hybrid/hybrid_link.c/.h` | the radio link at the wire level: SPI byte protocol, packets, queue, notifications, control requests, attention back-off (hybrid.md 5); pure, host-tested |
 | `hybrid/hybrid_logic.c/.h` | battery level and report rule, power button (ON, soft-OFF, STOP ticks), LED overrides and period (hybrid.md 6, 8-10, 12); pure |
@@ -65,7 +69,7 @@ cli/target/release/ikarosu check firmware/build/ikarosu-fw-main-PD-KB820WS-bound
 `product`, all or none; docs/usb-identity.md). `tools/unit_identity.py` reads it on the host and writes a CMake
 initial cache into `firmware/build/`; `usb/module.cmake` turns that into `build/generated/ikarosu_unit.h` (PFU
 `0x02` reply and the manifest). The serial stays in `firmware/build/` (gitignored): it is never printed and never
-part of a file name. Units marked `"stable_only": true` (production keyboards) are refused.
+part of a file name. Other fields of the unit file (`stable_only`, the scan's `usb` block) are ignored.
 
 Outputs: bound `ikarosu-fw-<variant>-<type>-bound.bin` and, when `vendor/HHKB820_FW_JP_A249.hfb` is present,
 `ikarosu-fw-<variant>-<type>-bound.hfb` (`-override-bound` with an identity override). Without a unit file the
@@ -74,8 +78,15 @@ build warns that the image is not bound, writes `ikarosu-fw-<variant>-unbound.bi
 `tools/pack_hfb.py` takes PFU's official A2.49 (SHA-256 checked), replaces Bank 2 (padded with `FF`), stamps the
 container version A2.50, recomputes the inner (Bank 2) and outer CRC-16/MCRF4XX, then re-checks the result with
 the CLI's rules and deletes it on any failure (QUESTIONS.md H16). `ikarosu check <file>` runs the CLI's own
-container checks on a file without touching a keyboard. Installing is `ikarosu flash` (docs/cli.md), only on the
-test keyboard, with the user's OK and the checks of CAUTION.md and CLAUDE.md.
+container checks on a file without touching a keyboard. Installing is `ikarosu flash` (docs/cli.md), with the
+user's OK and the checks of CAUTION.md and CLAUDE.md.
+
+### Op-amp warm-up sweep (ec-scan.md open question 8)
+
+The warm-up is 100 µs on USB and 200 µs on battery (`SCAN_OPAMP_WARMUP_USB_US` / `_BAT_US` in
+`scan/scan_internal.h`). For the sweep only, `IKAROSU_SCAN_WARMUP_USB_US=<µs>` / `IKAROSU_SCAN_WARMUP_BAT_US=<µs>`
+rebuild with another value (0-10000; the build warns). Set `IKAROSU_VERSION` as well so each sweep image is
+distinguishable in the hardware log. The host tests assert the spec minimums, so run them on a default build.
 
 `build.sh` runs CMake + Ninja in the `ikarosu-toolchain` Docker image (arm-none-eabi-gcc 14.2), mounting only
 `firmware/`. Flags: `-mcpu=cortex-m0plus -mthumb -Os -ffunction-sections -fdata-sections -flto`, linked with
@@ -86,12 +97,12 @@ identity string is the ikarosu checkout's commit date and short hash (`IKAROSU_V
 Output: `firmware/build/ikarosu-fw.elf`, `.bin`, `.map`. Every build prints:
 
 ```
-RAM code: 4 functions (scan_pass_cells, scan_decide, platform_reboot, platform_erase_bank2_vector_page), no calls into flash outside the allow-list
-Bank 2: 43788 of 65536 bytes used, 21748 free
-RAM: 12828 of 20480 bytes static (.data+RAM code 1232, .bss 11596), main stack 7652 bytes (reserve 2048)
+RAM code: 5 functions (scan_pass_cells, scan_decide, platform_reboot, scan_diag_note_adc_timeout, platform_erase_bank2_vector_page), no calls into flash outside the allow-list
+Bank 2: 44952 of 65536 bytes used, 20584 free
+RAM: 13916 of 20480 bytes static (.data+RAM code 1676, .bss 12240), main stack 6564 bytes (reserve 2048)
 ```
 
-(main; recovery: 32,904 B of Bank 2, 10,744 B RAM.) The build fails if the image exceeds Bank 2, if less than
+(main, unbound; bound to a unit 44,992 B; recovery: 34,116 B of Bank 2, 11,824 B RAM.) The build fails if the image exceeds Bank 2, if less than
 2,048 B of RAM remain for the main stack, if the identity string isn't there exactly once, or if RAM code calls
 flash code outside the allow-list.
 
@@ -108,7 +119,17 @@ flash code outside the allow-list.
   RTOS handlers, module slots, everything else the default handler), identity string, section placement
   against platform.md's memory map, the RAM-code rule, no heap; the hybrid handlers, and the settings writer
   present in main only.
-- `tests/host_scan_test.c` (scan), `tests/test_kuv.py` (keys/usb/vial; its own runner).
+- `tests/host_scan_test.c` (scan): besides the earlier vectors, ec-scan.md vector 9 (op-amp warm-up on the
+  register model: every pass from the first after reset, >= 400 / 800 ticks from the PC7 write to the column-0
+  address write, interrupts enabled, no strobe before it, a simulated 50 µs interrupt only lengthens it), the scan
+  timing record, calibration.md vectors 6-7 (diagnostic record, learned rest; SW5 OFF collects nothing) and the
+  usb.md 15 0xF0 byte vectors on `usb/pfu_diag.c`.
+- calib.py compatibility: `git show 8082dae^:tools/calib.py` runs unchanged (its own request bytes and parsing,
+  through a fake hidapi) against `host_scan_test serve`, a model keyboard answering 0xF0; then the restored
+  `tools/calib.py` (`learned`, `timing`, `--unit`), which never prints a serial.
+- `tests/test_kuv.py` (keys/usb/vial; its own runner), including the 0xF0 routing and the SW5 gate (OFF ->
+  `55 55 99 01`, ON -> answered, flips, tide lease ended) and the SW1 presence bypass (E0, Vial critical write,
+  Vial unlock, tide pairing; flips take effect on the next request).
 - `tests/host_hybrid_test.c`, main and recovery, ASan/UBSan: hybrid.md 15 vectors 1-19 against a simulated SPI
   master with the slave's transmit buffer and shift register (marker, polls, follow-ups, notifications, queue
   overflow, discarded events, consumer map, a reply cut short, back-off); battery levels and the 3-sample rule;

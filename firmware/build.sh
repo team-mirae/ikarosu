@@ -3,7 +3,11 @@
 #
 #   firmware/build.sh                                            # main, not bound to a keyboard (warning)
 #   IKAROSU_VARIANT=recovery firmware/build.sh
-#   IKAROSU_UNIT=local/test-keyboard.json firmware/build.sh     # bound to that unit, packed into a .hfb
+#   IKAROSU_UNIT=local/<unit>.json firmware/build.sh            # bound to that unit, packed into a .hfb
+#   IKAROSU_SCAN_WARMUP_USB_US=50 firmware/build.sh             # op-amp warm-up sweep (ec-scan.md question 8)
+#
+# IKAROSU_SCAN_WARMUP_USB_US / IKAROSU_SCAN_WARMUP_BAT_US: the op-amp warm-up in µs (default 100 / 200, the spec
+# values). Only for the warm-up sweep; set IKAROSU_VERSION too so the hardware log can tell the builds apart.
 #
 # IKAROSU_UNIT: a unit file (relative to the repository root, or absolute) with type_number, revision, serial and
 # optionally usb_identity_override (firmware/tools/unit_identity.py). It is read on the host; its values reach
@@ -48,10 +52,15 @@ else
 fi
 
 echo "version: $VERSION, variant: $VARIANT"
-docker run --rm -e VERSION="$VERSION" -e VARIANT="$VARIANT" -v "$FW":/fw -w /fw ikarosu-toolchain bash -c '
+WARM_USB="${IKAROSU_SCAN_WARMUP_USB_US:-}"
+WARM_BAT="${IKAROSU_SCAN_WARMUP_BAT_US:-}"
+[[ -z "$WARM_USB$WARM_BAT" ]] || echo "warning: op-amp warm-up override: USB ${WARM_USB:-100} us, battery ${WARM_BAT:-200} us (sweep build)" >&2
+docker run --rm -e VERSION="$VERSION" -e VARIANT="$VARIANT" -e WARM_USB="$WARM_USB" -e WARM_BAT="$WARM_BAT" \
+  -v "$FW":/fw -w /fw ikarosu-toolchain bash -c '
   set -euo pipefail
   cmake -G Ninja -S . -B build -C build/unit.cmake -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake \
-        -DIKAROSU_VERSION="$VERSION" -DIKAROSU_VARIANT="$VARIANT" >/dev/null
+        -DIKAROSU_VERSION="$VERSION" -DIKAROSU_VARIANT="$VARIANT" \
+        -DIKAROSU_SCAN_WARMUP_USB_US="$WARM_USB" -DIKAROSU_SCAN_WARMUP_BAT_US="$WARM_BAT" >/dev/null
   cmake --build build 2>&1 | grep -vE "^\[[0-9]+/[0-9]+\] (Building|Linking)" || true
   test -f build/ikarosu-fw.bin
   arm-none-eabi-size build/ikarosu-fw.elf
