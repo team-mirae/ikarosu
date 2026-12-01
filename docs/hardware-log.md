@@ -438,3 +438,10 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   by SW1, no chord) → stock A2.49; then E0 from stock → `9bab759` again. Both installs accepted, back as A2.00,
   same serial; scan timing normal right after (warm-up min 107 µs, no timeouts). The way back to stock works
   through our own USB and PFU code.
+- 2026-12-01: firmware/ with the radio record and request log (`1cbc891`+request log, bound), batteries in, USB
+  unplugged. Session A: battery → automatic select of profile 1, then Fn+Ctrl+1: both selects queued, polled and
+  completed, no notification (profile 1 isn't bonded to this Mac; the Mac's bond is profile 2, "HHKB-Hybrid_2").
+  Session B: Fn+Q → pair request completed, radio notification "pairing started"; the Mac listed
+  "HHKB-Hybrid_1" as nearby. Then Fn+Ctrl+2: **typing over Bluetooth works**; the ¥ key feels normal. Found: on
+  battery every RTOS-tick timing runs about 8 times slow (core clock 4 MHz, tick not reconfigured): slow pairing
+  blink, log timestamps; fix in progress. The earlier "hang" was most likely this plus profile 1 having no host.
