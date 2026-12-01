@@ -95,12 +95,49 @@ factory-table dump in docs/data/2026-11-27-factory-tables.txt (e.g. Esc = index 
 2. Prepare the ADC (see "ADC states"): apply an oversampling change, and on USB make sure the ADC is enabled.
 3. If the previous pass left the op-amp on for calibration (only possible in dmk's interactive calibration, absent
    in ikarosu): PC7 and PC8 low, wait 130 µs. Never happens in ikarosu; implement or omit.
-4. All rows high, PC7 high (op-amp on), PC6 high, PB15 low (multiplexers on columns 0–7).
+4. All rows high, PC7 high (op-amp on), PC6 high, PB15 low (multiplexers on columns 0–7). Note the time of the
+   PC7 write, *t_on*.
 5. Take a consistent copy of the decision settings for this pass (calibration.md); settings changes never take
-   effect mid-pass.
+   effect mid-pass. This, and any other per-pass preparation, may run inside the warm-up of step 6.
+6. **Op-amp warm-up:** wait until at least **100 µs** (400 ticks) on USB power, **200 µs** (800 ticks) on battery,
+   have passed since *t_on*, with interrupts enabled. Only then write column 0's multiplexer address and start the
+   first cell. The wait is a minimum measured with the scan timer: an interrupt inside it only lengthens it.
 
-There is no explicit op-amp warm-up wait: the first cell's discharge interval (below) is the only time between
-op-amp enable and the first strobe. The op-amp is off between passes, so every pass starts from the same state.
+> **Revised 2026-12-01 after the hardware failure.** The earlier text said "there is no explicit op-amp warm-up
+> wait: the first cell's discharge interval is the only time between op-amp enable and the first strobe". That
+> was wrong about the reference, and `firmware/` followed it: on the test keyboard the first cell of every pass,
+> row 0 column 0 (Ctrl), read as pressed from power-up (about 30 presses in 13 s, mostly held, releases of
+> 1–2 ms) while every other key was quiet.
+>
+> What the reference does: between the PC7 write and column 0's address write it runs its whole per-pass
+> preparation from flash with interrupts on (calibration-state queries, the settings snapshot taken inside an
+> RTOS critical section with two library copies, the scan-configuration copy, and the threshold-cache check). In
+> the reference image (`ref-dmk-6cdd1ce`, scan routine at 0x2000018C in SRAM) PC7 is set at 0x200001FA and the
+> column-0 address is written at 0x2000030A; in between are calls to 0x08014850, 0x080146B4, 0x080146E8 (with
+> 0x080126C4/0x080126DC and two calls to 0x0801966C), 0x0801A2C8 and 0x08019F04. Estimated from the disassembly
+> (not measured): about 15–25 µs from PC7 to the first conversion once running. During the first 38 passes after
+> every reset the threshold-cache check also rebuilds two cells per pass (two 13-step searches each, plus two
+> divisions; 0x0801A2F8 → 0x0801A1D4), which adds roughly 60–90 µs. Those first 38 passes are exactly when the
+> rest learner takes the first cell's 16 rest samples (calibration.md). `firmware/` sets PC7, takes a short
+> snapshot and starts column 0 at once: about 8–10 µs from PC7 to the first conversion.
+>
+> The first cell is the only one sampled right after the op-amp turns on, so it is the only one whose reading
+> depends on this interval. Upstream dmk knew this: its interactive-calibration path turns the op-amp off for
+> about 130 µs before a pass "so R0 C0 sees the same turn-on settle as in normal 1 kHz scans", and keeps it on
+> across a skipped period "to avoid shifting R0 C0" (upstream commits df9d1624, f858ce3c; the "op-amp kept on"
+> case in step 3 above). The hardware symptom fits a turn-on transient that has not settled after about 9 µs:
+> the reading stays high (pressed), and the occasional pass in which an interrupt lands between PC7 and the first
+> sample has a longer warm-up and a lower reading (a release of 1–2 ms).
+>
+> Requirement now: an explicit, timed warm-up, the same on every pass including the first passes after reset, so
+> the first cell's rest is learned under the same conditions as its later decisions. 100 µs on USB is at least
+> the reference's longest interval (during rest learning); 200 µs on battery is at least the reference's interval
+> at the 4 MHz battery clock (its preparation runs 8 times slower there). Deliberate difference from the
+> reference: the reference's interval changed after its first 38 passes; ours does not. Confirm on hardware with
+> the diagnostic (usb.md 7.5; open question 8).
+
+The op-amp is off between passes (from the end of one pass to step 4 of the next, so for the scan period minus
+the pass duration; dmk's interactive calibration, absent, was the only exception).
 
 ### Per column
 
@@ -301,6 +338,23 @@ pause.
 All RAM, lost at reset: live matrix, published copy, pending sample, applied oversampling flag, applied rate and
 divider phase, "op-amp kept on" flag (always false in ikarosu). Nothing in this module is written to EEPROM.
 
+### Scan timing record (for the diagnostic command)
+
+Revised 2026-12-01 after the hardware failure. In builds with the diagnostic command (usb.md 7.5) the scan keeps,
+in RAM, in 4 MHz ticks (16-bit, saturating at 0xFFFF where noted):
+
+- warm-up of the latest pass: *t_on* to the first cell's ADSTART (so it includes step 6, the first discharge and
+  the first row settle); the minimum and maximum of it since boot or the last diagnostic reset;
+- pass duration of the latest pass: *t_on* to the PC7 write at the end of the pass; its maximum since boot or reset;
+- op-amp off time before the latest pass: the previous pass's end-of-pass PC7 write to this pass's *t_on*,
+  saturating (a pause in scanning reads 0xFFFF);
+- count of passes ended by an ADC timeout, and count of invalid samples, since boot or reset (16-bit, saturating);
+- count of completed passes since boot (32-bit, wrapping).
+
+All are written by the scan task outside the interrupt-masked window of a cell, and only from RAM (same rule as
+the scan routine). The timer is 16-bit: an interval is the 16-bit difference of two counter reads, which is valid
+because none of these intervals exceeds 16 ms on USB; on battery the off time (about 11 ms) still fits.
+
 The scan routine and the two lookup tables it reads on every cell (row masks, populated map) run from SRAM, not
 flash: while the data EEPROM is being programmed (main variant, calibration.md), flash reads stall. Requirement:
 nothing between discharge end and row release (the timed, interrupt-masked window) may touch flash. In the
@@ -315,6 +369,7 @@ it in SRAM.
 | Item | USB | Battery |
 |---|---|---|
 | Timer resolution | 0.25 µs (4 MHz) | 0.25 µs |
+| Op-amp warm-up (PC7 high → column 0 address write), revised 2026-12-01 | ≥ 100 µs | ≥ 200 µs |
 | Discharge (PC8 high) | ≥ 2 µs from assertion | until ≥ 4 µs after previous release |
 | Row settle before ADSTART | ≥ 2 µs | ≥ 25 µs |
 | Conversion | 0.875 µs (3.5 µs with 4× OS) | 14 µs (56 µs with 4× OS) |
@@ -326,7 +381,10 @@ it in SRAM.
 Waits are minimums: each is measured with the 4 MHz counter from the stated reference point, so a slower step
 before it only shortens the remaining wait. A pass of 69 cells must fit in the 1 ms period with room for the USB
 and key tasks; the reference was not measured on hardware (an older, non-pipelined dmk was estimated at about
-0.87 ms per pass, docs/dmk-scan-time-report.md).
+0.87 ms per pass, docs/dmk-scan-time-report.md). Revised 2026-12-01 after the hardware failure: the 100 µs warm-up
+counts toward the pass; at about 6–7 µs per cell a USB pass is then roughly 0.55–0.6 ms. The scan records its own
+timing (warm-up, pass duration, op-amp off time) for the diagnostic command (usb.md 7.5), so this can be read on
+hardware instead of estimated.
 
 ## Edge cases and failure handling
 
@@ -349,10 +407,14 @@ and key tasks; the reference was not measured on hardware (an older, non-pipelin
 - SOF lock is off (our config doesn't enable it); the debug feed is compiled out (`IKAROSU_TRIM`).
 - Timing is upstream dmk's at the pin (pipelined scanner, 2 µs settle); our earlier builds used 3 µs settle and
   discharged with interrupts masked.
+- Revised 2026-12-01 after the hardware failure: the op-amp warm-up before the first cell is explicit and fixed
+  (100 µs USB, 200 µs battery); in the reference it was the side effect of its per-pass preparation and changed
+  after the first 38 passes.
 
 Absent (compiled out or unreachable in ikarosu): SOF lock; analog debug stream; analog snapshot (VIA 0x08 0xAC);
-scan diagnostics and phase profiling; dmk's interactive calibration (and with it the calibration divider, the
-op-amp-kept-on path and the all-released publishing during calibration); VIA matrix-state query.
+dmk's scan diagnostics and phase profiling (ikarosu's own timing record above replaces them, revised 2026-12-01);
+dmk's interactive calibration (and with it the calibration divider, the op-amp-kept-on path and the all-released
+publishing during calibration); VIA matrix-state query.
 
 ## Test vectors
 
@@ -374,6 +436,16 @@ Host-checkable (from the reference image or derived from this spec):
 7. Invalid sample for a key whose logical state is pressed → its matrix bit stays 1.
 8. Oversampling: battery + battery-oversampling on → OVSE set; USB at index 4 with oversampling requested → off;
    USB at index 3 with oversampling requested → on.
+9. Op-amp warm-up (revised 2026-12-01 after the hardware failure), in the host register model: in every pass,
+   including the first pass after reset, the PC7-high write comes before the column-0 multiplexer write, and the
+   timer advances by at least 400 ticks (USB) / 800 ticks (battery) between them; interrupts are enabled in that
+   interval; no cell is strobed before the column-0 write. A simulated interrupt of 50 µs inside the warm-up
+   delays the column-0 write by at most 50 µs beyond the minimum, never shortens it.
+
+On hardware, after any change to the first cell's timing (revised 2026-12-01): with no key touched, read
+`0xF0 02` kinds 0–2 and 5–7 for row 0 (usb.md 7.5) for 60 s. Pass: Ctrl (index 0) has a factory threshold
+(kind 3 ≠ 0), its learned rest (kind 5) is within the spread of the other row-0 keys' rests, its maximum (kind 2)
+is below its threshold − 50, and its change count (kind 7) is 0. Read `0xF0 04` too: minimum warm-up ≥ 400 ticks.
 
 On hardware (a second reader, Phase 2 review): a logic analyser on PC8, PB0, PA1-trigger (or ADC start via a
 spare GPIO in a test build) should show discharge ≥ 2 µs, strobe-to-ADSTART ≥ 2 µs, one strobe per populated cell,
@@ -395,3 +467,11 @@ spare GPIO in a test build) should show discharge ≥ 2 µs, strobe-to-ADSTART �
 6. **Index 0 = 20 ms** (divider 2 on a 10 ms period) looks unintended upstream; keep for equivalence or treat
    index 0 as 10 ms?
 7. **PD2 low at every pass:** meaning not documented here (stock does it); hybrid.md should say what PD2 is.
+8. **Op-amp warm-up value** (revised 2026-12-01 after the hardware failure). 100 µs / 200 µs are chosen to be no
+   shorter than the reference ever was, not measured. Settle on the test keyboard with the diagnostic: in a test
+   build where the warm-up is a build constant, read Ctrl's latest/min/max (`0xF0 02` kinds 0–2) next to its
+   row-0 neighbours at warm-ups of 10, 25, 50, 100, 200 µs (one flash each, the user's OK for each). The value is
+   right when Ctrl's readings no longer change with a longer warm-up. If Ctrl still reads high at 200 µs, the
+   cause is elsewhere (the op-amp off time between passes, which upstream also found shifts this cell: compare
+   `0xF0 04`'s off time with the reference's, about 0.4–0.5 ms at 1 kHz, estimated); measure before changing
+   anything else.

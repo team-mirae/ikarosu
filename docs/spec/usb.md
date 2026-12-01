@@ -26,6 +26,7 @@ the PFU vendor channel and the Vial channel; follow USB suspend/resume and wake 
 | USB power saving | follows the settings flag (default on, see 8.3) | never on USB power |
 | Keyboard report queue depth | 16 | 12 |
 | bada-tide on the vendor channel | absent | present (docs/tide.md) |
+| Diagnostic command 0xF0 (7.5; revised 2026-12-01) | build option | build option |
 
 Build option, either variant: USB identity override (docs/usb-identity.md). When set at build time, the
 served device descriptor carries other `idVendor`, `idProduct`, `bcdDevice` (bytes 8-13), interface 0's HID
@@ -300,6 +301,81 @@ not re-specified here): requests `AA AA cmd chunk len payload...`, replies `55 5
   Vial IN completion). Tide is refused while ANSI mode is on or output goes to Bluetooth; the refusal flag is
   re-evaluated before each event pass.
 
+### 7.5 Diagnostic command 0xF0 (build option, both variants)
+
+> **Revised 2026-12-01 after the hardware failure.** The first `firmware/` install chattered on one key, and
+> nothing on the keyboard could show why (ec-scan.md, "Start of pass"). This command makes the scan's raw readings,
+> the learned rest and the threshold of every key readable, so the next problem of this kind is measured, not
+> guessed. It is the reference's earlier 0xF0 (ikarosu commit ccc63b3, removed in 8082dae on 2026-11-28),
+> byte-compatible with the `tools/calib.py` of that time (`git show 8082dae^:tools/calib.py`), which works against
+> it unchanged, plus new kinds and a timing read-out. Two deliberate differences from that version: the EEPROM read
+> is limited to the factory tables (the old one could read the whole data EEPROM, tide pairing keys included), and
+> the command exists only in builds that enable it.
+
+**Which builds.** A build option, "diagnostics". On by default in builds bound to the test keyboard (the unit file
+`local/test-keyboard.json`, docs/test-keyboard.md); off by default in builds for any unit whose file has
+`"stable_only": true` (docs/stable.md). Without it, 0xF0 is an unknown command and gets stock's answer
+`55 55 99 01` (all other bytes 0), as today. Reason for the default: kinds 0–2 and 7 show which keys are being
+pressed to any program that can open the vendor interface, which is the state reporting docs/presence.md removed.
+
+**Routing.** 0xF0 goes through the PFU handler like every vendor request (7.4): one request, exactly one reply
+queued; dropped like any request while replies are queued. In main, the request is first offered to bada-tide,
+which never takes 0xF0, so as with any other non-tide request any tide lease ends. Not gated by the presence chord.
+Read-only: nothing here writes flash or EEPROM or changes how any key is decided; sub 0x03 only clears diagnostic
+counters.
+
+**Framing** (64 bytes each way, no report ID, multi-byte values little-endian):
+
+- Request: `AA AA F0 <sub> <len> <payload: len bytes>`, the rest of the 64 bytes ignored.
+- Reply: `55 55 F0 <status> <sub> <n> <data: n bytes>`, the rest 0. `<sub>` echoes the request's. Status 0 = done;
+  status 1 = bad request, then `n` = 0 and no data. Any `<sub>`/`<len>` pair not listed below is a bad request.
+
+| Request | Meaning | Reply data (`n` bytes) |
+|---|---|---|
+| `AA AA F0 01 03 <off 16> <cnt>` | read `cnt` bytes of data EEPROM at 0x08080000 + `off`. Accepted only if `cnt` ≤ 58, `off` ≥ 0x1000 and `off` + `cnt` ≤ 0x1340 (factory tables T0, F1, T2 and their words up to 0x0808133F, calibration.md). Otherwise status 1 | the `cnt` bytes as stored; `n` = `cnt` |
+| `AA AA F0 02 03 <kind> <start> <cnt>` | per-key values for indices `start` … `start` + `cnt` − 1, index i = col × 8 + row (stock's order, calibration.md). Accepted only if `kind` ≤ 7, `cnt` ≤ 29 and `start` + `cnt` ≤ 128 | `cnt` × u16; `n` = 2 × `cnt` |
+| `AA AA F0 03 00` | diagnostic reset: per key minimum → 0xFFFF, maximum → 0, change count → 0; scan timing minimum → 0xFFFF, maxima and the two error counts → 0. Applied by the scan task at the start of its next pass | none; `n` = 0 |
+| `AA AA F0 04 00` | scan timing (new) | 22 bytes, below |
+
+Kinds for sub 0x02 (values per key position, calibration.md "Rest learner", "State and lifetime"):
+
+| Kind | Value | Before any valid sample |
+|---|---|---|
+| 0 | latest valid reading, 0–4095 | 0 |
+| 1 | minimum valid reading since boot or the last reset | 0xFFFF |
+| 2 | maximum valid reading since boot or the last reset | 0 |
+| 3 | factory threshold *T* in use; 0 = none (the fallback decides) | 0 |
+| 4 | rest as *T* − F1[i] if *T* ≠ 0, else 0 (the old tool's "rest"; equals kind 5 whenever *T* ≠ 0) | 0 |
+| 5 | learned rest: rest sum ÷ 16 once 16 valid samples were counted, whether or not *T* was set; 0 before that (new) | 0 |
+| 6 | rest samples counted, 0–16 (new) | 0 |
+| 7 | logical state changes since boot or the last reset, saturating at 0xFFFF (new) | 0 |
+
+An index whose col ≥ 15 or row ≥ 5 answers 0 for every kind. The six unpopulated cells (ec-scan.md) are never
+sampled, so they answer the "before any valid sample" column. A reply can combine values from different passes;
+each 16-bit value is itself consistent.
+
+Scan timing (sub 0x04), 4 MHz ticks (4 per µs) unless stated, from ec-scan.md "Scan timing record":
+
+| Bytes | Value |
+|---|---|
+| 0–1 | warm-up of the latest pass (op-amp enable → first ADSTART) |
+| 2–3 | minimum warm-up since boot or reset (0xFFFF before the first pass) |
+| 4–5 | maximum warm-up since boot or reset |
+| 6–7 | duration of the latest pass (op-amp on → op-amp off) |
+| 8–9 | maximum pass duration since boot or reset |
+| 10–11 | op-amp off time before the latest pass (0xFFFF: longer than the timer can show, or the first pass) |
+| 12–13 | passes ended by an ADC timeout since boot or reset |
+| 14–15 | invalid samples since boot or reset |
+| 16–19 | completed passes since boot, u32 |
+| 20 | 1 = on battery power, 0 = USB |
+| 21 | effective scan-rate index (ec-scan.md) |
+
+Compatibility with the old tool: it finds the keyboard by VID 0x04FE, PID 0x0022, usage page 0xFF00, usage 0x01
+and the serial in the 0x02 reply (bytes 30–45), so it needs the stock USB identity (no identity override); it
+uses sub 0x01 at 0x1000, 0x1100, 0x1200 (256 bytes each, in pieces of at most 58) and 0x1300 (0x40 bytes), sub
+0x02 kinds 0–4 with `start` 0, 29, 58, 87, 116 and `cnt` = min(29, 128 − `start`), and sub 0x03. It treats any
+non-zero status as "diagnostics not in this build". Kinds 5–7 and sub 0x04 need a newer tool.
+
 ## 8. Report pipeline (keyboard and consumer)
 
 ### 8.1 Queue
@@ -517,6 +593,23 @@ Vendor channel: the PFU protocol host tests in `recovery/tests/run_tests.py` cov
 layer additionally must show: request with 2 replies queued -> second request dropped; E0 accepted -> MCU reset
 no earlier than 50 ms after the request, EEPROM words as in 7.4.
 
+Diagnostic command 0xF0 (7.5, revised 2026-12-01 after the hardware failure); requests shown without the zero
+padding:
+
+- Build without the option: `AA AA F0 02 03 00 00 1D` → `55 55 99 01 00 00 …`.
+- `AA AA F0 01 03 00 10 3A` (0x1000, 58 bytes) → `55 55 F0 00 01 3A` + the 58 bytes at 0x08081000.
+- `AA AA F0 01 03 06 13 3A` (0x1306 + 58 = 0x1340) → accepted; `AA AA F0 01 03 07 13 3A` → `55 55 F0 01 01 00`.
+- `AA AA F0 01 03 00 17 10` (tide pairing keys at 0x1700) → `55 55 F0 01 01 00`, nothing read.
+- `AA AA F0 01 03 00 10 3B` (59 bytes) → `55 55 F0 01 01 00`.
+- `AA AA F0 02 03 03 74 0C` (kind 3, indices 116–127) → status 0, `n` = 0x18; indices 120–127 (col 15) are 0.
+- `AA AA F0 02 03 03 75 0C` (`start` 117 + 12 = 129 > 128) → `55 55 F0 01 02 00`; kind 8 → status 1;
+  `cnt` 30 → status 1.
+- Ctrl with *T* = 2194 and F1 = 1926 → kind 3 at index 0 = `92 08`, kind 4 = `0C 01` (268), kind 5 = 268.
+- `AA AA F0 03 00` → `55 55 F0 00 03 00`; then kind 1 for a key not sampled since → `FF FF`.
+- `AA AA F0 04 00` → `55 55 F0 00 04 16` + 22 bytes; with the scan at 1 kHz on USB, bytes 2–3 ≥ 400 (100 µs).
+- `AA AA F0 05 00` and `AA AA F0 04 01 00` → status 1 with the sub echoed.
+- In main with a tide lease active: any 0xF0 request ends the lease and is answered as above.
+
 ## 16. Open questions
 
 1. GET_REPORT (6) now answers with the current report. Stock's answer is still unknown; a capture would show
@@ -529,3 +622,8 @@ no earlier than 50 ms after the request, EEPROM words as in 7.4.
    request off with NAK as the Vial channel now does (7.3)?
 5. Settled (2026-12-01): our CLI reads the identity string (build commit), so it stays, as `IKAROSU|…`
    (platform.md, Image identity).
+6. **Diagnostic command 0xF0 in which builds** (revised 2026-12-01 after the hardware failure). 7.5 proposes: on
+   for test-keyboard builds, off for stable-only units. It brings back state reporting removed on 2026-11-28
+   (docs/presence.md). Alternatives: on everywhere but only kinds 3–6, sub 0x01 and sub 0x04 without a recent
+   presence chord (kinds 0–2 and 7 then need the chord, which the old tool cannot do); or test-keyboard builds
+   only, never selectable for other units. The user decides.

@@ -37,6 +37,12 @@ Bugs and accidents of the reference, now requirements in the specs.
 - dip.md: debounce spacing is timed, not a busy loop sized for another clock; PA3-PA7 get their pull-ups from us,
   not from Bank 1's leftovers.
 - ec-scan.md: the ADC regulator start-up wait is the RM0376 time (about 20 µs), not an uncalibrated 2-4 ms loop.
+- ec-scan.md, calibration.md (revised 2026-12-01 after the hardware failure): an explicit op-amp warm-up of at
+  least 100 µs (USB) / 200 µs (battery) before the first cell of every pass. The reference had an incidental one
+  (its per-pass preparation) that was long during rest learning and short afterwards; the first `firmware/`
+  install had almost none, and Ctrl (row 0 col 0) chattered.
+- usb.md 7.5 (revised 2026-12-01): diagnostic command 0xF0 (raw readings, rest, threshold, timing), a build
+  option, byte-compatible with the old `tools/calib.py`; EEPROM reads limited to the factory tables.
 - eeprom.md: a failed keymap-save word is retried instead of dropping the save; tide pairing writes skip equal
   words, check the error flags and verify word 0.
 - hybrid.md: the radio attention pulse is 500 µs (the reference's delay loop made it about 1.6 ms); LPTIM1's
@@ -147,6 +153,12 @@ From hardware or stock firmware:
 - usb.md 1: what stock answers to GET_REPORT, and on which interfaces.
 - usb.md 3: does stock lose keys pressed and released during USB suspend?
 - keys.md 4: stock's consumer-key release behaviour when two consumer keys overlap.
+
+From hardware, added 2026-12-01 after the hardware failure:
+- ec-scan.md 8: the op-amp warm-up value (sweep with the 0xF0 diagnostic on the test keyboard).
+
+Policy, open (2026-12-01):
+- usb.md 6: which builds carry the 0xF0 diagnostic (it brings back state reporting removed on 2026-11-28).
 
 Policy choices, settled by the user (2026-12-01):
 - KC_NO (keys.md 4, vial.md 5.1, eeprom.md): its own stored value, `40000000`, from the first build. Same

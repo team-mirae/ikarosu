@@ -71,6 +71,21 @@ Consequences:
 - Every pass counts, including Hybrid wake-probe passes (ec-scan.md).
 - *T* ranges 800…3300; *T* − 50 ≥ 750, so the arithmetic never underflows. 16 × 4095 fits the 16-bit sum.
 
+**Same conditions for learning and deciding** (revised 2026-12-01 after the hardware failure). *T* is only as good
+as the rest it is built on: the 16 rest samples must be taken under the same analog conditions as every later
+sample of that key, because a constant offset in the reading is absorbed by the live rest only if it is present
+in both. The scan guarantees this with a fixed op-amp warm-up on every pass (ec-scan.md, "Start of pass" step 6).
+It matters for the first cell of a pass, row 0 column 0 (Ctrl), whose reading depends on how long the op-amp has
+been on. In the reference it did not hold: Ctrl's rest was learned during the first 38 passes after reset, with a
+long, incidental warm-up (about 75–110 µs, estimated), and decided afterwards with a short one (about 15–25 µs);
+this happened to stay within Ctrl's factory margin. `firmware/`, built to the earlier ec-scan.md, sampled Ctrl
+about 9 µs after op-amp enable on every pass, and Ctrl read as pressed from power-up. Deliberate difference from
+the reference: one warm-up for all passes.
+
+The learner does not try to detect or correct such a cell (it has no reference to compare with). A reading of the
+learned rest, the threshold and the latest readings per key is available through the diagnostic command (usb.md
+7.5), so a cell like this can be seen on hardware instead of guessed.
+
 ## Fallback: per-key range
 
 Each key position has a range: baseline (reading at rest) and peak (reading bottomed out), from which:
@@ -225,6 +240,19 @@ gives the same behaviour as having none.
 | per-key decision state: down, latched, extreme | RAM | reset; cleared to up at load |
 | settings record | EEPROM 0x08081500 | permanent; main variant rewrites it as above |
 | factory tables | EEPROM 0x08081000–0x0808133F | permanent; read-only |
+| diagnostic record per key position (75): latest valid reading, minimum, maximum, logical-change count (revised 2026-12-01; only in builds with the diagnostic command) | RAM | reset; minimum, maximum and change count also cleared by the diagnostic reset (usb.md 7.5) |
+
+Diagnostic record (revised 2026-12-01 after the hardware failure), updated in the decision step for every valid
+sample (ec-scan.md: interrupts enabled, outside the timed window, from RAM only):
+
+- latest = the reading; minimum and maximum since boot or the last diagnostic reset (start 0xFFFF and 0, so a
+  position never sampled reads minimum 0xFFFF, maximum 0);
+- change count: incremented, saturating at 0xFFFF, whenever the key's logical state after this decision differs
+  from before it, whichever rule decided (factory rule or fallback). A press and its release count 2.
+
+Invalid samples change none of these (they are counted per pass in ec-scan.md's timing record). A diagnostic
+reset requested over USB is applied by the scan task at the start of its next pass, so the record is only ever
+written by the scan task.
 
 ## Timing and priorities
 
@@ -246,6 +274,12 @@ gives the same behaviour as having none.
   logical state.
 - A settings record with rapid trigger on: keys on the fallback (first 15 samples, or keys without *T*) use rapid
   trigger; keys with *T* never do.
+- A key whose resting reading is high for an analog reason (revised 2026-12-01; seen on Ctrl, the first cell of a
+  pass, with too short an op-amp warm-up): if its 16-sample rest is above 700 it gets no *T* and the fallback
+  decides it (press at 2578 with the defaults), so it chatters when its readings straddle the fallback's points; if
+  the rest is ≤ 700 but later readings run higher than during learning, its effective actuation is shallower by the
+  difference. Neither is reported by the key itself; the diagnostic command shows both (rest kind 5, threshold
+  kind 3, latest/min/max kinds 0–2, change count kind 7; usb.md 7.5).
 - Stored curve bytes outside their valid ranges are replaced by defaults the next time the main variant saves.
 
 ## What is ikarosu-specific
@@ -266,7 +300,9 @@ gives the same behaviour as having none.
 - Every run-time setter for actuation, rapid trigger, hysteresis, scan rate, oversampling, debug flags: none
   reachable.
 - The diagnostic read-back of thresholds and rest levels (our module has one; nothing calls it, and the linker
-  drops it).
+  drops it). Revised 2026-12-01 after the hardware failure: the new firmware has it again, as part of the
+  diagnostic command 0xF0 (usb.md 7.5), in the builds that enable that command. This is a deliberate difference
+  from the reference, which removed 0xF0 on 2026-11-28 (docs/presence.md).
 
 ## Test vectors
 
@@ -281,6 +317,12 @@ Factory rule (host-checkable from this spec):
    sample, not the 16th.
 5. Before *T* (samples 1–15), with defaults: reading 2578 → pressed, 2577 → not (from up); 2343 → stays pressed,
    2342 → released (from down).
+6. Diagnostic record (revised 2026-12-01 after the hardware failure): after a reset, a key with valid samples 180,
+   175, 2700, 190 → latest 190, minimum 175, maximum 2700. With *T* = 1847 already set and readings 100, 1900,
+   1900, 100 → change count 2 (one press, one release). An invalid sample in between changes nothing. After a
+   diagnostic reset and no further sample: minimum 0xFFFF, maximum 0, change count 0, latest unchanged.
+7. Learned rest as reported by the diagnostic (kind 5, usb.md 7.5): 16 valid samples of 900 → kind 5 = 900, kind
+   6 = 16, *T* = 0 (rest above 700), kind 4 = 0. 10 valid samples so far → kind 5 = 0, kind 6 = 10.
 
 From hardware (test keyboard, an earlier ikarosu build with the same rule, docs/data/2026-11-27-step2-thresholds.txt;
 rest values depend on scan timing, so treat as plausibility checks): Esc rest 151 → *T* 1970 (F1 1819); ¥ rest 180
