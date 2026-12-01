@@ -433,4 +433,4 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   `tools/calib.py` with nothing touched: warm-up min 429 ticks (107 µs), 0 ADC timeouts, 0 invalid samples over
   12,249 passes; pass ~1.04 ms (just over the 1 ms period). Ctrl: rest 273 (row-0 neighbours 121–369), threshold
   2199, readings over 60 s 257–289, 0 state changes; no key changed state. **The first-cell chatter is fixed.**
-  Pending: every key in the health checker, Vial, tide, E0 round trip.
+  User: every key, Vial and tide work. Pending: E0 round trip (stock A2.49 and back).
