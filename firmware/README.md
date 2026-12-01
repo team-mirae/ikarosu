@@ -5,8 +5,9 @@ behaviour specs in [docs/spec/](../docs/spec/README.md) (REENGINEER.md, Phase 3)
 current build yet: `scripts/build.sh`, `recovery/` and `patches/` are untouched, and nothing here has been
 flashed. Hardware rules (CLAUDE.md, CAUTION.md) apply before any image from this tree goes near a keyboard.
 
-Step 1 (this state): the platform foundation. The image boots, sets up the clock tree, creates the three
-tasks and queues, and idles. It has no USB, scan, keys, LEDs logic or EEPROM service yet.
+State: every module of the specs is implemented (platform, scan + calibration, keys, USB, Vial, hybrid), the
+settings-record writer runs, a build can be bound to one keyboard, and bound builds are packed into a `.hfb`
+that the ikarosu CLI accepts. Host-tested only: nothing from this tree has run on a keyboard.
 
 ## Layout
 
@@ -31,8 +32,15 @@ tasks and queues, and idles. It has no USB, scan, keys, LEDs logic or EEPROM ser
 | `core/main.c` | platform init, LEDs off, tasks, scheduler |
 | `core/rtos_hooks.c` | idle (WFI), stack overflow (reset), malloc-failed (counts) |
 | `third_party/FreeRTOS-Kernel` | submodule, V11.3.3 (MIT); port `portable/GCC/ARM_CM0`, unmodified |
-| `third_party/tinyusb` | submodule, 0.21.0 (MIT); not compiled yet |
-| `tools/` | `fw_size.py` (budget lines), `check_ramcode.py` + `ramcode_allow.txt` (RAM-code rule), `elf32.py` |
+| `third_party/tinyusb` | submodule, 0.21.0 (MIT): device stack, FSDEV driver |
+| `scan/` | EC scan, calibration, the settings record (ec-scan.md, calibration.md, eeprom.md) |
+| `keys/`, `usb/`, `vial/` | key processing, LEDs, presence chord; USB, PFU vendor channel, tide; Vial (keys.md, usb.md, vial.md) |
+| `hybrid/hybrid_link.c/.h` | the radio link at the wire level: SPI byte protocol, packets, queue, notifications, control requests, attention back-off (hybrid.md 5); pure, host-tested |
+| `hybrid/hybrid_logic.c/.h` | battery level and report rule, power button (ON, soft-OFF, STOP ticks), LED overrides and period (hybrid.md 6, 8-10, 12); pure |
+| `hybrid/hybrid_hw.c/.h` | pins, SPI1 slave + its IRQ (priority 0), attention pulse (500 µs on TIM2's count), clock switch, wake IRQs, STOP with LPTIM1 (priority 3) |
+| `hybrid/hybrid_task.c` | scan-task hooks (power service, sleep, power-off, soft-OFF, STOP), link service, output selection and Bluetooth keys (`keys/output.h`), `settings_save_service` (main) |
+| `hybrid/settings_writer.c/.h` | settings-record save, 500 ms deferred, word by word (eeprom.md "Save"); main only; pure with injected EEPROM I/O |
+| `tools/` | `fw_size.py` (budget lines), `check_ramcode.py` + `ramcode_allow.txt` (RAM-code rule), `elf32.py`, `unit_identity.py` (unit file -> build identity), `pack_hfb.py` (`.hfb` packer) |
 | `tests/run_tests.py` | host tests (below) |
 | `QUESTIONS.md` | spec gaps and the readings chosen |
 
@@ -40,10 +48,34 @@ tasks and queues, and idles. It has no USB, scan, keys, LEDs logic or EEPROM ser
 
 ```sh
 git submodule update --init firmware/third_party/FreeRTOS-Kernel firmware/third_party/tinyusb
-firmware/build.sh                          # main variant (report queue 12)
+firmware/build.sh                          # main variant (report queue 12), not bound to a keyboard
 IKAROSU_VARIANT=recovery firmware/build.sh # recovery variant (report queue 16)
 python3 firmware/tests/run_tests.py
 ```
+
+### A bound image for one keyboard
+
+```sh
+IKAROSU_UNIT=local/test-keyboard.json firmware/build.sh
+cli/target/release/ikarosu check firmware/build/ikarosu-fw-main-PD-KB820WS-bound.hfb --require-bound
+```
+
+`IKAROSU_UNIT` names a unit file (relative to the repository root, gitignored `local/`): `type_number`,
+`revision`, `serial`, and optionally `usb_identity_override` (`vid`, `pid`, `bcd`, `country`, `manufacturer`,
+`product`, all or none; docs/usb-identity.md). `tools/unit_identity.py` reads it on the host and writes a CMake
+initial cache into `firmware/build/`; `usb/module.cmake` turns that into `build/generated/ikarosu_unit.h` (PFU
+`0x02` reply and the manifest). The serial stays in `firmware/build/` (gitignored): it is never printed and never
+part of a file name. Units marked `"stable_only": true` (production keyboards) are refused.
+
+Outputs: bound `ikarosu-fw-<variant>-<type>-bound.bin` and, when `vendor/HHKB820_FW_JP_A249.hfb` is present,
+`ikarosu-fw-<variant>-<type>-bound.hfb` (`-override-bound` with an identity override). Without a unit file the
+build warns that the image is not bound, writes `ikarosu-fw-<variant>-unbound.bin` and packs no `.hfb`.
+
+`tools/pack_hfb.py` takes PFU's official A2.49 (SHA-256 checked), replaces Bank 2 (padded with `FF`), stamps the
+container version A2.50, recomputes the inner (Bank 2) and outer CRC-16/MCRF4XX, then re-checks the result with
+the CLI's rules and deletes it on any failure (QUESTIONS.md H16). `ikarosu check <file>` runs the CLI's own
+container checks on a file without touching a keyboard. Installing is `ikarosu flash` (docs/cli.md), only on the
+test keyboard, with the user's OK and the checks of CAUTION.md and CLAUDE.md.
 
 `build.sh` runs CMake + Ninja in the `ikarosu-toolchain` Docker image (arm-none-eabi-gcc 14.2), mounting only
 `firmware/`. Flags: `-mcpu=cortex-m0plus -mthumb -Os -ffunction-sections -fdata-sections -flto`, linked with
@@ -54,14 +86,14 @@ identity string is the ikarosu checkout's commit date and short hash (`IKAROSU_V
 Output: `firmware/build/ikarosu-fw.elf`, `.bin`, `.map`. Every build prints:
 
 ```
-RAM code: 2 functions (platform_reboot, platform_erase_bank2_vector_page), no calls into flash outside the allow-list
-Bank 2: 4976 of 65536 bytes used, 60560 free
-RAM: 6496 of 20480 bytes static (.data+RAM code 272, .bss 6224), main stack 13984 bytes (reserve 2048)
+RAM code: 4 functions (scan_pass_cells, scan_decide, platform_reboot, platform_erase_bank2_vector_page), no calls into flash outside the allow-list
+Bank 2: 43788 of 65536 bytes used, 21748 free
+RAM: 12828 of 20480 bytes static (.data+RAM code 1232, .bss 11596), main stack 7652 bytes (reserve 2048)
 ```
 
-The build fails if the image exceeds Bank 2, if less than 2,048 B of RAM remain for the main stack, if the
-identity string isn't there exactly once, or if RAM code calls flash code outside the allow-list. No `.hfb` is
-packed (the packer belongs to the dmk tree; packing comes with the first flashable step).
+(main; recovery: 32,904 B of Bank 2, 10,744 B RAM.) The build fails if the image exceeds Bank 2, if less than
+2,048 B of RAM remain for the main stack, if the identity string isn't there exactly once, or if RAM code calls
+flash code outside the allow-list.
 
 ## Tests
 
@@ -74,25 +106,39 @@ packed (the packer belongs to the dmk tree; packing comes with the first flashab
   and the SW6 path end to end on the model: boot-flag byte, page erase, locks, reset (test vector 7).
 - Image checks on `build/ikarosu-fw.elf/.bin`: vector table (SP, reset vector, packer rule, reserved slots 0,
   RTOS handlers, module slots, everything else the default handler), identity string, section placement
-  against platform.md's memory map, the RAM-code rule, no heap.
+  against platform.md's memory map, the RAM-code rule, no heap; the hybrid handlers, and the settings writer
+  present in main only.
+- `tests/host_scan_test.c` (scan), `tests/test_kuv.py` (keys/usb/vial; its own runner).
+- `tests/host_hybrid_test.c`, main and recovery, ASan/UBSan: hybrid.md 15 vectors 1-19 against a simulated SPI
+  master with the slave's transmit buffer and shift register (marker, polls, follow-ups, notifications, queue
+  overflow, discarded events, consumer map, a reply cut short, back-off); battery levels and the 3-sample rule;
+  the button in ON, soft-OFF and STOP ticks (vectors 22-24, 26); LED overrides and periods; the settings writer
+  (eeprom.md vector 4, CRCs 0x1555/0x3137, skipped equal words, >= 1 ms gaps, injected write failures and their
+  500 ms retry, the writable check); and `hybrid_task.c` itself with a simulated radio and fakes for the
+  hardware, scan module and pipeline: automatic selection, profile keys, pairing, output toggle and selection,
+  power-source changes, power-off to soft-OFF and wake, STOP and its retry, USB during a battery power-off,
+  critical battery to deep OFF, silent radio, sleep (vectors 3-5, 10-15, 20-21, 25-27). Recovery: the record is
+  never written.
+- `tests/test_pack_identity.py`: unit-file validation, the CMake cache and the header `usb/module.cmake`
+  generates from it (host cmake), output names; packer rule and CRCs; with `vendor/` present, a packed container
+  passes `ikarosu check` and damaged ones (Bank 2 byte, nRF byte, size) fail it.
 
 ## Implemented, stubbed, missing
 
-Implemented: reset sequence, vector table, default handler (reset), clock tree, SW6 recovery, reboot,
-EEPROM byte write, PD2 high, DIP pull-ups, every IRQ priority written at boot, LEDs off, FreeRTOS configuration,
-task/queue creation in tasks.md order, RTOS hooks.
+Implemented: the platform (reset sequence, vector table, clock tree, SW6, reboot, EEPROM byte write, PD2, IRQ
+priorities, FreeRTOS, tasks and queues), scan and calibration, keys, LEDs, presence chord, USB and the PFU channel
+(E0 handoff, tide), Vial, and the hybrid module: power source and the 4/32 MHz clock switch, the radio link
+(SPI1 slave mode 3, reply marker, commands, notifications, 8-byte packets, queue with overflow resync, a true
+500 µs attention pulse), Bluetooth profiles and pairing keys, output selection, battery levels and critical
+battery, the power button, no automatic sleep, sleep (critical battery, or matrix wake from an old record),
+power-off, USB soft-OFF, STOP with LPTIM1, LED overrides, explicit SPI1/LPTIM1 priorities; the settings-record
+writer (main); unit binding and `.hfb` packing.
 
-Stubbed (weak, replaced by the module that defines the strong symbol):
+Stubbed: none left in the image (every vector slot has its module's handler). Weak defaults remain only for
+builds without a module and for the host tests: `keys/output_weak.c` (no hybrid), `keys/settings_weak.c` (the
+recovery variant keeps the no-op `settings_save_service`), `scan_hook_usb_idle` (defined by usb/).
 
-| Stub | Owner spec |
-|---|---|
-| `usb_task`, `key_task`, `scan_task`: block forever on their notification | usb.md, keys.md, ec-scan.md/hybrid.md |
-| `usb_device_init`, `report_state_clear`: no-ops | usb.md, keys.md |
-| `platform_matrix_hw_init`: no-op | ec-scan.md, calibration.md, eeprom.md |
-| `EXTI4_15_IRQHandler`, `LPTIM1_IRQHandler`, `TIM2_IRQHandler`, `SPI1_IRQHandler`, `USB_IRQHandler`: aliases of the default handler (reset); the IRQs are never enabled | hybrid.md, ec-scan.md, usb.md |
-
-Missing: the battery clock tree and core-clock switch (hybrid.md), E0 handoff (eeprom.md), everything
-behind the stubs, `.hfb` packing.
+Missing: nothing from the specs. Open items are in QUESTIONS.md (hybrid: H1-H17) and need hardware.
 
 ## Interfaces for the next modules
 
@@ -134,3 +180,9 @@ RM0376 (STM32L0x2 reference manual) for every register address and bit, the ARMv
 Manual for the core registers and the BL encoding, and the FreeRTOS-Kernel V11.3.3 sources (the ARM_CM0 port's
 handler names and weak functions). No ST or CMSIS header or SVD file was used; the register header is
 hand-written. FreeRTOS and TinyUSB are credited in CREDITS.md.
+
+Hybrid module: written from docs/spec/hybrid.md (with eeprom.md, ec-scan.md, platform.md, tasks.md, keys.md,
+indicators.md), this tree's own code, `cli/src/hfb.rs` and docs/cli.md, stable.md, CAUTION.md and the hardware log
+for the container, RM0376 and the ARMv6-M ARM. The radio-link protocol was worked out by l3tnun (hhkb_hybrid, MIT)
+and adapted by dmk; both are credited in CREDITS.md. The packer was written from the CLI's container checks, not
+from dmk's packer.

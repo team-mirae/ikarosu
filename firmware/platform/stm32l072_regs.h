@@ -886,4 +886,19 @@ typedef struct {
 #define RNG_SR_CEIS           (1u << 5)
 #define RNG_SR_SEIS           (1u << 6)
 
+/* ------------------------------------------------------------------------------------------------ */
+/* DBGMCU (RM0376 section 27.9.2) and the core's debug halting status register (ARMv6-M ARM C1.6.3). Added by the
+ * hybrid implementer for the STOP entry (hybrid.md 9.1 step 5). DBGMCU needs RCC_APB2ENR.DBGEN. */
+
+#define DBGMCU_BASE           0x40015800u
+#define DBGMCU_CR             REG32(DBGMCU_BASE + 0x04u)
+#define DBGMCU_CR_DBG_SLEEP   (1u << 0)
+#define DBGMCU_CR_DBG_STOP    (1u << 1)
+#define DBGMCU_CR_DBG_STANDBY (1u << 2)
+#define CORE_DHCSR            REG32(0xE000EDF0u)
+#define CORE_DHCSR_C_DEBUGEN  (1u << 0)
+
+/* EXTI line of LPTIM1's wakeup (RM0376 table "EXTI lines"). */
+#define EXTI_LINE_LPTIM1      29u
+
 #endif /* STM32L072_REGS_H */

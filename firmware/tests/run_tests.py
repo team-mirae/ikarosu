@@ -5,6 +5,10 @@
    vectors, HCLK from RCC, the clock-tree register sequence, the SW6 recovery path and page erase.
 2. Checks on the built image (run firmware/build.sh first): vector table layout, the packer's acceptance
    rule, the identity string, section placement against docs/spec/platform.md's memory map, the RAM-code rule.
+3. Hybrid host tests (tests/host_hybrid_test.c, both variants) and hybrid image checks.
+4. The keys/usb/vial suite (tests/test_kuv.py) and the unit identity / .hfb packer suite
+   (tests/test_pack_identity.py, which runs `ikarosu check` on a packed container when vendor/ has the official
+   file).
 
 Usage: python3 firmware/tests/run_tests.py [path/to/ikarosu-fw.elf]
 """
@@ -71,6 +75,45 @@ def host_scan_tests():
         r = subprocess.run([exe], capture_output=True, text=True)
         print(r.stdout.rstrip())
         check(r.returncode == 0, "host scan tests failed")
+
+
+def host_hybrid_tests():
+    """Hybrid module (hybrid/): radio link vectors, state machines, settings writer, hybrid_task.c with a
+    simulated radio; main and recovery."""
+    cc = os.environ.get("CC", "cc")
+    for variant in ("main", "recovery"):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(tmp, f"host_hybrid_test_{variant}")
+            srcs = ["tests/host_hybrid_test.c", "hybrid/hybrid_link.c", "hybrid/hybrid_logic.c",
+                    "hybrid/hybrid_task.c", "scan/settings_record.c"]
+            if variant == "main":
+                srcs.append("hybrid/settings_writer.c")
+            define = "-DIKAROSU_VARIANT_MAIN=1" if variant == "main" else "-DIKAROSU_VARIANT_RECOVERY=1"
+            cmd = [cc, "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                   "-fno-sanitize-recover=undefined", "-DHYBRID_HOST", "-DPLATFORM_HOST_MODEL", define,
+                   "-Itests/hybrid_host", "-Ihybrid", "-Ikeys", "-Iscan", "-Iusb", "-Iplatform", *srcs, "-o", exe]
+            r = subprocess.run(cmd, cwd=FW, capture_output=True, text=True)
+            if r.returncode:
+                print(r.stdout + r.stderr)
+                check(False, f"host hybrid tests ({variant}): compile failed")
+                continue
+            r = subprocess.run([exe], capture_output=True, text=True)
+            print(r.stdout.rstrip())
+            check(r.returncode == 0, f"host hybrid tests ({variant}) failed")
+
+
+def hybrid_image_tests(elf):
+    """hybrid.md: the module's handlers are in the image; the settings-record writer only in main."""
+    spi = elf.symbol("SPI1_IRQHandler")
+    if not spi or spi["bind"] == STB_WEAK:
+        return
+    for name in ("EXTI4_15_IRQHandler", "LPTIM1_IRQHandler"):
+        s = elf.symbol(name)
+        check(s and s["bind"] != STB_WEAK, f"{name} defined by the hybrid module")
+    main_variant = elf.symbol("VIAL_DEFINITION") is not None
+    writer = elf.symbol("s_writer") is not None
+    check(writer == main_variant, f"settings-record writer present only in main (main={main_variant}, writer={writer})")
+    print(f"hybrid image checks ({'main' if main_variant else 'recovery'}): handlers, writer {'in' if writer else 'absent'}")
 
 
 def scan_image_tests(elf, data):
@@ -181,6 +224,7 @@ def image_tests(elf_path):
     check(not any(s["name"] in ("malloc", "_sbrk", "pvPortMalloc") for s in elf.symbols), "no heap linked")
 
     scan_image_tests(elf, data)
+    hybrid_image_tests(elf)
 
     # --- RAM-code rule (test vector 5) ---
     check(check_ramcode.main(elf_path) == 0, "RAM code calls flash code outside the allow-list")
@@ -190,11 +234,16 @@ def main():
     elf_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(FW, "build", "ikarosu-fw.elf")
     host_c_tests()
     host_scan_tests()
+    host_hybrid_tests()
     image_tests(elf_path)
     # keys/usb/vial suite (its own runner: per-variant C harness, ported recovery tests, image checks)
     import subprocess
     if subprocess.run([sys.executable, os.path.join(FW, "tests", "test_kuv.py"), os.path.dirname(elf_path)]).returncode:
         failures.append("keys/usb/vial suite")
+    # unit identity (K3) and the .hfb packer against the CLI's container checks
+    bin_path = os.path.splitext(elf_path)[0] + ".bin"
+    if subprocess.run([sys.executable, os.path.join(FW, "tests", "test_pack_identity.py"), bin_path]).returncode:
+        failures.append("pack/identity suite")
     if failures:
         print(f"{len(failures)} failure(s)")
         return 1

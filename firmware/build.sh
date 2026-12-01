@@ -1,9 +1,24 @@
 #!/usr/bin/env bash
 # Build the clean-room firmware (firmware/) in the ikarosu-toolchain Docker image.
-# Output: firmware/build/ikarosu-fw.elf and .bin. IKAROSU_VARIANT=main (default) or recovery.
+#
+#   firmware/build.sh                                            # main, not bound to a keyboard (warning)
+#   IKAROSU_VARIANT=recovery firmware/build.sh
+#   IKAROSU_UNIT=local/test-keyboard.json firmware/build.sh     # bound to that unit, packed into a .hfb
+#
+# IKAROSU_UNIT: a unit file (relative to the repository root, or absolute) with type_number, revision, serial and
+# optionally usb_identity_override (firmware/tools/unit_identity.py). It is read on the host; its values reach
+# build/generated/ikarosu_unit.h (gitignored) through a CMake initial-cache file in build/. The serial is never
+# printed and never part of a file name.
+#
+# Output (firmware/build/): ikarosu-fw.elf/.bin/.map, plus
+#   bound:   ikarosu-fw-<variant>-<type>-bound.bin and, with vendor/HHKB820_FW_JP_A249.hfb, ...-bound.hfb
+#   unbound: ikarosu-fw-<variant>-unbound.bin (no .hfb: an unbound image can't be installed with ikarosu flash)
 set -euo pipefail
 FW="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$FW/.." && pwd)"
 VARIANT="${IKAROSU_VARIANT:-main}"
+UNIT="${IKAROSU_UNIT:-}"
+OFFICIAL="$ROOT/vendor/HHKB820_FW_JP_A249.hfb"
 
 # Identity version (platform.md, Image identity): commit date and short hash, or yy.mm.dd-dev.
 if VERSION="$(git -C "$FW" log -1 --format=%cd --date=format:%y.%m.%d 2>/dev/null)-$(git -C "$FW" rev-parse --short=7 HEAD 2>/dev/null)"; then
@@ -18,14 +33,37 @@ for m in FreeRTOS-Kernel tinyusb; do
     echo "third_party/$m missing: git submodule update --init firmware/third_party/$m" >&2; exit 1; }
 done
 
+rm -rf "$FW/build"
+mkdir -p "$FW/build"
+if [[ -n "$UNIT" ]]; then
+  [[ "$UNIT" = /* ]] || UNIT="$ROOT/$UNIT"
+  python3 "$FW/tools/unit_identity.py" "$UNIT" --cmake "$FW/build/unit.cmake" --name-file "$FW/build/unit.name" \
+    --variant "$VARIANT"
+  NAME="$(cat "$FW/build/unit.name")"
+else
+  echo "warning: IKAROSU_UNIT not set: this image is NOT bound to a keyboard (blank PFU 0x02 identity and manifest)." >&2
+  echo "warning: ikarosu flash refuses unbound images; no .hfb is packed. Set IKAROSU_UNIT=local/<unit>.json." >&2
+  echo "# no unit: blank identity" > "$FW/build/unit.cmake"
+  NAME="ikarosu-fw-$VARIANT-unbound"
+fi
+
 echo "version: $VERSION, variant: $VARIANT"
 docker run --rm -e VERSION="$VERSION" -e VARIANT="$VARIANT" -v "$FW":/fw -w /fw ikarosu-toolchain bash -c '
   set -euo pipefail
-  rm -rf build
-  cmake -G Ninja -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake \
+  cmake -G Ninja -S . -B build -C build/unit.cmake -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake \
         -DIKAROSU_VERSION="$VERSION" -DIKAROSU_VARIANT="$VARIANT" >/dev/null
   cmake --build build 2>&1 | grep -vE "^\[[0-9]+/[0-9]+\] (Building|Linking)" || true
   test -f build/ikarosu-fw.bin
   arm-none-eabi-size build/ikarosu-fw.elf
 '
-ls -l "$FW/build/ikarosu-fw.elf" "$FW/build/ikarosu-fw.bin"
+cp "$FW/build/ikarosu-fw.bin" "$FW/build/$NAME.bin"
+ls -l "$FW/build/ikarosu-fw.elf" "$FW/build/$NAME.bin"
+
+if [[ -n "$UNIT" ]]; then
+  if [[ -f "$OFFICIAL" ]]; then
+    python3 "$FW/tools/pack_hfb.py" --bank2 "$FW/build/ikarosu-fw.bin" --official "$OFFICIAL" \
+      --out "$FW/build/$NAME.hfb" --require-bound
+  else
+    echo "warning: $OFFICIAL not found: no .hfb packed (the nRF section comes from PFU's official file)" >&2
+  fi
+fi

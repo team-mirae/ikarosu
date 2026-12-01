@@ -127,6 +127,7 @@ S11. **Factory table reads** happen at each key's 16th valid sample, from the RA
 S12. **Settings record writer** (main variant, 500 ms deferred, word writes in the USB task) is not implemented
     here: `settings_record_build`, `settings_record_writable` and `settings_record_set_last_profile` are the
     pieces for the module that owns it (hybrid/USB). The snapshot under a critical section is the writer's.
+    **Done** in hybrid/settings_writer.c (H8).
 
 S13. **Scan rate index 0 = 20 ms** (divider 2) and honouring stored scan rate / oversampling from an old record
     are kept for equivalence (ec-scan.md questions 5 and 6, "Later").
@@ -153,6 +154,7 @@ K3. **Unit identity for the PFU 0x02 reply and the manifest.** The recovery buil
     `tools/kbid.py --check` / the PFU tool will not recognise the unit. **Needed before any flash:** build.sh must
     read the unit file and pass `-DIKAROSU_UNIT_*` (never commit the generated header). The USB identity override
     (usb.md 2) is the same mechanism: `-DIKAROSU_HID_VID/PID/BCD/COUNTRY/MANUFACTURER/PRODUCT` (all or none).
+    **Done:** `IKAROSU_UNIT=local/<unit>.json firmware/build.sh` (H15).
 
 K4. **Vial unlock race (fix, our own code).** In `ikarosu_vial.c` the chord's grant could fire inside the
     presence request made by Vial's unlock poll (presence_request polls first): the hook unlocked Vial, and then
@@ -183,6 +185,7 @@ K8. **Settings record.** `keys/settings_needs.h` declares what keys/usb need: `s
     which makes the only runtime change, or the main thread) defines it with `settings_record_build`,
     `settings_record_writable` and `eeprom_word_write` (`usb/eeprom_word.h`). The 1 ms delay between words means
     the writer can't run inline in one USB pass: one word per pass (passes are <= 2 ms apart) meets it.
+    **Done** by the hybrid module (hybrid_task.c defines `settings_save_service`, main only; H8).
 
 K9. **E0 reset path.** The handoff masks interrupts, writes the three words with the stock sequence (no error
     check) and resets with `platform_reset()` (flash code). Bank 2 is not erased and program memory is never
@@ -208,3 +211,88 @@ K14. **Default unit identity in tests.** Host tests use type PD-KB820BS, revisio
 
 K15. **`firmware/tests/test_kuv.py`** is a separate runner (keys/usb/vial); `tests/run_tests.py` was not edited.
     Hook it in (one call) when convenient.
+
+## hybrid (hybrid.md; eeprom.md settings-record save; K3 unit identity; .hfb packing)
+
+By the hybrid implementer, 2026-12-01. Numbered H1, H2, ...
+
+H1. **Who runs the power-off procedure.** hybrid.md 8.3 lets the key task and the matrix task both run it. Here the
+    key task (0x7E0B, 0x7E0C without matrix wake) only claims it atomically (orange LED on at once); the scan task
+    carries it out at its next pass (<= 1 ms on USB power, <= 11 ms on battery). Only the scan task ever waits on
+    the link for long, and the matrix stops scanning during the procedure. Profile requests and the output toggle
+    (with its 40 ms drain) run in the caller's task, as specified.
+
+H2. **Attention pulse** (hybrid.md 15 Q8/Q9): a true 500 µs, timed by TIM2's 4 MHz count (2,001 counts), at either
+    core clock (deliberate difference, as the spec says). Still a busy wait in the calling task (Q9 kept as is), but
+    outside any critical section: the rate-limit decision is taken under PRIMASK, so two tasks never pulse inside the
+    5 ms / 100 ms limit, and the SPI interrupt stays free to answer the poll the pulse provokes.
+
+H3. **Clock switch sequence.** Own code (hybrid_hw.c), not `platform_clock_init_usb_tree()`, which would also start
+    HSI48, CRS and the USB clock that the USB task owns on the way back. Order, in one PRIMASK section with the scan
+    module's prepare/finish hooks: flash latency 1, HSI16 on, SYSCLK = HSI16, PLL off, HSI16 /4 on (battery) or off
+    (USB), PLL x4 /4 (4 MHz, VCO 16 MHz) or x4 /2 (32 MHz), PLL on, SYSCLK = PLL; on battery then latency 0 and MSI
+    off; `platform_core_clock_hz`, `vPortSetupTimerInterrupt()`. VOS stays range 1 (no spec asks for a change).
+    Check on hardware: USB re-enumerates after battery -> USB.
+
+H4. **Pins the spec leaves open:** the SPI1 pins' pull-up/down are left as found; PC13 is set to input mode (its
+    pull untouched: "no pull set by firmware"; GPIOC resets to analog, which reads 0 = USB); PB6 low speed.
+
+H5. **STOP wake clock.** RCC_CFGR.STOPWUCK = 1 before STOP so the MCU wakes on HSI16 (hybrid.md 9.1 step 7 "run from
+    HSI16"; RM0376 would wake on MSI otherwise, which step 7 just turned off). The saved CFGR is restored at exit.
+
+H6. **STOP hold timing** (9.3): after a wake with the button down, the loop polls LPTIM1_CNT (read twice until
+    equal, asynchronous clock) without entering STOP until the button is released or the orange warning ends; then
+    STOP cycles again (also while waiting for the release after the warning). Tick deltas are taken modulo 501.
+    The same state machine as soft-OFF (`hyb_offbtn_*`) with 289 / 2890 / 867 ticks.
+
+H7. **Soft-OFF -> unplug -> STOP:** the scan task waits 10 ms before STOP so the USB task tears its stack down
+    first (usb.md 9.3); STOP still turns USB off itself (9.1 step 6) if the USB clock is on. After a STOP wake the
+    USB task's teardown runs with USB/CRS clocks already gated (writes ignored by the hardware). Check on hardware.
+
+H8. **Settings writer details.** The 1 ms after each written word is enforced as >= 2 ticks between written words,
+    one word per USB pass; equal words are skipped without delay. A failed word write (error flags) leaves the word
+    as the hardware left it and retries 500 ms later. Gap: if a failure or power loss ever damages word 1 (the
+    version byte), the writable check (JIS magic, version != 2, curve bytes non-zero) refuses that record forever,
+    so the profile is never saved again (and the boot uses defaults). eeprom.md's "the next save rewrites it, since
+    the magic still matches" assumes the version survives. Question: allow a rewrite whenever the magic is JIS?
+    Cost: 342 B snapshot + 336 B image buffer of RAM (static, USB task).
+
+H9. **Power source -> USB without manual Bluetooth** (5.7 step 1): the released packets are queued and idle is
+    requested only if no control request is pending (the spec doesn't say "replace"; replacing could cut an
+    in-flight follow-up). Power-off (8.3 step 4) and sleep entry replace, as specified.
+
+H10. **Soft-OFF idle exchange** is non-blocking: while one runs, the OFF service runs every 1 ms (attention), else
+    every 50 ms; it's done when the request is gone, no reply is in progress and SPI isn't busy (no 1,500-pass
+    minimum: that is only in 8.3), or discarded after 3,000 ms. It repeats every 3,000 ms while OFF on USB power,
+    as specified, so the radio is pulsed every 3 s in soft-OFF. Intended?
+
+H11. **Sleep idle procedure** (8.2) is non-blocking too: idle requested at entry (replacing), repeated every
+    200 ms up to 6 times while a profile stays connected; the sleep wait drops to 5 ms while a request is pending.
+    In sleep, a release after >= 100 ms only wakes (no short action); a 2 s hold runs the long action.
+
+H12. **Battery sampling** starts 1 s after the scan task starts (first report about 3 s after reset, 6).
+
+H13. **Events discarded while a control request is pending** (5.3) report "sent" to the pipeline; only a consumer
+    usage outside the radio's map reports "not sent".
+
+H14. **`output_hybrid_powered()`** (indicators.md 4 rule 1 input) = not OFF; asleep counts as powered.
+
+H15. **Unit identity (K3) done:** `IKAROSU_UNIT=local/<unit>.json firmware/build.sh` reads the unit file on the
+    host (tools/unit_identity.py) and writes a CMake initial cache to `firmware/build/unit.cmake`; usb/module.cmake
+    (unchanged) turns it into `build/generated/ikarosu_unit.h`. Optional override: a `usb_identity_override` object
+    with vid, pid, bcd, country, manufacturer, product (all or none); the unit file's `usb` block (scan data) is
+    ignored. Units with `"stable_only": true` are refused (production keyboards get stable builds only). Without a
+    unit file the build warns, names the output `ikarosu-fw-<variant>-unbound.bin` and packs no `.hfb` (the CLI
+    refuses unbound images anyway). Bound: `ikarosu-fw-<variant>-<type>-bound.{bin,hfb}`; the serial is never in a
+    name, never printed, never outside `firmware/build/`.
+
+H16. **Container.** Fully determined from cli/src/hfb.rs and docs/cli.md: Bank 2 replaced (FF padding), inner CRC
+    over Bank 2, outer over [2..], everything else from the official A2.49 (SHA-256 checked). One choice: the footer
+    version is stamped A2.50 (`0A 02 05 00`), as the hardware-proven dmk packer did (hardware-log 2026-11-27), so
+    PFU's own tool accepts the file on a stock keyboard; `ikarosu flash` ignores it. What the CLI can't tell: whether
+    PFU's updater checks anything beyond the CRCs (the A2.50 file installed fine). The packer re-checks its output
+    with the CLI's rules and deletes it on any failure; `ikarosu check <file> [--require-bound]` (new, file only)
+    runs the CLI's own checks.
+
+H17. **Size.** The hybrid module adds about 10 KB to main with LTO inlining (main 43.8 KB of 64 KB). Fine for now;
+    the first place to trim if Bank 2 gets tight.

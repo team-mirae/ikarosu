@@ -1,0 +1,1252 @@
+/*
+ * Host tests for the hybrid module (firmware/hybrid), compiled with the host compiler, -DHYBRID_HOST and
+ * -DPLATFORM_HOST_MODEL, once per variant.
+ *
+ *  - The radio link at the wire level against a simulated SPI master with the STM32 slave's transmit buffer and
+ *    shift register (docs/spec/hybrid.md 15 vectors 1-19): framing, the reply marker, polls, follow-ups,
+ *    notifications, the queue and its overflow resync, discarded events, consumer map, attention back-off.
+ *  - The pure state machines: battery levels and the 3-sample rule, the power button (ON), the OFF button in ms
+ *    and LPTIM ticks (vectors 22-23), LED overrides and the refresh period (10).
+ *  - The settings-record writer (eeprom.md "Save" and vector 4) with injected EEPROM write failures.
+ *  - hybrid_task.c itself, with fakes for the hardware, the scan module, the report pipeline and the RTOS, and a
+ *    simulated radio: automatic selection, profile keys, output selection and toggle, power-source changes,
+ *    power-off to soft-OFF and wake, STOP entry, critical battery to deep OFF (vectors 3, 10-14, 20, 24-27).
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "app.h"
+#include "cm0plus.h"
+#include "eeprom_word.h"
+#include "hybrid_hw.h"
+#include "hybrid_link.h"
+#include "hybrid_logic.h"
+#include "indicators.h"
+#include "output.h"
+#include "platform.h"
+#include "scan.h"
+#include "settings_needs.h"
+#include "settings_record.h"
+#include "stm32l072_regs.h"
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+#include "settings_writer.h"
+#endif
+
+static int failures, checks;
+#define CHECK(cond, ...)                                \
+    do {                                                \
+        checks++;                                       \
+        if (!(cond)) {                                  \
+            failures++;                                 \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            printf(__VA_ARGS__);                        \
+            printf("\n");                               \
+        }                                               \
+    } while (0)
+
+/* ---- platform / core stubs -------------------------------------------------------------------------------- */
+
+volatile uint32_t platform_core_clock_hz = PLATFORM_CORE_CLOCK_USB_HZ;
+static uint32_t primask;
+void cpu_irq_disable(void) { primask = 1u; }
+void cpu_irq_enable(void) { primask = 0u; }
+uint32_t cpu_primask_get(void) { return primask; }
+void cpu_primask_set(uint32_t v) { primask = v & 1u; }
+void host_model_step(void) {}
+static uint8_t dummy_mem[4096];
+void *host_mem(uintptr_t a) { return &dummy_mem[a & 0xFFCu]; }
+
+static jmp_buf reset_jmp;
+static int reset_armed, resets;
+void platform_reset(void)
+{
+    resets++;
+    if (reset_armed) {
+        longjmp(reset_jmp, 1);
+    }
+    printf("unexpected platform_reset\n");
+    exit(2);
+}
+
+/* ---- simulated time and RTOS ------------------------------------------------------------------------------ */
+
+static uint32_t T;
+static int notified;
+TaskHandle_t scan_task_handle = (TaskHandle_t)1;
+static void radio_run(void);
+static uint32_t usb_plug_at; /* T at which USB power appears (0 = never) */
+static bool pin_bat;
+TickType_t xTaskGetTickCount(void) { return T; }
+void vTaskDelay(TickType_t t)
+{
+    T += t;
+    if (usb_plug_at && T >= usb_plug_at) {
+        pin_bat = false;
+        usb_plug_at = 0;
+    }
+    radio_run();
+}
+uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t t)
+{
+    (void)clear;
+    if (notified) {
+        notified = 0;
+        T += 1u;
+        radio_run();
+        return 1u;
+    }
+    T += t;
+    radio_run();
+    return 0u;
+}
+BaseType_t xTaskNotifyGive(TaskHandle_t h)
+{
+    (void)h;
+    notified = 1;
+    return pdTRUE;
+}
+void host_critical_enter(void) {}
+void host_critical_exit(void) {}
+
+/* ---- simulated SPI slave (STM32 transmit buffer + shift register) and master exchanges ------------------- */
+
+static uint8_t txbuf, shift;
+static bool txfull, txeie;
+
+static void spi_reset(void)
+{
+    txbuf = 0u;
+    txfull = true; /* primed with 0x00 */
+    shift = 0u;
+    txeie = false;
+}
+
+static void isr_tx(void)
+{
+    if (txeie && !txfull) {
+        bool last;
+        txbuf = link_tx_next(&g_link, &last);
+        txfull = true;
+        if (last) {
+            txeie = false;
+        }
+    }
+}
+
+static uint8_t spi_byte(uint8_t mosi)
+{
+    if (txfull) { /* frame start: the buffer moves into the shift register */
+        shift = txbuf;
+        txfull = false;
+    }
+    isr_tx();
+    uint8_t miso = shift;
+    if (link_rx(&g_link, mosi, T)) { /* RXNE */
+        txbuf = g_link.reply[0];
+        txfull = true;
+        txeie = true;
+    }
+    isr_tx();
+    return miso;
+}
+
+static void xfer(const uint8_t *mosi, unsigned n, uint8_t *miso)
+{
+    for (unsigned i = 0; i < n; i++) {
+        uint8_t b = spi_byte(mosi[i]);
+        if (miso) {
+            miso[i] = b;
+        }
+    }
+}
+
+static bool seq_eq(const uint8_t *a, const char *hex)
+{
+    unsigned v, i = 0;
+    int k;
+    while (sscanf(hex, "%2x%n", &v, &k) == 1) {
+        if (a[i++] != (uint8_t)v) {
+            return false;
+        }
+        hex += k;
+        while (*hex == ' ') {
+            hex++;
+        }
+    }
+    return true;
+}
+
+static void poll(uint8_t out[10])
+{
+    static const uint8_t cmd[10] = {0x02};
+    xfer(cmd, 10, out);
+}
+
+static void dump(const char *what, const uint8_t *p, unsigned n)
+{
+    printf("  %s:", what);
+    for (unsigned i = 0; i < n; i++) {
+        printf(" %02X", p[i]);
+    }
+    printf("\n");
+}
+
+/* ---- the simulated radio (for the task tests) -------------------------------------------------------------- */
+
+static struct {
+    bool alive;
+    bool hello_done;
+    bool connect_on_select;
+    bool disconnect_on_idle;
+    int connected;
+    int selects, pairs, idles, batteries;
+    uint8_t last_select, last_pair, last_battery;
+    uint8_t log[256][8];
+    int nlog;
+} R;
+static int attn_pending, attn_count;
+
+static void radio_notify(uint8_t v)
+{
+    uint8_t c[2] = {0x83, v};
+    xfer(c, 2, NULL);
+}
+
+static void radio_run(void)
+{
+    if (!R.alive) {
+        return;
+    }
+    if (!R.hello_done) {
+        uint8_t c[3] = {0x01, 0, 0};
+        xfer(c, 3, NULL);
+        R.hello_done = true;
+    }
+    if (!attn_pending) {
+        return;
+    }
+    attn_pending = 0;
+    for (int k = 0; k < 32; k++) {
+        uint8_t out[10];
+        poll(out);
+        uint8_t *p = &out[2];
+        if (p[0] == 0x10) {
+            uint8_t c[3] = {0x06, 0, 0}, o[3];
+            xfer(c, 3, o);
+            R.selects++;
+            R.last_select = o[2];
+            if (R.connect_on_select) {
+                R.connected = o[2];
+                radio_notify((uint8_t)((o[2] << 4) | 3u));
+            }
+        } else if (p[0] == 0x40) {
+            uint8_t c[4] = {0x03, 0, 0, 0}, o[4];
+            xfer(c, 4, o);
+            if (o[2] == 0x01) {
+                R.pairs++;
+                R.last_pair = o[3];
+                radio_notify(0x02); /* advertising */
+                R.connected = -1;
+            } else if (o[2] == 0x10) {
+                R.idles++;
+                if (R.connected >= 0 && R.disconnect_on_idle) {
+                    R.connected = -1;
+                    radio_notify(0x01);
+                }
+            }
+        } else if (p[0] == 0x80) {
+            uint8_t c[3] = {0x05, 0, 0}, o[3];
+            xfer(c, 3, o);
+            R.batteries++;
+            R.last_battery = o[2];
+        } else if (R.nlog < 256) {
+            memcpy(R.log[R.nlog++], p, 8);
+        }
+        if (!link_has_work(&g_link)) {
+            break;
+        }
+    }
+}
+
+/* ---- hardware fakes (hybrid_hw.h) -------------------------------------------------------------------------- */
+
+static bool pin_btn, pin_pb9 = true, pin_pb8 = true, pin_pb7 = true;
+static int clock_switches;
+static bool clock_battery;
+volatile bool hyb_wake_armed;
+static int stop_calls;
+static bool stop_deep, stop_held, stop_result;
+
+void hyb_hw_init(void) { spi_reset(); }
+bool hyb_pin_battery(void) { return pin_bat; }
+bool hyb_pin_button(void) { return pin_btn; }
+uint8_t hyb_pin_level(void) { return hyb_battery_level(pin_bat, pin_pb9, pin_pb8, pin_pb7); }
+bool hyb_spi_busy(void) { return false; }
+void hyb_attention_pulse(void)
+{
+    attn_count++;
+    attn_pending = 1;
+}
+void hyb_clock_switch(bool battery)
+{
+    clock_switches++;
+    clock_battery = battery;
+    platform_core_clock_hz = battery ? 4000000u : 32000000u;
+}
+void hyb_wake_irqs(bool on) { hyb_wake_armed = on; }
+void hyb_link_reset(void)
+{
+    link_reset_after_stop(&g_link);
+    spi_reset();
+}
+void hyb_link_discard(void)
+{
+    g_link.req = LINK_REQ_NONE;
+    g_link.req_polled = false;
+    g_link.reply_active = false;
+    spi_reset();
+}
+bool hyb_stop(bool deep, bool held)
+{
+    stop_calls++;
+    stop_deep = deep;
+    stop_held = held;
+    link_reset_after_stop(&g_link);
+    spi_reset();
+    return stop_result;
+}
+
+/* ---- scan module fakes -------------------------------------------------------------------------------------- */
+
+static int timer_stops, timer_rearms, sensor_offs, sensor_ons, publishes;
+static bool sensor_off_all;
+uint16_t scan_live[5];
+void scan_timer_stop(void) { timer_stops++; }
+void scan_timer_rearm(void) { timer_rearms++; }
+void scan_sensor_off(bool all) { sensor_offs++; sensor_off_all = all; }
+void scan_sensor_on(void) { sensor_ons++; }
+void scan_publish_released(void) { publishes++; }
+bool scan_probe_pass(uint16_t s[5])
+{
+    memset(s, 0, 10);
+    return false;
+}
+bool scan_power_prepare_switch(void) { return true; }
+bool scan_power_finish_switch(bool b) { (void)b; return true; }
+uint32_t indicators_refresh(uint32_t now) { return now; }
+
+/* ---- report pipeline fake: Bluetooth diversion as usb.md 8.1 ------------------------------------------------ */
+
+static int usb_reports;
+bool report_keyboard(const kb_report_t *r)
+{
+    if (output_is_bluetooth()) {
+        return output_bluetooth_keyboard(r);
+    }
+    usb_reports++;
+    return true;
+}
+bool report_consumer(uint16_t u)
+{
+    if (output_is_bluetooth()) {
+        return output_bluetooth_consumer(u);
+    }
+    usb_reports++;
+    return true;
+}
+
+/* ---- EEPROM fake (settings record area) --------------------------------------------------------------------- */
+
+static uint8_t ee[SETTINGS_RECORD_SIZE];
+static int ee_writes, ee_fail_at = -1;
+static uint32_t ee_times[200];
+
+uint32_t eeprom_word_read(uint32_t addr)
+{
+    uint32_t o = addr - SETTINGS_RECORD_ADDR;
+    if (o + 4u > SETTINGS_RECORD_SIZE) {
+        return 0u;
+    }
+    return (uint32_t)ee[o] | ((uint32_t)ee[o + 1] << 8) | ((uint32_t)ee[o + 2] << 16) | ((uint32_t)ee[o + 3] << 24);
+}
+
+bool eeprom_word_write(uint32_t addr, uint32_t v)
+{
+    uint32_t o = addr - SETTINGS_RECORD_ADDR;
+    if (o + 4u > SETTINGS_RECORD_SIZE || (o & 3u)) {
+        return false;
+    }
+    if (eeprom_word_read(addr) == v) {
+        return true;
+    }
+    if (ee_writes < 200) {
+        ee_times[ee_writes] = T;
+    }
+    if (ee_writes++ == ee_fail_at) {
+        return false; /* error flags set, nothing stored */
+    }
+    ee[o] = (uint8_t)v;
+    ee[o + 1] = (uint8_t)(v >> 8);
+    ee[o + 2] = (uint8_t)(v >> 16);
+    ee[o + 3] = (uint8_t)(v >> 24);
+    return true;
+}
+
+/* ============================================================================================================ */
+/* 1. Radio link at the wire level                                                                              */
+/* ============================================================================================================ */
+
+static void link_fresh(void)
+{
+    link_init(&g_link);
+    spi_reset();
+}
+
+static void test_link(void)
+{
+    uint8_t o[16];
+
+    /* Vector 1: hello */
+    link_fresh();
+    xfer((const uint8_t[]){0x01, 0, 0}, 3, o);
+    CHECK(seq_eq(o, "00 AA E5") && g_link.hello, "v1 hello");
+
+    /* Vector 2: poll with nothing pending: the current keyboard packet, then 00 */
+    poll(o);
+    CHECK(seq_eq(o, "00 AA 01 00 00 00 00 00 00 00"), "v2 poll");
+    xfer((const uint8_t[]){0x00, 0x00}, 2, o);
+    CHECK(o[0] == 0 && o[1] == 0, "transmit register 00 after a reply");
+
+    /* Vector 16: battery before any report */
+    xfer((const uint8_t[]){0x05, 0, 0}, 3, o);
+    CHECK(seq_eq(o, "00 AA FF"), "v16 battery FF");
+
+    /* Vector 3 (link part): select pending -> poll 10, follow-up 06 -> slot */
+    CHECK(link_request_profile(&g_link, 0, false, 0), "select accepted");
+    CHECK(link_has_work(&g_link), "work pending");
+    poll(o);
+    CHECK(seq_eq(o, "00 AA 10 00 00 00 00 00 00 00") && g_link.req_polled, "v3 poll announces select");
+    xfer((const uint8_t[]){0x06, 0, 0}, 3, o);
+    CHECK(seq_eq(o, "00 AA 00") && g_link.req == LINK_REQ_NONE, "v3 select follow-up");
+    /* a select leaves two released packets queued */
+    poll(o);
+    CHECK(seq_eq(o, "00 AA 01 00 00 00 00 00 00 00"), "released keyboard queued");
+    poll(o);
+    CHECK(seq_eq(o, "00 AA 02 00 00 00 00 00 00 00"), "released consumer queued");
+    CHECK(g_link.q_count == 0, "queue drained");
+
+    /* Vector 4: LShift + A */
+    const uint8_t keys_a[6] = {0x04, 0, 0, 0, 0, 0};
+    link_queue_keyboard(&g_link, 0x02, keys_a);
+    poll(o);
+    CHECK(seq_eq(o, "00 AA 01 02 04 00 00 00 00 00"), "v4 LShift+A");
+    /* Vectors 5-8: consumer */
+    static const struct { uint16_t u; const char *pkt; } cv[] = {
+        {0x0E9, "00 AA 02 20 00 00 00 00 00 00"},
+        {0x0CD, "00 AA 02 00 00 10 00 00 00 00"},
+        {0x0B5, "00 AA 02 00 00 20 00 00 00 00"},
+        {0x221, "00 AA 02 00 20 00 00 00 00 00"},
+    };
+    for (unsigned i = 0; i < 4; i++) {
+        CHECK(link_queue_consumer(&g_link, cv[i].u), "consumer %03X queued", cv[i].u);
+        poll(o);
+        CHECK(seq_eq(o, cv[i].pkt), "v5-8 consumer %03X", cv[i].u);
+    }
+    /* every map entry round-trips; one bit at a time */
+    for (unsigned i = 0; i < 4; i++) {
+        for (unsigned b = 0; b < 8; b++) {
+            uint8_t by, bi;
+            uint16_t u = (uint16_t[4][8]){{0x06F, 0x070, 0x030, 0x0B7, 0x0E2, 0x0E9, 0x0EA, 0x0B8},
+                                          {0x087, 0x18A, 0x192, 0x088, 0x196, 0x221, 0x223, 0x224},
+                                          {0x225, 0x226, 0x227, 0x22A, 0x0CD, 0x0B5, 0x0B6, 0x153},
+                                          {0x154, 0x155, 0x206, 0x0B2, 0x0B3, 0x0B4, 0x003, 0x152}}[i][b];
+            CHECK(link_consumer_bit(u, &by, &bi) && by == i && bi == b, "map %03X", u);
+        }
+    }
+    /* Vector 9: usage not in the map */
+    uint8_t before = g_link.q_count;
+    CHECK(!link_queue_consumer(&g_link, 0x0E0) && g_link.q_count == before, "v9 unmapped usage dropped");
+    CHECK(link_queue_consumer(&g_link, 0) && g_link.q_count == before + 1, "consumer release queued");
+    poll(o);
+    CHECK(seq_eq(o, "00 AA 02 00 00 00 00 00 00 00"), "consumer release packet");
+
+    /* Vector 17: 9 key changes without polls -> keyboard then consumer state, queue empty after */
+    link_queue_consumer(&g_link, 0x0E9);
+    for (unsigned i = 0; i < 9; i++) {
+        uint8_t k[6] = {(uint8_t)(0x04 + i), 0, 0, 0, 0, 0};
+        link_queue_keyboard(&g_link, 0, k);
+    }
+    CHECK(g_link.q_count <= LINK_QUEUE_DEPTH, "queue bounded");
+    /* 1 consumer + 9 keyboard = 10 > 8: the overflow left [kb, consumer] + one more keyboard packet */
+    link_fresh();
+    xfer((const uint8_t[]){0x01, 0, 0}, 3, o);
+    for (unsigned i = 0; i < 9; i++) {
+        uint8_t k[6] = {(uint8_t)(0x04 + i), 0, 0, 0, 0, 0};
+        link_queue_keyboard(&g_link, 0, k);
+    }
+    CHECK(g_link.q_count == 2, "v17 overflow resync to two packets (%u)", g_link.q_count);
+    poll(o);
+    CHECK(seq_eq(o, "00 AA 01 00 0C 00 00 00 00 00"), "v17 first = current keyboard");
+    poll(o);
+    CHECK(seq_eq(o, "00 AA 02 00 00 00 00 00 00 00"), "v17 second = current consumer");
+    CHECK(g_link.q_count == 0, "v17 queue empty");
+
+    /* Vector 18: 03 without a polled pair/idle request -> no reply */
+    xfer((const uint8_t[]){0x03, 0, 0}, 3, o);
+    CHECK(o[0] == 0 && o[1] == 0 && o[2] == 0, "v18 no reply");
+    link_request_idle(&g_link, false);
+    xfer((const uint8_t[]){0x03, 0, 0}, 3, o);
+    CHECK(o[1] == 0 && g_link.req == LINK_REQ_IDLE, "03 before the poll: no reply, request kept");
+    xfer((const uint8_t[]){0x06, 0, 0}, 3, o);
+    CHECK(o[1] == 0, "06 for an idle request: no reply");
+    poll(o);
+    CHECK(o[2] == 0x40, "idle announced as 40");
+    xfer((const uint8_t[]){0x03, 0, 0, 0}, 4, o);
+    CHECK(seq_eq(o, "00 AA 10 00") && g_link.req == LINK_REQ_NONE, "v14 idle follow-up 10 00");
+
+    /* Vector 19: a key while a select is pending never reaches the radio */
+    CHECK(link_request_profile(&g_link, 1, false, 0), "select 1");
+    CHECK(!link_request_profile(&g_link, 2, false, 0), "second request refused while pending");
+    link_queue_keyboard(&g_link, 0, keys_a);
+    CHECK(g_link.q_count == 2 && g_link.kb[2] == 0, "v19 key discarded");
+    poll(o);
+    xfer((const uint8_t[]){0x06, 0, 0}, 3, o);
+    CHECK(o[2] == 1, "select 1 follow-up");
+    poll(o);
+    poll(o);
+    poll(o);
+    CHECK(seq_eq(o, "00 AA 01 00 00 00 00 00 00 00"), "v19 poll after completion: released");
+
+    /* Vector 11 (link part): pair connected profile 1 */
+    CHECK(link_request_profile(&g_link, 1, true, 0) && g_link.pairing, "pair 1, pairing on");
+    poll(o);
+    CHECK(o[2] == 0x40, "v11 poll 40");
+    xfer((const uint8_t[]){0x03, 0, 0, 0}, 4, o);
+    CHECK(seq_eq(o, "00 AA 01 01"), "v11 follow-up 01 01");
+
+    /* Vectors 12-13: notifications */
+    xfer((const uint8_t[]){0x83, 0x02}, 2, o);
+    CHECK(o[0] == 0 && o[1] == 0 && g_link.pairing && g_link.pairing_active && g_link.active_slot == LINK_NO_SLOT,
+          "v12 advertising");
+    link_report_battery(&g_link, 15);
+    poll(o);
+    xfer((const uint8_t[]){0x05, 0, 0}, 3, o);
+    CHECK(seq_eq(o, "00 AA 0F") && !g_link.batt_pending, "battery fetched");
+    T = 1000;
+    xfer((const uint8_t[]){0x83, 0x33}, 2, o);
+    CHECK(o[1] == 0 && g_link.active_slot == 3 && !g_link.pairing && g_link.link_wake && g_link.batt_pending,
+          "v13 connected 3, battery re-reported");
+    CHECK(link_display_active(&g_link, 1000) && g_link.display_slot == 3 && !link_display_active(&g_link, 4000),
+          "v13 profile display 3 s");
+    xfer((const uint8_t[]){0x83, 0x01}, 2, o);
+    CHECK(g_link.active_slot == LINK_NO_SLOT && g_link.disconnected && g_link.disconnected_since == 1000,
+          "disconnected");
+    xfer((const uint8_t[]){0x85, 0x33}, 2, o);
+    CHECK(g_link.active_slot == LINK_NO_SLOT, "0x85 value ignored");
+    xfer((const uint8_t[]){0x83, 0x43}, 2, o);
+    CHECK(g_link.active_slot == LINK_NO_SLOT, "slot 4 ignored");
+
+    /* Vector 15 (link part) */
+    link_fresh();
+    xfer((const uint8_t[]){0x01, 0, 0}, 3, o);
+    link_report_battery(&g_link, 5);
+    poll(o);
+    CHECK(o[2] == 0x80, "v15 poll 80");
+    xfer((const uint8_t[]){0x05, 0, 0}, 3, o);
+    CHECK(seq_eq(o, "00 AA 05"), "v15 battery 05");
+
+    /* A reply cut short continues in the next exchange; its command byte is ignored */
+    poll(o); /* full */
+    xfer((const uint8_t[]){0x02, 0, 0}, 3, o);
+    CHECK(seq_eq(o, "00 AA 01"), "cut-short reply starts");
+    xfer((const uint8_t[]){0x01, 0, 0, 0, 0, 0, 0, 0}, 8, o);
+    CHECK(seq_eq(o, "00 00 00 00 00 00 00 00") && g_link.reply_active == false, "rest of the reply, cmd ignored");
+    xfer((const uint8_t[]){0x01, 0, 0}, 3, o);
+    CHECK(seq_eq(o, "00 AA E5"), "next command answered");
+
+    /* Unknown command and 0x00: no reply */
+    xfer((const uint8_t[]){0x7F, 0, 0, 0x00, 0, 0}, 6, o);
+    CHECK(seq_eq(o, "00 00 00 00 00 00"), "unknown/00: no reply");
+
+    /* Attention back-off: 5 ms for the first five pulses, then 100 ms; reset by a byte or a packet */
+    link_fresh();
+    CHECK(!link_attention_take(&g_link, 0), "no attention without hello");
+    xfer((const uint8_t[]){0x01, 0, 0}, 3, o);
+    CHECK(!link_attention_take(&g_link, 0), "no attention without work");
+    link_queue_keyboard(&g_link, 0, keys_a);
+    uint32_t t = 1000;
+    int pulses = 0;
+    for (; t < 1300; t++) {
+        pulses += link_attention_take(&g_link, t);
+    }
+    CHECK(pulses == 5 + 2, "5 pulses at 5 ms, then 100 ms (%d)", pulses);
+    xfer((const uint8_t[]){0x00}, 1, o);
+    CHECK(g_link.backoff == 0, "a byte resets the back-off");
+    CHECK(link_attention_take(&g_link, t + 5) && !link_attention_take(&g_link, t + 9) &&
+          link_attention_take(&g_link, t + 10), "back to 5 ms after a reset");
+
+    /* Overrun has no model effect here (hw); after-STOP reset keeps hello */
+    link_request_profile(&g_link, 2, true, 0);
+    link_reset_after_stop(&g_link);
+    CHECK(g_link.hello && g_link.req == LINK_REQ_NONE && g_link.q_count == 0 && !g_link.pairing &&
+          g_link.active_slot == LINK_NO_SLOT && g_link.kb[0] == 1 && g_link.kb[2] == 0, "reset after STOP");
+}
+
+/* ============================================================================================================ */
+/* 2. Pure state machines                                                                                       */
+/* ============================================================================================================ */
+
+static void test_logic(void)
+{
+    /* battery levels (6) */
+    CHECK(hyb_battery_level(false, 0, 0, 0) == 100, "USB power = 100");
+    CHECK(hyb_battery_level(true, 0, 1, 1) == 0, "PB9 low = 0");
+    CHECK(hyb_battery_level(true, 1, 0, 0) == 5, "PB8 low = 5");
+    CHECK(hyb_battery_level(true, 1, 1, 0) == 15, "PB7 low = 15");
+    CHECK(hyb_battery_level(true, 1, 1, 1) == 100, "all high = 100");
+
+    hyb_batt_t b;
+    memset(&b, 0, sizeof b);
+    CHECK(!hyb_batt_sample(&b, 100) && !hyb_batt_sample(&b, 100) && hyb_batt_sample(&b, 100), "first report at 3");
+    CHECK(!hyb_batt_sample(&b, 100), "no repeat");
+    CHECK(!hyb_batt_sample(&b, 15) && !hyb_batt_sample(&b, 100) && !hyb_batt_sample(&b, 15) &&
+          !hyb_batt_sample(&b, 15), "a change needs 3 equal samples");
+    CHECK(hyb_batt_sample(&b, 15) && b.reported == 15, "reported 15");
+
+    /* button ON (12) */
+    hyb_btn_t k;
+    bool w;
+    memset(&k, 0, sizeof k);
+    hyb_btn_poll(&k, true, 0, &w);
+    CHECK(hyb_btn_poll(&k, false, 300, &w) == HYB_BTN_SHORT && w, "v24 300 ms = short (and >= 100)");
+    hyb_btn_poll(&k, true, 1000, &w);
+    CHECK(hyb_btn_poll(&k, false, 1050, &w) == HYB_BTN_SHORT && !w, "50 ms = short, no sleep wake");
+    hyb_btn_poll(&k, true, 2000, &w);
+    CHECK(hyb_btn_poll(&k, false, 2500, &w) == HYB_BTN_SHORT, "500 ms = short");
+    hyb_btn_poll(&k, true, 3000, &w);
+    CHECK(hyb_btn_poll(&k, false, 3501, &w) == HYB_BTN_RELEASE_100, "501 ms = nothing (wake only)");
+    hyb_btn_poll(&k, true, 4000, &w);
+    CHECK(hyb_btn_poll(&k, true, 5999, &w) == HYB_BTN_NONE, "1999 ms held: nothing yet");
+    CHECK(hyb_btn_poll(&k, true, 6000, &w) == HYB_BTN_LONG, "2000 ms held: long while held");
+    CHECK(hyb_btn_poll(&k, true, 7000, &w) == HYB_BTN_NONE && hyb_btn_poll(&k, false, 7100, &w) == HYB_BTN_NONE,
+          "release after long ignored");
+
+    /* OFF button in ms (8.4) */
+    hyb_offbtn_t o;
+    hyb_offbtn_start(&o);
+    CHECK(hyb_offbtn_poll(&o, &HYB_OFFBTN_MS, true, 0) == HYB_OFFBTN_NONE && o.state == HYB_OFF_WAIT_RELEASE,
+          "waits for the release after entering OFF");
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_MS, false, 100);
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_MS, true, 200);
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_MS, true, 1199);
+    CHECK(!o.led0, "led0 off before 1 s");
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_MS, true, 1200);
+    CHECK(o.led0, "led0 on at 1 s");
+    CHECK(hyb_offbtn_poll(&o, &HYB_OFFBTN_MS, false, 1700) == HYB_OFFBTN_WAKE && !o.led0, "v26 1.5 s: wake");
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_MS, true, 2000);
+    CHECK(hyb_offbtn_poll(&o, &HYB_OFFBTN_MS, false, 2900) == HYB_OFFBTN_NONE, "0.9 s: nothing");
+
+    /* OFF button in LPTIM ticks (9.3): vectors 22-23 */
+    hyb_offbtn_start(&o);
+    o.state = HYB_OFF_IDLE;
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, true, 10);
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, true, 10 + 288);
+    CHECK(!o.led0, "v22 led0 off at 288");
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, true, 10 + 289);
+    CHECK(o.led0, "v22 led0 on at 289");
+    CHECK(hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, false, 10 + 500) == HYB_OFFBTN_WAKE, "v22 wake on release");
+    o.state = HYB_OFF_IDLE;
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, true, 0);
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, true, 289);
+    CHECK(o.led0, "v23 led0 on at 289");
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, true, 2889);
+    CHECK(o.led0 && !o.orange, "v23 still led0 at 2889");
+    hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, true, 2890);
+    CHECK(!o.led0 && o.orange, "v23 led0 off, orange on at 2890");
+    CHECK(hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, false, 3000) == HYB_OFFBTN_NONE && o.orange,
+          "v23 released at 3000: orange keeps its 867 ticks");
+    CHECK(hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, false, 2890 + 866) == HYB_OFFBTN_NONE && o.orange, "orange 866");
+    CHECK(hyb_offbtn_poll(&o, &HYB_OFFBTN_TICKS, false, 2890 + 867) == HYB_OFFBTN_RETRY && !o.orange,
+          "v23 back to STOP without wake after 867 ticks");
+
+    /* LED overrides (10) */
+    hyb_led_in_t in;
+    bool on;
+    memset(&in, 0, sizeof in);
+    in.flags = 0x0F;
+    in.level = 100;
+    CHECK(!hyb_led_override(&in, 0, &on) && !hyb_led_override(&in, 1, &on), "nothing to override");
+    CHECK(hyb_led_period(&in) == 250, "period 250");
+    in.batt_display = true;
+    in.batt_display_start = 1000;
+    in.level = 15;
+    in.on_battery = true;
+    pin_pb7 = false;
+    unsigned seen = 0;
+    for (uint32_t t = 1000; t < 5000; t += 10) {
+        in.now = t;
+        bool v;
+        CHECK(hyb_led_override(&in, 1, &v), "battery display overrides orange");
+        if (v && (t - 1000) % 400 == 0) {
+            seen++;
+        }
+    }
+    CHECK(seen == 3, "level 15: 3 blinks (%u)", seen);
+    in.now = 1000;
+    CHECK(!hyb_led_override(&in, 0, &on), "battery display leaves blue");
+    CHECK(hyb_led_period(&in) == 50, "animation: 50 ms");
+    in.now = 5000;
+    CHECK(hyb_led_override(&in, 1, &on), "window over: low battery takes over");
+    in.batt_display = false;
+    in.now = 30000 * 3 + 100;
+    CHECK(hyb_led_override(&in, 1, &on) && on, "level 15 flash at 0 ms of 30 s");
+    in.now = 30000 * 3 + 200;
+    CHECK(hyb_led_override(&in, 1, &on) && !on, "level 15 flash 150 ms");
+    in.level = 5;
+    in.now = 15000 * 2 + 450;
+    CHECK(hyb_led_override(&in, 1, &on) && on, "level 5 second flash at 400 ms");
+    in.now = 15000 * 2 + 300;
+    CHECK(hyb_led_override(&in, 1, &on) && !on, "level 5 gap");
+    in.flags = 0x0D; /* low-battery warning off */
+    CHECK(!hyb_led_override(&in, 1, &on), "flag bit 1 off: no warning");
+    in.flags = 0x0F;
+    in.level = 100;
+    in.on_battery = false;
+    in.pairing = true;
+    in.now = 100;
+    CHECK(hyb_led_override(&in, 0, &on) && on, "pairing 500 ms on");
+    in.now = 300;
+    CHECK(hyb_led_override(&in, 0, &on) && !on, "pairing 500 ms off");
+    in.pairing_active = true;
+    in.now = 130;
+    CHECK(hyb_led_override(&in, 0, &on) && !on, "advertising 250 ms");
+    in.pairing = in.pairing_active = false;
+    in.profile_display = true;
+    in.profile_display_start = 0;
+    in.profile_slot = 3;
+    unsigned pb = 0;
+    for (uint32_t t = 0; t < 3000; t += 400) {
+        in.now = t;
+        pb += hyb_led_override(&in, 0, &on) && on;
+    }
+    CHECK(pb == 4, "v13 profile 3: 4 blinks (%u)", pb);
+    in.critical = true;
+    in.on_battery = true;
+    CHECK(hyb_led_override(&in, 1, &on) && on && hyb_led_override(&in, 0, &on) && !on, "v27 critical: orange");
+    in.flags = 0;
+    CHECK(hyb_led_override(&in, 1, &on) && on, "critical ignores the flags");
+    in.critical = false;
+    in.sleeping = true;
+    in.profile_display = false;
+    CHECK(hyb_led_override(&in, 0, &on) && !on && hyb_led_period(&in) == 1000, "sleeping: off, 1000 ms");
+    in.off_in_progress = true;
+    CHECK(hyb_led_override(&in, 1, &on) && on && hyb_led_override(&in, 0, &on) && !on, "power-off: orange");
+    in.off = true;
+    in.off_led0 = true;
+    CHECK(hyb_led_override(&in, 0, &on) && on && hyb_led_override(&in, 1, &on) && !on && hyb_led_period(&in) == 50,
+          "OFF: release-to-wake led0, period 50");
+    pin_pb7 = true;
+}
+
+/* ============================================================================================================ */
+/* 3. Settings writer                                                                                           */
+/* ============================================================================================================ */
+
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+static void snap(settings_t *o) { *o = g_settings; }
+static const settings_writer_io_t io = {eeprom_word_read, eeprom_word_write, snap};
+
+static void test_writer(void)
+{
+    settings_writer_t w;
+    uint8_t want[SETTINGS_RECORD_SIZE];
+
+    /* eeprom.md vector 4: fresh unit, profile 1 */
+    memset(&w, 0, sizeof w);
+    memset(ee, 0, sizeof ee);
+    settings_defaults(&g_settings);
+    CHECK(settings_record_set_last_profile(1), "profile 1 dirty");
+    settings_writer_mark(&w, 0);
+    ee_writes = 0;
+    ee_fail_at = -1;
+    for (T = 0; T < 499; T++) {
+        settings_writer_service(&w, &io, T);
+    }
+    CHECK(ee_writes == 0, "nothing before 500 ms");
+    for (; T < 2000 && settings_writer_service(&w, &io, T); T++) {
+    }
+    CHECK(w.saves == 1 && !w.active, "saved once");
+    CHECK(seq_eq(ee, "45 4A 4B 48 02 4B 55 15"), "eeprom vector 4 header + CRC 0x1555");
+    CHECK(seq_eq(&ee[308], "00 05 EE 02 19 00 19 00 32 00 84 16 0F 89 64 00 00 0F 32 50 28 0A 12 03 C0 9F 3E A6"),
+          "eeprom vector 4 tail");
+    int gaps_ok = 1;
+    for (int i = 1; i < ee_writes && i < 200; i++) {
+        gaps_ok &= ee_times[i] - ee_times[i - 1] >= 1u;
+    }
+    CHECK(gaps_ok, ">= 1 ms between written words");
+    CHECK(ee_writes == 84, "a blank area: every non-zero word written (%d)", ee_writes);
+
+    /* Profile 0: only the differing words */
+    settings_record_set_last_profile(0);
+    settings_writer_mark(&w, T);
+    ee_writes = 0;
+    for (uint32_t e = T + 3000; T < e; T++) {
+        settings_writer_service(&w, &io, T);
+    }
+    settings_record_build(&g_settings, want);
+    CHECK(memcmp(ee, want, sizeof want) == 0 && want[335] == 0x86 && ee[6] == 0x37 && ee[7] == 0x31,
+          "profile 0 record, CRC 0x3137");
+    CHECK(ee_writes == 2, "equal words skipped (%d writes)", ee_writes);
+
+    /* Injected failure: relock, changed again, retry 500 ms later */
+    settings_record_set_last_profile(2);
+    settings_writer_mark(&w, T);
+    ee_writes = 0;
+    ee_fail_at = 0;
+    uint32_t fail_t = 0;
+    for (uint32_t e = T + 600; T < e; T++) {
+        settings_writer_service(&w, &io, T);
+        if (w.failures && !fail_t) {
+            fail_t = T;
+        }
+    }
+    CHECK(w.failures == 1 && w.dirty && !w.active, "failure marks the record changed again");
+    ee_fail_at = -1;
+    uint32_t done_t = 0;
+    for (uint32_t e = T + 2000; T < e; T++) {
+        bool busy = settings_writer_service(&w, &io, T);
+        if (!busy && !done_t) {
+            done_t = T;
+        }
+    }
+    settings_record_build(&g_settings, want);
+    CHECK(memcmp(ee, want, sizeof want) == 0, "retry completes the record");
+    CHECK(done_t - fail_t >= 500, "retry 500 ms after the failure");
+
+    /* Failure in the middle (the CRC word written last), then retry */
+    settings_record_set_last_profile(3);
+    settings_writer_mark(&w, T);
+    ee_writes = 0;
+    ee_fail_at = 1;
+    for (uint32_t e = T + 3000; T < e; T++) {
+        settings_writer_service(&w, &io, T);
+    }
+    settings_record_build(&g_settings, want);
+    CHECK(w.failures == 2 && memcmp(ee, want, sizeof want) == 0, "mid-save failure recovered");
+    ee_fail_at = -1;
+
+    /* Writable check: an ANSI record is never written; a foreign non-zero area neither */
+    memset(ee, 0, sizeof ee);
+    ee[0] = 0x45; ee[1] = 0x43; ee[2] = 0x4B; ee[3] = 0x48; /* 0x484B4345 */
+    settings_writer_mark(&w, T);
+    ee_writes = 0;
+    for (uint32_t e = T + 1000; T < e; T++) {
+        settings_writer_service(&w, &io, T);
+    }
+    CHECK(ee_writes == 0 && w.dropped == 1, "ANSI record never written");
+    memset(ee, 0, sizeof ee);
+    ee[100] = 1;
+    settings_writer_mark(&w, T);
+    for (uint32_t e = T + 1000; T < e; T++) {
+        settings_writer_service(&w, &io, T);
+    }
+    CHECK(ee_writes == 0 && w.dropped == 2, "zero magic with data: never written");
+    /* A record whose version byte was damaged (JIS magic, version != 2, curve bytes set) is not writable
+     * (eeprom.md writable check): such a save is dropped. firmware/QUESTIONS.md H8. */
+    memset(ee, 0, sizeof ee);
+    settings_record_build(&g_settings, ee);
+    ee[4] = 0xEE;
+    unsigned dropped = w.dropped;
+    settings_writer_mark(&w, T);
+    ee_writes = 0;
+    for (uint32_t e = T + 1000; T < e; T++) {
+        settings_writer_service(&w, &io, T);
+    }
+    CHECK(ee_writes == 0 && w.dropped == dropped + 1, "damaged version byte: never rewritten");
+
+    /* A change during a save: a second save follows */
+    memset(ee, 0, sizeof ee);
+    settings_record_set_last_profile(1);
+    settings_writer_mark(&w, T);
+    for (uint32_t e = T + 520; T < e; T++) {
+        settings_writer_service(&w, &io, T);
+    }
+    CHECK(w.active, "save in progress");
+    settings_record_set_last_profile(2);
+    settings_writer_mark(&w, T);
+    for (uint32_t e = T + 3000; T < e; T++) {
+        settings_writer_service(&w, &io, T);
+    }
+    settings_record_build(&g_settings, want);
+    CHECK(memcmp(ee, want, sizeof want) == 0 && want[335] == (0x80 | 0x06 | (2 << 5)), "latest change saved");
+}
+#endif
+
+/* ============================================================================================================ */
+/* 4. hybrid_task.c with a simulated radio                                                                      */
+/* ============================================================================================================ */
+
+static void boot(bool battery)
+{
+    memset(&R, 0, sizeof R);
+    R.connected = -1;
+    attn_pending = attn_count = 0;
+    pin_bat = battery;
+    pin_btn = false;
+    pin_pb9 = pin_pb8 = pin_pb7 = true;
+    clock_switches = 0;
+    clock_battery = false;
+    stop_calls = 0;
+    stop_result = false;
+    timer_stops = timer_rearms = sensor_offs = sensor_ons = publishes = usb_reports = 0;
+    notified = 0;
+    T = 100000;
+    settings_defaults(&g_settings);
+    memset(ee, 0, sizeof ee);
+    ee_writes = 0;
+    ee_fail_at = -1;
+    scan_hook_task_start();
+}
+
+static bool pass(void)
+{
+    T += 1;
+    radio_run();
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    settings_save_service(T); /* the USB task's pass */
+#endif
+    return scan_hook_power_service();
+}
+
+static void passes(unsigned n)
+{
+    for (unsigned i = 0; i < n; i++) {
+        pass();
+    }
+}
+
+static bool radio_got(const char *hex)
+{
+    for (int i = 0; i < R.nlog; i++) {
+        if (seq_eq(R.log[i], hex)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_task(void)
+{
+    /* Boot on battery: clock to 4 MHz, output Bluetooth, automatic select of profile 0 after hello (vector 3) */
+    boot(true);
+    CHECK(pass() && clock_switches == 1 && clock_battery, "boot on battery: 4 MHz");
+    CHECK(output_is_bluetooth() && output_on_battery(), "battery: output Bluetooth");
+    CHECK(attn_count == 0, "silent radio: no attention pulse");
+    CHECK(!g_link.hello, "no hello yet");
+    R.alive = true;
+    R.connect_on_select = true;
+    R.disconnect_on_idle = true;
+    passes(20);
+    CHECK(g_link.hello && R.selects == 1 && R.last_select == 0 && attn_count >= 1, "v3 automatic select 0");
+    CHECK(g_link.active_slot == 0 && g_link.req == LINK_REQ_NONE, "connected to 0");
+    CHECK(radio_got("01 00 00 00 00 00 00 00") && radio_got("02 00 00 00 00 00 00 00"), "released packets sent");
+    passes(20);
+    CHECK(R.selects == 1, "selection no longer due");
+
+    /* Keys over Bluetooth (vectors 4-5), not USB */
+    kb_report_t kr;
+    memset(&kr, 0, sizeof kr);
+    kr.mods = 0x02;
+    kr.slots[0] = 0x04;
+    report_keyboard(&kr);
+    report_consumer(0x0E9);
+    passes(10);
+    CHECK(radio_got("01 02 04 00 00 00 00 00") && radio_got("02 20 00 00 00 00 00 00") && usb_reports == 0,
+          "v4/v5 over the radio");
+
+    /* Battery report ~3 s after reset at 100 (vector 15 for PB8 low) */
+    passes(3500);
+    CHECK(R.batteries >= 1 && R.last_battery == 100, "battery 100 reported");
+    pin_pb8 = false;
+    passes(3500);
+    CHECK(R.last_battery == 5, "v15 PB8 low for 3 s: 5");
+    pin_pb8 = true;
+    passes(3500);
+
+    /* Vector 10: key 0x7E04 selects profile 2; settings dirty -> saved 500 ms later (main) */
+    int sel = R.selects;
+    output_bluetooth_key(0x7E04);
+    CHECK(g_link.req == LINK_REQ_SELECT && link_display_active(&g_link, T), "v10 select pending, display");
+    passes(30);
+    CHECK(R.selects == sel + 1 && R.last_select == 2 && g_settings.last_profile == 2 && g_link.active_slot == 2,
+          "v10 profile 2");
+    passes(800);
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    CHECK(ee[335] == (0x80 | 0x06 | (2 << 5)) && settings_crc16(&ee[8], 328) == (uint16_t)(ee[6] | ee[7] << 8),
+          "main: record saved with profile 2");
+#else
+    CHECK(ee_writes == 0, "recovery: the record is never written");
+#endif
+
+    /* Vector 11: 0x7E0D pairs the connected profile */
+    output_bluetooth_key(0x7E0D);
+    CHECK(g_link.pairing, "pairing on (LED 0 blinks 500 ms)");
+    bool on;
+    CHECK(output_led_override(0, (T / 500) * 500 + 10, &on) && on, "pairing blink");
+    passes(30);
+    CHECK(R.pairs == 1 && R.last_pair == 2 && g_link.pairing_active, "v11 pair 2, advertising");
+    R.connected = 2;
+    radio_notify(0x23);
+    passes(5);
+    CHECK(g_link.active_slot == 2 && !g_link.pairing, "reconnected");
+
+    /* 0x7E0F: next profile */
+    output_bluetooth_key(0x7E0F);
+    passes(30);
+    CHECK(R.last_select == 3 && g_settings.last_profile == 3, "next profile = 3");
+
+    /* Vector 20: USB plugged, output not manual: released + idle, output USB, 32 MHz */
+    int idles = R.idles;
+    pin_bat = false;
+    passes(30);
+    CHECK(!clock_battery && !output_is_bluetooth(), "v20 USB power: 32 MHz, output USB");
+    CHECK(R.idles == idles + 1 && R.connected == -1, "v20 idle requested");
+
+    /* Toggle on USB power (4): to Bluetooth needs hello; select of the last-used profile */
+    output_bluetooth_key(0x7E10);
+    CHECK(output_is_bluetooth() && g_link.req == LINK_REQ_SELECT && g_link.req_slot == 3, "toggle -> Bluetooth");
+    passes(30);
+    CHECK(g_link.active_slot == 3, "connected 3");
+    int u1 = usb_reports;
+    report_keyboard(&kr);
+    passes(5);
+    CHECK(usb_reports == u1, "manual Bluetooth: keys go to the radio");
+    idles = R.idles;
+    output_toggle(); /* 0x7E11 path */
+    CHECK(!output_is_bluetooth(), "toggle back -> USB");
+    passes(30);
+    CHECK(R.idles == idles + 1, "idle requested on toggle back");
+    int u0 = usb_reports;
+    report_keyboard(&kr);
+    CHECK(usb_reports == u0 + 1, "keys to USB");
+
+    /* Selecting a profile on USB power switches output to Bluetooth (5.5 step 2); survives replug */
+    output_bluetooth_key(0x7E02);
+    CHECK(output_is_bluetooth(), "select on USB -> Bluetooth");
+    passes(30);
+    pin_bat = true;
+    passes(5);
+    pin_bat = false;
+    passes(5);
+    CHECK(output_is_bluetooth(), "manual Bluetooth survives unplug/replug");
+    output_toggle();
+    passes(30);
+
+    /* Vector 24: short press shows the profile */
+    pin_btn = true;
+    passes(300);
+    pin_btn = false;
+    pass();
+    CHECK(link_display_active(&g_link, T) && g_link.display_slot == 0, "v24 short press: profile display");
+
+    /* Vector 25: long press on USB power: power-off procedure, then USB soft-OFF */
+    pin_btn = true;
+    pass();
+    passes(1998);
+    CHECK(output_hybrid_powered(), "not yet off at 1998 ms");
+    uint32_t t0 = T;
+    pass();
+    pass();
+    CHECK(!output_hybrid_powered() && T - t0 >= 1500, "v25 OFF after >= 1500 ms of idle exchange");
+    CHECK(publishes >= 1 && sensor_off_all && hyb_wake_armed && timer_stops >= 1, "OFF entry: released, all off");
+    CHECK(output_led_period_ms() == 50, "OFF: 50 ms LED period");
+    CHECK(stop_calls == 0, "soft-OFF, not STOP");
+
+    /* Vector 26: soft-OFF, button held 1.5 s then released: wake */
+    for (int i = 0; i < 10; i++) {
+        pass(); /* still held: the press that caused OFF */
+    }
+    pin_btn = false;
+    pass();
+    pin_btn = true;
+    for (int i = 0; i < 25; i++) {
+        pass();
+    }
+    CHECK(output_led_override(0, T, &on) && on, "release-to-wake LED after 1 s");
+    pin_btn = false;
+    int rearms = timer_rearms;
+    pass();
+    CHECK(output_hybrid_powered() && timer_rearms == rearms + 1 && !hyb_wake_armed, "v26 wake, scanning restarts");
+    CHECK(g_link.hello, "hello kept");
+
+    /* Soft-OFF, held >= 10 s: warning, no wake, idle retry */
+    output_bluetooth_key(0x7E0B);
+    passes(3100);
+    CHECK(!output_hybrid_powered(), "0x7E0B: OFF");
+    pin_btn = true;
+    for (int i = 0; i < 205; i++) {
+        pass();
+    }
+    CHECK(output_led_override(1, T, &on) && on, "10 s: orange warning");
+    pin_btn = false;
+    for (int i = 0; i < 80; i++) {
+        pass();
+    }
+    CHECK(!output_hybrid_powered(), "no wake after the warning");
+
+    /* Unplug while in soft-OFF: STOP; replug while OFF from battery: reset (vector 21) */
+    pin_bat = true;
+    pass();
+    CHECK(stop_calls == 1 && !stop_deep, "soft-OFF + unplug: STOP");
+    pin_bat = false;
+    reset_armed = 1;
+    resets = 0;
+    if (!setjmp(reset_jmp)) {
+        pass();
+    }
+    reset_armed = 0;
+    CHECK(resets == 1, "v21 USB power while OFF from battery: reset");
+
+    /* Vector 14: power-off on battery while connected */
+    boot(true);
+    R.alive = R.connect_on_select = R.disconnect_on_idle = true;
+    passes(50);
+    CHECK(g_link.active_slot == 0, "connected");
+    idles = R.idles;
+    t0 = T;
+    output_bluetooth_key(0x7E0B);
+    CHECK(output_led_override(1, T, &on) && on, "power-off in progress: orange");
+    pass();
+    CHECK(R.idles == idles + 1 && R.connected == -1, "v14 idle follow-up 10 00, disconnected");
+    CHECK(T - t0 >= 1500 && !output_hybrid_powered(), "v14 >= 1500 ms then OFF");
+    pass();
+    CHECK(stop_calls == 1 && !stop_deep, "v14 OFF on battery: STOP");
+    /* STOP returned without wake: idle retry, then STOP again */
+    pass();
+    CHECK(stop_calls == 2, "STOP again after the idle retry");
+    /* Vector 22: STOP wake */
+    stop_result = true;
+    pass();
+    CHECK(output_hybrid_powered() && stop_calls == 3, "v22 wake from STOP");
+    passes(30);
+    CHECK(R.selects >= 2 && g_link.active_slot == 0, "v22 automatic select due after wake");
+
+    /* USB plugged during a battery power-off procedure: aborted (14) */
+    output_bluetooth_key(0x7E0B);
+    usb_plug_at = T + 200;
+    pass();
+    CHECK(output_hybrid_powered() && stop_calls == 3, "power-off aborted by USB power");
+    pin_bat = true;
+    passes(5);
+
+    /* Deep OFF asked on USB power: ignored */
+    pin_bat = false;
+    passes(5);
+    /* (only critical battery asks for deep; it needs battery) */
+
+    /* Vector 27: critical battery */
+    boot(true);
+    R.alive = R.connect_on_select = true;
+    passes(50);
+    pin_pb9 = false;
+    pass();
+    CHECK(output_led_override(1, T, &on) && on && output_led_override(0, T, &on) && !on, "v27 orange steady");
+    CHECK(publishes >= 1 && timer_stops >= 1 && hyb_wake_armed, "v27 scanning stopped at once");
+    /* a short press is ignored */
+    pin_btn = true;
+    pass();
+    T += 300;
+    pin_btn = false;
+    pass();
+    CHECK(output_hybrid_powered() && stop_calls == 0, "short press ignored while critical");
+    /* recovers when the level comes back */
+    pin_pb9 = true;
+    pass();
+    CHECK(timer_rearms >= 1 && !hyb_wake_armed, "critical ended: scanning resumes");
+    pin_pb9 = false;
+    uint32_t c0 = T;
+    while (stop_calls == 0 && T - c0 < 200000u) {
+        pass();
+    }
+    CHECK(stop_calls == 1 && stop_deep && T - c0 >= 180000u, "v27 deep OFF at 180 s (%u ms)", (unsigned)(T - c0));
+
+    /* Long press while critical: deep OFF at once */
+    boot(true);
+    passes(5);
+    pin_pb9 = false;
+    pass();
+    pin_btn = true;
+    c0 = T;
+    while (stop_calls == 0 && T - c0 < 20000u) {
+        pass();
+    }
+    CHECK(stop_calls == 1 && stop_deep && T - c0 < 10000u, "long press while critical: deep OFF");
+    pin_btn = false;
+
+    /* Radio silent (14): requests refused, toggle does nothing, no pulses */
+    boot(false);
+    passes(10);
+    output_bluetooth_key(0x7E03);
+    output_bluetooth_key(0x7E10);
+    passes(10);
+    CHECK(!output_is_bluetooth() && g_link.req == LINK_REQ_NONE && attn_count == 0, "silent radio: nothing");
+
+    /* Sleep request without matrix wake = power OFF */
+    output_bluetooth_key(0x7E0C);
+    passes(3100);
+    CHECK(!output_hybrid_powered(), "0x7E0C without matrix wake: OFF");
+
+    /* With matrix wake (from an old record): sleep, woken by the button */
+    boot(false);
+    g_settings.matrix_wake = true;
+    R.alive = true;
+    passes(10);
+    output_bluetooth_key(0x7E0C);
+    pass();
+    pass();
+    CHECK(output_hybrid_powered() && hyb_wake_armed && output_led_period_ms() == 1000, "asleep");
+    pin_btn = true;
+    pass();
+    pass();
+    T += 150;
+    pin_btn = false;
+    pass();
+    pass();
+    CHECK(!hyb_wake_armed, "button >= 100 ms wakes");
+    /* a radio "connected" while asleep wakes; one from before the sleep doesn't */
+    R.connect_on_select = true;
+    output_bluetooth_key(0x7E02);
+    passes(30);
+    CHECK(g_link.active_slot == 0 && g_link.link_wake, "connected while awake");
+    output_bluetooth_key(0x7E0C);
+    passes(3);
+    CHECK(hyb_wake_armed, "asleep despite the earlier connect");
+    radio_notify(0x13);
+    passes(3);
+    CHECK(!hyb_wake_armed, "connected while asleep: wake");
+
+    /* Battery display key */
+    output_bluetooth_key(0x7E0A);
+    CHECK(output_led_period_ms() == 50, "battery display animates");
+}
+
+int main(void)
+{
+    test_link();
+    test_logic();
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    test_writer();
+#endif
+    test_task();
+    (void)dump;
+#if defined(IKAROSU_VARIANT_RECOVERY)
+    printf("host hybrid tests (recovery): %d checks, %d failures\n", checks, failures);
+#else
+    printf("host hybrid tests (main): %d checks, %d failures\n", checks, failures);
+#endif
+    return failures ? 1 : 0;
+}

@@ -54,6 +54,16 @@ enum Cmd {
         #[arg(long, default_value = "main", value_parser = ["main", "recovery"])]
         variant: String,
     },
+    /// Check a .hfb container without a keyboard: the container checks of `flash` (sends nothing)
+    Check {
+        file: PathBuf,
+        /// The official A2.49, to compare the nRF section against (default: vendor/ in the repository)
+        #[arg(long)]
+        official: Option<PathBuf>,
+        /// Also require an ikarosu build bound to a unit (manifest type, revision and serial set)
+        #[arg(long)]
+        require_bound: bool,
+    },
     /// Reset the keymap stored by VIA to the build's default
     ResetKeymap {
         /// PFU serial of the keyboard (see `ikarosu list`)
@@ -166,14 +176,65 @@ fn build_cmd(target: &str, version: Option<&str>, variant: &str) -> Result<()> {
     Ok(())
 }
 
+/// `check`: the container checks `flash` makes before it talks to a keyboard (file only). The serial a build is
+/// bound to is not printed, only whether there is one.
+fn check_cmd(file: &Path, official: Option<PathBuf>, require_bound: bool) -> Result<()> {
+    let img = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
+    // Given explicitly: it must be PFU's file. Default (vendor/): optional, as in `flash`.
+    let off = match &official {
+        Some(p) => Some(read_official(p)?),
+        None => official_path(None).and_then(|p| read_official(&p).ok()),
+    };
+    let c = hfb::check(&img, off.as_deref());
+    let mut errors = c.errors.clone();
+    let label = match &c.kind {
+        hfb::Kind::OfficialA249 => "official A2.49".to_string(),
+        hfb::Kind::Ikarosu(m) => format!(
+            "ikarosu build for {} rev {} ({})",
+            m.type_number,
+            m.revision,
+            if m.serial.is_empty() { "no serial: not bound" } else { "bound to a serial" }
+        ),
+        hfb::Kind::Unknown => "unknown firmware".to_string(),
+    };
+    println!("{}: {label}, container version {}", file.display(), c.version);
+    if c.errors.is_empty() {
+        println!("  Bank 2: {} of {} bytes used", hfb::bank2_used(&img), hfb::BANK2_SIZE);
+    }
+    if require_bound {
+        match &c.kind {
+            hfb::Kind::Ikarosu(m) if !m.serial.is_empty() && !m.type_number.is_empty() && !m.revision.is_empty() => {
+                if !m.type_number.starts_with("PD-KB820") {
+                    errors.push(format!("bound to a {:?}, not an HHKB Hybrid Type-S JIS (PD-KB820*)", m.type_number));
+                }
+            }
+            _ => errors.push("not an ikarosu build bound to a unit".into()),
+        }
+    }
+    for e in &errors {
+        eprintln!("  error:   {e}");
+    }
+    for w in &c.warnings {
+        eprintln!("  warning: {w}");
+    }
+    if !errors.is_empty() {
+        bail!("{} error(s)", errors.len());
+    }
+    println!("  container checks passed");
+    Ok(())
+}
+
 fn run(cli: Cli) -> Result<()> {
     if let Cmd::Build { target, version, variant } = &cli.cmd {
         return build_cmd(target, version.as_deref(), variant);
     }
+    if let Cmd::Check { file, official, require_bound } = &cli.cmd {
+        return check_cmd(file, official.clone(), *require_bound);
+    }
     let mut api = HidApi::new()?;
     let extra = extra_ids();
     match cli.cmd {
-        Cmd::Build { .. } => unreachable!(),
+        Cmd::Build { .. } | Cmd::Check { .. } => unreachable!(),
         Cmd::List => {
             let all = device::discover(&mut api, &extra)?;
             if all.is_empty() {
