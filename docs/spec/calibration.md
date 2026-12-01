@@ -9,7 +9,7 @@ reference image. Background and measurements: [../calibration.md](../calibration
 Turn each 12-bit reading of a populated key (ec-scan.md) into a logical pressed/released state, the way stock
 firmware A2.49 does: a per-key actuation threshold built from the factory calibration in EEPROM and a rest level
 measured at power-up, with a fixed 50-count release hysteresis. Where that isn't possible for a key, a fallback
-decides: a fixed actuation point on a per-key calibrated range ("classic"), or rapid trigger if a stored setting
+decides: a fixed actuation point on a per-key calibrated range ("classic"; rapid trigger was removed 2026-12-01). Formerly: or rapid trigger if a stored setting
 asks for it.
 
 ## Inputs and outputs
@@ -34,7 +34,7 @@ changes.
    That is, it presses strictly above *T* and releases at or below *T* − 50. Afterwards the key's fallback state is
    overwritten: logical state = the result, "latched" = the result, extreme = 0 (so the fallback would resume
    cleanly, though in practice a key never loses *T* once it has one).
-3. **Fallback** otherwise (no *T* yet, or none possible for this boot): classic or rapid trigger, below.
+3. **Fallback** otherwise (no *T* yet, or none possible for this boot): classic, below (no rapid trigger).
 
 "Currently down" is the key's logical state from its previous decision, whichever rule made it.
 
@@ -116,7 +116,7 @@ the same values)*:
 
 | Parameter | Default | From the settings record if valid | Range check |
 |---|---|---|---|
-| rapid trigger enabled | off | byte at offset 308 | 0 = off, non-zero = on (see below) |
+| rapid trigger enabled | off | byte at offset 308 | kept as stored; never used (no rapid trigger, below) |
 | bottom dead zone (steps of 25 permille) | 5 | byte 309, only if debug-flags bit 6 is set | ≤ 10 |
 | actuation point (permille) | 750 | u16 at 310 | 25…1125 |
 | RT press distance | 25 | u16 at 312 | 25…1125 |
@@ -133,11 +133,11 @@ firmware writes values other than 0 and 1 there.
 Per pass, the snapshot used for every key of the pass:
 
 - in classic mode, the "release" parameter is the classic hysteresis (not the RT release distance);
-- in rapid-trigger mode with the custom-calibration flag clear, RT press and release distances are raised to at
+- (no longer applies: rapid trigger is removed) in rapid-trigger mode with the custom-calibration flag clear, RT press and release distances are raised to at
   least 100;
 - actuation, press and release are capped at 1000 (the bottom of travel; no curve, see Absent).
 
-## Fallback: classic mode (rapid trigger off)
+## Fallback: classic mode
 
 With actuation *A*, hysteresis *H*, reset zone *Z* (*A* > *Z* always holds):
 
@@ -154,19 +154,12 @@ With the defaults (*A* = 750, *H* = 100, *Z* = 50) and the default range, every 
 releases at reading ≤ 2342. This is the fallback that made ¥ actuate deep before the factory rule
 (../calibration.md).
 
-## Fallback: rapid trigger (only if a stored record enables it)
+## No rapid trigger
 
-Per key: logical state (down), latched flag, extreme (a travel value). Per sample, with travel *v* capped at 1000,
-reset zone *Z*, actuation *A*, press distance *p*, release distance *r*, dead-zone edge E = 1000 − 25 × (bottom dead
-zone) (0 if that would be negative), and anchor = min(*v*, E):
-
-1. *v* ≤ *Z*: up, not latched, extreme = *v*.
-2. Not latched: if *v* ≥ *A*: latched, down, extreme = anchor. Else up, extreme = *v*.
-3. Latched and down: first lower the extreme to E if above it. If anchor > extreme: extreme = anchor (stays down).
-   Else if extreme − *v* ≥ *r*: up, extreme = *v*.
-4. Latched and up: if *v* < extreme: extreme = *v*. Else if *v* − extreme ≥ *p*: down, extreme = anchor.
-
-Result = down. Rapid trigger is fixed for a boot (nothing in ikarosu can toggle it at run time).
+Removed 2026-12-01 (user decision): ikarosu never uses rapid trigger. The fallback is always classic mode, whatever
+the settings record's rapid-trigger byte (offset 308) says; the byte is kept as stored and written back unchanged.
+Deliberate difference from the reference, which used rapid trigger for fallback keys when a stored record enabled
+it (only keys without a factory threshold *T*, and every key during its first 15 samples after power-up).
 
 The extreme is only read while the key is latched, and steps 1 and 2 overwrite it before it can be read again. So
 its value while not latched is unobservable. (The reference stores 0 instead of *v* in step 1 once its per-key raw

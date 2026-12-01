@@ -350,6 +350,10 @@ Kinds for sub 0x02 (values per key position, calibration.md "Rest learner", "Sta
 | 5 | learned rest: rest sum ÷ 16 once 16 valid samples were counted, whether or not *T* was set; 0 before that (new) | 0 |
 | 6 | rest samples counted, 0–16 (new) | 0 |
 | 7 | logical state changes since boot or the last reset, saturating at 0xFFFF (new) | 0 |
+| 8 | short presses: presses released less than 20 ms after they began, since boot or the last reset, saturating (added 2026-12-01) | 0 |
+| 9 | quick re-presses: presses that began less than 30 ms after the same key's previous release, since boot or the last reset, saturating (added 2026-12-01) | 0 |
+| 10 | highest reading seen while the key was up (released state), since boot or the last reset (how close an unpressed key came to *T*) (added 2026-12-01) | 0 |
+| 11 | lowest reading seen while the key was down, since boot or the last reset, 0xFFFF before any (how close a held key came to *T* − 50) (added 2026-12-01) | 0xFFFF |
 
 An index whose col ≥ 15 or row ≥ 5 answers 0 for every kind. The six unpopulated cells (ec-scan.md) are never
 sampled, so they answer the "before any valid sample" column. A reply can combine values from different passes;

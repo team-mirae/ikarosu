@@ -205,7 +205,7 @@ else.
 | Row settle | 2 µs | 25 µs |
 | Discharge reference | PC8 assertion, ≥ 2 µs | last row release or mux write, ≥ 4 µs |
 | Interrupts during conversion | masked until EOC | restored after ADSTART |
-| Scan period | from settings, default 1 ms | fixed 11 ms |
+| Scan period | from settings, default 1.25 ms | fixed 11 ms |
 
 Oversampling (ADC_CFGR2.OVSE, ratio 4× (OVSR = 001), shift right 2 (OVSS = 0010); result stays 12-bit) is on when
 requested **and** the effective scan rate is not 1 kHz. Request source: on battery the battery-oversampling setting,
@@ -242,8 +242,11 @@ hardware. See open questions.
 ### Scan period and timer
 
 Scan-rate index → compare period *(ELF)*: periods in µs `10000, 8000, 4000, 2000, 1000, 5000, 11000` for index
-0–6 (bytes `10 27 40 1f a0 0f d0 07 e8 03 88 13 f8 2a`). Effective index: **6 on battery** (11 ms), otherwise the
-stored scan rate (0–4, default 4 = 1 ms; out-of-range values mean 4). Index 5 is never selected.
+0–6 (bytes `10 27 40 1f a0 0f d0 07 e8 03 88 13 f8 2a`) in the reference. **Index 4 is 1250 µs** (decided
+2026-12-01): a pass with the op-amp warm-up takes about 1035 µs, longer than the reference's 1000 µs period, so
+passes overran it and the real rate was below 1 kHz; 1250 µs gives every pass its full period. Deliberate
+difference from the reference. Effective index: **6 on battery** (11 ms), otherwise the stored scan rate (0–4,
+default 4 = 1.25 ms; out-of-range values mean 4). Index 5 is never selected.
 
 Divider: a scan is requested on every compare, except every second compare when the index is 0 (so index 0 scans
 every 20 ms) or when the index is 4 during dmk's interactive calibration (absent).
@@ -374,12 +377,12 @@ it in SRAM.
 | Row settle before ADSTART | ≥ 2 µs | ≥ 25 µs |
 | Conversion | 0.875 µs (3.5 µs with 4× OS) | 14 µs (56 µs with 4× OS) |
 | Interrupts masked per cell | discharge end → row release | discharge end → ADSTART |
-| Scan period | 1 ms default (10, 8, 4, 2 ms selectable by setting; index 0 effectively 20 ms) | 11 ms |
+| Scan period | 1.25 ms default (10, 8, 4, 2 ms selectable by setting; index 0 effectively 20 ms) | 11 ms |
 | ADC poll timeouts | about 5,000 polls each (step 6, step 9) | same |
 | Power-saving / wake re-check | 100 ms; 10 ms settle on resume | sleep: per hybrid.md |
 
 Waits are minimums: each is measured with the 4 MHz counter from the stated reference point, so a slower step
-before it only shortens the remaining wait. A pass of 69 cells must fit in the 1 ms period with room for the USB
+before it only shortens the remaining wait. A pass of 69 cells must fit in the scan period (1.25 ms) with room for the USB
 and key tasks; the reference was not measured on hardware (an older, non-pipelined dmk was estimated at about
 0.87 ms per pass, docs/dmk-scan-time-report.md). Revised 2026-12-01 after the hardware failure: the 100 µs warm-up
 counts toward the pass; at about 6–7 µs per cell a USB pass is then roughly 0.55–0.6 ms. The scan records its own
