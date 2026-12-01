@@ -319,7 +319,7 @@ value is stored. Handled on press; the release is claimed and does nothing.
 | 0x7E0E | BT Profile | flash the active profile number on the blue LED |
 | 0x7E0F | BT Next | next profile |
 | 0x7E10 | BT / USB | toggle output (hybrid.md 4) |
-| 0x7E11 | Output USB | ikarosu: only if output is Bluetooth **and** on USB power, toggle output (back to USB); otherwise nothing |
+| 0x7E11 | Output USB | ikarosu: if output is Bluetooth, set the output choice to USB (hybrid.md 4), on either power source; otherwise nothing |
 | 0x7E12 | ANSI mode | ikarosu: turn ANSI mode on (section 9) |
 | 0x7E13-0x7F3F | (none) | no handler (6.4) |
 

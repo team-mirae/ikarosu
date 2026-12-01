@@ -6,6 +6,8 @@
 2. Checks on the built image (run firmware/build.sh first): vector table layout, the packer's acceptance
    rule, the identity string, section placement against docs/spec/platform.md's memory map, the RAM-code rule.
 3. Hybrid host tests (tests/host_hybrid_test.c, both variants) and hybrid image checks.
+   The RTOS tick across core-clock changes (tests/host_tick_test.c): the real FreeRTOSConfig.h and the FreeRTOS
+   port's tick code against a SysTick/RCC model, through hyb_clock_switch and hyb_stop.
 4. The keys/usb/vial suite (tests/test_kuv.py) and the unit identity / .hfb packer suite
    (tests/test_pack_identity.py, which runs `ikarosu check` on a packed container when vendor/ has the official
    file).
@@ -265,6 +267,58 @@ def host_hybrid_tests():
             check(r.returncode == 0, f"host hybrid tests ({variant}) failed")
 
 
+PORT_C = os.path.join(FW, "third_party", "FreeRTOS-Kernel", "portable", "GCC", "ARM_CM0", "port.c")
+
+
+def extract_tick_port(src, macro_h):
+    """The ARM_CM0 port's tick code, verbatim, for the host: its SysTick constants, the CLKSOURCE selection
+    (configSYSTICK_CLOCK_HZ), the tickless state and vPortSuppressTicksAndSleep, and vPortSetupTimerInterrupt.
+    Register addresses go through host_mem(); asm statements become host_asm("insn")."""
+    lines = src.splitlines()
+    want = r"#define (portNVIC_SYSTICK_\w+|portNVIC_PEND_SYSTICK_\w+|portNVIC_INT_CTRL_REG|portMAX_24_BIT_NUMBER|portMISSED_COUNTS_FACTOR)\b"
+    out = [l for l in macro_h.splitlines() + lines if re.match(want, l)]
+    i = lines.index("#ifndef configSYSTICK_CLOCK_HZ")
+    j = next(k for k in range(i, len(lines)) if lines[k].startswith("#endif"))
+    out += lines[i:j + 1]
+    i = lines.index("#if ( configUSE_TICKLESS_IDLE == 1 )")
+    j = next(k for k in range(i, len(lines)) if "void vPortSetupTimerInterrupt( void )" in lines[k] and "weak" in lines[k])
+    k = next(n for n in range(j, len(lines)) if lines[n] == "}")
+    out += lines[i:k + 1]
+    text = "\n".join(out) + "\n"
+    text = re.sub(r"\(\s*\(\s*volatile uint32_t \*\s*\)\s*(0x[0-9a-fA-F]+)\s*\)",
+                  r"( ( volatile uint32_t * ) host_mem( \1 ) )", text)
+    text = re.sub(r'__asm volatile\s*\(\s*"([^"]*)"[^;]*;', r'host_asm( "\1" );', text)
+    if re.search(r"(?<!host_mem\( )0xe000e", text) or "__asm" in text:
+        raise ValueError("port.c tick code: unexpected register access or asm left")
+    return text
+
+
+def host_tick_tests():
+    """RTOS tick across core-clock switches and STOP (platform.md "SysTick", hybrid.md 3, 9.4)."""
+    cc = os.environ.get("CC", "cc")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            inc = extract_tick_port(open(PORT_C).read(), open(os.path.join(os.path.dirname(PORT_C), "portmacro.h")).read())
+        except (OSError, ValueError, StopIteration) as e:
+            check(False, f"host tick tests: extracting the port's tick code failed: {e}")
+            return
+        open(os.path.join(tmp, "tick_port.inc"), "w").write(inc)
+        exe = os.path.join(tmp, "host_tick_test")
+        srcs = ["tests/host_tick_test.c", "hybrid/hybrid_hw.c", "hybrid/hybrid_link.c", "hybrid/hybrid_logic.c",
+                "hybrid/radio_record.c", "platform/clock.c", "platform/timing.c"]
+        cmd = [cc, "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+               "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-DPLATFORM_HOST_MODEL",
+               "-Itests/tick_host", "-Ihybrid", "-Iscan", "-Iplatform", "-Icore", f"-I{tmp}", *srcs, "-o", exe]
+        r = subprocess.run(cmd, cwd=FW, capture_output=True, text=True)
+        if r.returncode:
+            print(r.stdout + r.stderr)
+            check(False, "host tick tests: compile failed")
+            return
+        r = subprocess.run([exe], capture_output=True, text=True)
+        print(r.stdout.rstrip() + r.stderr.rstrip())
+        check(r.returncode == 0, "host tick tests failed")
+
+
 def hybrid_image_tests(elf):
     """hybrid.md: the module's handlers are in the image; the settings-record writer only in main."""
     spi = elf.symbol("SPI1_IRQHandler")
@@ -407,6 +461,7 @@ def main():
     host_c_tests()
     host_scan_tests()
     host_hybrid_tests()
+    host_tick_tests()
     image_tests(elf_path)
     # keys/usb/vial suite (its own runner: per-variant C harness, ported recovery tests, image checks)
     import subprocess

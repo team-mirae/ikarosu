@@ -103,6 +103,7 @@ void settings_defaults(settings_t *s)
     s->deep_index = 2u;
     s->long_action = 0u;
     s->last_profile = 0u;
+    s->output_bt = false;
     s->record_valid = false;
 }
 
@@ -137,6 +138,7 @@ bool settings_parse(settings_t *s, const uint8_t *rec)
     s->oversampling = (f & 0x04u) != 0u;
     s->custom_calibration = (f & 0x08u) != 0u;
     s->ec_debug = (f & 0x10u) != 0u;
+    s->output_bt = (f & 0x20u) != 0u; /* hybrid.md 4; the reference writes 0 (USB) */
 
     if ((rec[OFF_LED0] & 0x0Fu) <= 4u) {
         s->led_mode[0] = rec[OFF_LED0] & 0x0Fu;
@@ -255,7 +257,8 @@ void settings_record_build(const settings_t *s, uint8_t out[SETTINGS_RECORD_SIZE
     out[OFF_QUICKTAP] = s->quick_tap_term;
     out[OFF_FLAGS] = (uint8_t)((s->permissive_hold ? 0x01u : 0u) | (s->tap_preferred ? 0x02u : 0u) |
                                (s->oversampling ? 0x04u : 0u) | (s->custom_calibration ? 0x08u : 0u) |
-                               (s->ec_debug ? 0x10u : 0u) | ((s->led_mode[0] & 3u) << 6));
+                               (s->ec_debug ? 0x10u : 0u) | (s->output_bt ? 0x20u : 0u) |
+                               ((s->led_mode[0] & 3u) << 6));
     wr16(out, OFF_CLASSIC, s->classic_release);
     for (unsigned i = 0; i < 6u; i++) {
         out[OFF_CURVE + i] = s->curve[i];
@@ -298,5 +301,14 @@ bool settings_record_set_last_profile(uint8_t profile)
         return false;
     }
     g_settings.last_profile = profile;
+    return true;
+}
+
+bool settings_record_set_output_bt(bool bt)
+{
+    if (g_settings.output_bt == bt) {
+        return false;
+    }
+    g_settings.output_bt = bt;
     return true;
 }

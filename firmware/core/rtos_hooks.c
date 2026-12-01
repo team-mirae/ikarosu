@@ -8,6 +8,12 @@
 #include "cm0plus.h"
 #include "platform.h"
 
+/* SysTick must count the processor clock (platform.md "SysTick"). With configSYSTICK_CLOCK_HZ defined the port
+ * selects the external SysTick clock, HCLK / 8 on the STM32L0, and the RTOS tick runs 8 times slow. */
+#ifdef configSYSTICK_CLOCK_HZ
+#error "configSYSTICK_CLOCK_HZ must not be defined: SysTick has to run from the processor clock"
+#endif
+
 /* Idle: WFI once per pass (tickless idle handles the longer sleeps). */
 void vApplicationIdleHook(void)
 {

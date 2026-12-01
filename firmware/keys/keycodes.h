@@ -40,7 +40,7 @@
 #define KC_CUSTOM_FIRST  0x7E00u
 #define KC_BT_FIRST      0x7E02u     /* BT Select 1 ... */
 #define KC_BT_LAST       0x7E10u     /* ... BT / USB toggle: the Bluetooth hook (hybrid.md, keys/output.h) */
-#define KC_OUTPUT_USB    0x7E11u     /* main: back to USB if output is Bluetooth on USB power */
+#define KC_OUTPUT_USB    0x7E11u     /* main: output choice back to USB if Bluetooth (hybrid.md 4) */
 #define KC_ANSI_MODE     0x7E12u     /* main: enter ANSI mode */
 
 /* HID usage pages 0x07 numbers used by key processing */

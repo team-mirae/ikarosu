@@ -918,7 +918,8 @@ static void test_writer(void)
 /* 4. hybrid_task.c with a simulated radio                                                                      */
 /* ============================================================================================================ */
 
-static void boot(bool battery)
+/* Reset with the given power source and stored output choice (hybrid.md 4, settings record byte 321 bit 5). */
+static void boot_out(bool battery, bool out_bt)
 {
     memset(&R, 0, sizeof R);
     R.connected = -1;
@@ -934,11 +935,15 @@ static void boot(bool battery)
     notified = 0;
     T = 100000;
     settings_defaults(&g_settings);
+    g_settings.output_bt = out_bt;
     memset(ee, 0, sizeof ee);
     ee_writes = 0;
     ee_fail_at = -1;
     scan_hook_task_start();
 }
+
+/* Most scenarios: on battery the user has chosen Bluetooth, on USB power USB. */
+static void boot(bool battery) { boot_out(battery, battery); }
 
 static bool pass(void)
 {
@@ -969,7 +974,8 @@ static bool radio_got(const char *hex)
 
 static void test_task(void)
 {
-    /* Boot on battery: clock to 4 MHz, output Bluetooth, automatic select of profile 0 after hello (vector 3) */
+    /* Boot on battery with the output choice Bluetooth: clock to 4 MHz, automatic select of profile 0 after hello
+     * (vector 3) */
     boot(true);
     CHECK(pass() && clock_switches == 1 && clock_battery, "boot on battery: 4 MHz");
     CHECK(output_is_bluetooth() && output_on_battery(), "battery: output Bluetooth");
@@ -1037,14 +1043,24 @@ static void test_task(void)
     passes(30);
     CHECK(R.last_select == 3 && g_settings.last_profile == 3, "next profile = 3");
 
-    /* Vector 20: USB plugged, output not manual: released + idle, output USB, 32 MHz */
+    /* Vector 20 (revised 2026-12-01): USB plugged with the output choice Bluetooth: output and connection stay */
     int idles = R.idles;
     pin_bat = false;
     passes(30);
-    CHECK(!clock_battery && !output_is_bluetooth(), "v20 USB power: 32 MHz, output USB");
-    CHECK(R.idles == idles + 1 && R.connected == -1, "v20 idle requested");
+    CHECK(!clock_battery && output_is_bluetooth(), "v20 USB power: 32 MHz, output stays Bluetooth");
+    CHECK(R.idles == idles && R.connected == 3 && g_link.active_slot == 3, "v20 no idle, the connection stays up");
+    int u2 = usb_reports;
+    report_keyboard(&kr);
+    passes(5);
+    CHECK(usb_reports == u2, "v20 keys still go to the radio on USB power");
 
-    /* Toggle on USB power (4): to Bluetooth needs hello; select of the last-used profile */
+    /* Toggle from Bluetooth (4 step 2): released, idle, output choice USB */
+    output_bluetooth_key(0x7E10);
+    CHECK(!output_is_bluetooth(), "toggle -> USB");
+    passes(30);
+    CHECK(R.idles == idles + 1 && R.connected == -1, "toggle to USB: idle requested");
+
+    /* Toggle from USB (4 step 3): needs hello; select of the last-used profile */
     output_bluetooth_key(0x7E10);
     CHECK(output_is_bluetooth() && g_link.req == LINK_REQ_SELECT && g_link.req_slot == 3, "toggle -> Bluetooth");
     passes(30);
@@ -1052,7 +1068,7 @@ static void test_task(void)
     int u1 = usb_reports;
     report_keyboard(&kr);
     passes(5);
-    CHECK(usb_reports == u1, "manual Bluetooth: keys go to the radio");
+    CHECK(usb_reports == u1, "output Bluetooth: keys go to the radio");
     idles = R.idles;
     output_toggle(); /* 0x7E11 path */
     CHECK(!output_is_bluetooth(), "toggle back -> USB");
@@ -1061,6 +1077,10 @@ static void test_task(void)
     int u0 = usb_reports;
     report_keyboard(&kr);
     CHECK(usb_reports == u0 + 1, "keys to USB");
+    int sels = R.selects;
+    output_toggle(); /* 0x7E11 with output USB: never sets Bluetooth */
+    passes(30);
+    CHECK(!output_is_bluetooth() && R.selects == sels && g_link.req == LINK_REQ_NONE, "0x7E11 with USB: nothing");
 
     /* Selecting a profile on USB power switches output to Bluetooth (5.5 step 2); survives replug */
     output_bluetooth_key(0x7E02);
@@ -1070,7 +1090,7 @@ static void test_task(void)
     passes(5);
     pin_bat = false;
     passes(5);
-    CHECK(output_is_bluetooth(), "manual Bluetooth survives unplug/replug");
+    CHECK(output_is_bluetooth(), "the output choice survives unplug/replug");
     output_toggle();
     passes(30);
 
@@ -1545,14 +1565,20 @@ static void test_record_task(void)
     pin_bat = false;
     pass();
     hyb_diag_radio_record(r);
-    CHECK(ring_count(r, RREC_EV_POWER) == 1 && ring_count(r, RREC_EV_OUTPUT) == 1 && r[27] == 0 && r[3] == 0,
-          "USB plugged: power-source and output events, output USB, power USB");
+    CHECK(ring_count(r, RREC_EV_POWER) == 1 && ring_count(r, RREC_EV_OUTPUT) == 0 && r[27] == 1 && r[3] == 0,
+          "USB plugged: power-source event only, output stays Bluetooth, power USB");
     passes(30);
     output_bluetooth_key(0x7E10);
     pass();
     hyb_diag_radio_record(r);
-    CHECK(ring_count(r, RREC_EV_OUTPUT) == 1 && r[27] == 1, "toggle: output change to Bluetooth");
+    CHECK(ring_count(r, RREC_EV_OUTPUT) == 1 && r[27] == 0, "toggle: output change to USB");
     passes(30);
+    output_bluetooth_key(0x7E10);
+    pass();
+    hyb_diag_radio_record(r);
+    CHECK(ring_count(r, RREC_EV_OUTPUT) >= 1 && r[27] == 1, "toggle: output change back to Bluetooth");
+    passes(30);
+    CHECK(g_link.req == LINK_REQ_NONE && g_link.active_slot <= 3u, "toggle to Bluetooth: last-used profile selected");
 
     /* power-off with a radio that stopped answering: drain and idle exchange time out */
     R.alive = false;
@@ -1888,18 +1914,29 @@ static void test_reqlog_task(void)
                                   RLOG_NOTIFY, 0x02};
     CHECK(log_seq_at(0, fnq, 6), "Fn+Q: key, queued pair 0, pairing on, polled, completed, advertising");
 
-    /* The scenario of the second battery test: USB plugged with a radio that stopped polling: an idle request
-     * stays pending; then Fn+Ctrl+1 (select profile 0) is refused with reason 2, the pending kind idle (3). */
+    /* USB plugged with the output choice Bluetooth (hybrid.md 4, revised): only the power entry; no output change,
+     * no idle request (before the revision this was the second battery test's suspect: an idle left pending). */
     output_key_pressed(0x7E02);
     output_bluetooth_key(0x7E02);
     passes(10);
-    R.alive = false;
     hyb_diag_radio_clear();
     pin_bat = false;
     pass();
     log_get();
-    static const uint8_t plug[] = {RLOG_POWER, 0, RLOG_OUTPUT, 0, RLOG_QUEUED, 0x03};
-    CHECK(log_seq_at(0, plug, 3) && g_link.req == LINK_REQ_IDLE, "USB plugged: power 0, output 0, idle queued (pending)");
+    static const uint8_t plug[] = {RLOG_POWER, 0};
+    CHECK(LG[0] == 1 && log_seq_at(0, plug, 1) && g_link.req == LINK_REQ_NONE && output_is_bluetooth(),
+          "USB plugged: power 0 only, output stays Bluetooth, no idle");
+
+    /* A radio that stopped polling: the toggle to USB leaves its idle request pending; then Fn+Ctrl+1 (select
+     * profile 0) is refused with reason 2, the pending kind idle (3). */
+    R.alive = false;
+    hyb_diag_radio_clear();
+    output_key_pressed(0x7E10);
+    output_bluetooth_key(0x7E10);
+    log_get();
+    static const uint8_t tusb[] = {0x11, 0x10, RLOG_QUEUED, 0x03, RLOG_OUTPUT, 0};
+    CHECK(log_seq_at(0, tusb, 3) && g_link.req == LINK_REQ_IDLE && !output_is_bluetooth(),
+          "toggle to USB: key, idle queued (pending), output 0");
     output_key_pressed(0x7E02);
     output_bluetooth_key(0x7E02);
     log_get();
@@ -1934,7 +1971,7 @@ static void test_reqlog_task(void)
     pass();
     log_get();
     CHECK(LG[0] >= 1 && LG[4] == RLOG_POWER && LG[5] == 1 && log_count(RLOG_OUTPUT, -1) == 0,
-          "unplugged with manual Bluetooth: power 1, no output change");
+          "unplugged with the output choice Bluetooth: power 1, no output change");
 
     /* Survives the firmware's reset (USB power while OFF from battery) with the scan task's boot */
     passes(30);
@@ -2006,6 +2043,142 @@ static void test_pulse(void)
     }
 }
 
+/* hybrid.md 4 (revised 2026-12-01): the output is one stored choice, changed only by the user's keys; vectors 20/20b. */
+static bool radio_got_key(void)
+{
+    for (int i = 0; i < R.nlog; i++) {
+        if (R.log[i][0] == 0x01 && R.log[i][2] == 0x04) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_output_choice(void)
+{
+    kb_report_t kr;
+    memset(&kr, 0, sizeof kr);
+    kr.slots[0] = 0x04;
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    settings_t chk;
+#endif
+
+    /* The task's settings writer is static: let a save left over from the previous test finish first (a real reset
+     * would clear it). */
+    boot(false);
+    passes(3000);
+
+    /* Battery with the choice USB (the default): nothing typed, no automatic selection, no fallback. */
+    boot_out(true, false);
+    R.alive = R.connect_on_select = R.disconnect_on_idle = true;
+    passes(50);
+    CHECK(clock_battery && !output_is_bluetooth() && output_on_battery(), "battery, choice USB: output USB, 4 MHz");
+    CHECK(g_link.hello && R.selects == 0 && R.pairs == 0 && g_link.req == LINK_REQ_NONE,
+          "battery, choice USB: hello, no automatic select");
+    report_keyboard(&kr);
+    passes(3000);
+    CHECK(!radio_got_key() && R.selects == 0 && !output_is_bluetooth(), "battery, choice USB: no key to the radio, no fallback");
+    bool on;
+    (void)output_led_override(0, T, &on); /* indicators keep working (no crash, no change of output) */
+    CHECK(!output_is_bluetooth(), "indicators do not change the output");
+
+    /* A profile key on battery sets Bluetooth (7 step 2) and is saved like the profile (main). */
+    int w0 = ee_writes;
+    output_bluetooth_key(0x7E03);
+    CHECK(output_is_bluetooth() && g_link.req == LINK_REQ_SELECT && g_link.req_slot == 1, "Fn+Ctrl+2 on battery: Bluetooth, select 1");
+    passes(30);
+    CHECK(g_link.active_slot == 1 && R.connected == 1, "connected to 1");
+    R.nlog = 0;
+    report_keyboard(&kr);
+    passes(10);
+    CHECK(radio_got_key(), "keys go to the radio now");
+    passes(800);
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    CHECK(ee_writes > w0 && (ee[321] & 0x20) && settings_parse(&chk, ee) && chk.output_bt && chk.last_profile == 1,
+          "main: choice Bluetooth saved in byte 321 bit 5 with profile 1");
+#else
+    CHECK(ee_writes == w0, "recovery: the record is never written");
+#endif
+
+    /* Power changes never change the output, and cost no EEPROM writes (vector 20). */
+    w0 = ee_writes;
+    int idles = R.idles, sels = R.selects;
+    for (int i = 0; i < 3; i++) {
+        pin_bat = false;
+        passes(40);
+        CHECK(output_is_bluetooth() && !clock_battery && R.connected == 1 && R.idles == idles,
+              "v20 plug %d: output Bluetooth, connection up, no idle", i);
+        pin_bat = true;
+        passes(40);
+        CHECK(output_is_bluetooth() && clock_battery, "unplug %d: output Bluetooth", i);
+    }
+    passes(800);
+    CHECK(ee_writes == w0, "power changes: no settings write");
+    CHECK(R.selects == sels + 3 && R.last_select == 1, "each unplug with Bluetooth: automatic select of the last-used profile");
+
+    /* Fn+Ctrl+0 (0x7E11) on battery sets USB; idle requested; saved (main). */
+    output_toggle();
+    CHECK(!output_is_bluetooth(), "Fn+Ctrl+0 on battery: USB");
+    passes(30);
+    CHECK(R.idles == idles + 1 && R.connected == -1, "Fn+Ctrl+0: idle requested, Bluetooth host released");
+    passes(800);
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    CHECK(!(ee[321] & 0x20) && settings_parse(&chk, ee) && !chk.output_bt, "main: choice USB saved");
+#endif
+    R.nlog = 0;
+    report_keyboard(&kr);
+    passes(2000);
+    CHECK(!radio_got_key() && !output_is_bluetooth(), "battery, choice USB again: nothing to the radio");
+
+    /* Power-off and STOP wake on battery leave the choice alone (no select after wake). */
+    sels = R.selects;
+    output_bluetooth_key(0x7E0B);
+    pass();
+    pass();
+    CHECK(stop_calls >= 1 && !output_hybrid_powered(), "power-off on battery: STOP");
+    stop_result = true;
+    pass();
+    stop_result = false;
+    passes(50);
+    CHECK(output_hybrid_powered() && !output_is_bluetooth() && R.selects == sels, "STOP wake: output USB, no select");
+
+    /* The toggle from USB on battery: Bluetooth, select of the last-used profile (4 step 3). */
+    output_bluetooth_key(0x7E10);
+    CHECK(output_is_bluetooth() && g_link.req == LINK_REQ_SELECT && g_link.req_slot == 1, "toggle on battery: Bluetooth, select 1");
+    passes(30);
+    CHECK(g_link.active_slot == 1, "toggle on battery: connected to 1");
+
+    /* Reset keeps the choice (boot reads the record): battery boot with Bluetooth stored selects automatically. */
+    boot_out(true, true);
+    R.alive = R.connect_on_select = true;
+    passes(50);
+    CHECK(output_is_bluetooth() && R.selects == 1, "reset with choice Bluetooth: output Bluetooth, automatic select");
+
+    /* Vector 20b: USB unplugged with the choice USB: output stays USB, no select; profile keys still work. */
+    boot_out(false, false);
+    R.alive = R.connect_on_select = R.disconnect_on_idle = true;
+    passes(50);
+    CHECK(!output_is_bluetooth() && R.selects == 0, "USB power, choice USB");
+    pin_bat = true;
+    passes(100);
+    CHECK(!output_is_bluetooth() && clock_battery && R.selects == 0 && g_link.req == LINK_REQ_NONE,
+          "v20b unplugged: output USB, no automatic select");
+    R.nlog = 0;
+    report_keyboard(&kr);
+    passes(10);
+    CHECK(!radio_got_key(), "v20b nothing typed over the radio");
+    output_bluetooth_key(0x7E06); /* pair profile 0 */
+    CHECK(output_is_bluetooth() && g_link.pairing, "v20b pair key on battery: Bluetooth, pairing");
+    passes(30);
+    CHECK(R.pairs == 1 && R.last_pair == 0, "v20b pair 0 sent");
+
+    /* Plugged in again while pairing/advertising on Bluetooth: output stays Bluetooth, no idle. */
+    idles = R.idles;
+    pin_bat = false;
+    passes(40);
+    CHECK(output_is_bluetooth() && R.idles == idles, "plug while on Bluetooth: output and radio untouched");
+}
+
 int main(void)
 {
     test_link();
@@ -2014,6 +2187,7 @@ int main(void)
     test_writer();
 #endif
     test_task();
+    test_output_choice();
     test_record();
     test_record_link();
     test_record_task();

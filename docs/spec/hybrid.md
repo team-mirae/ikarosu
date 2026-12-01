@@ -248,7 +248,7 @@ Keycodes (16-bit, in the user keycode range; they are part of the Vial-visible k
 | 0x7E0E | show profile (connected, else last-used) for 3 s |
 | 0x7E0F | select the next profile (connected or last-used, +1 modulo 4) |
 | 0x7E10 | toggle output (4) |
-| 0x7E11 | main only: output to USB (toggle only if output is Bluetooth on USB power) |
+| 0x7E11 | main only: output to USB (if output is Bluetooth, on either power source; section 4) |
 
 All act on press only; releases are swallowed.
 

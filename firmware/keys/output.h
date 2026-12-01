@@ -9,12 +9,12 @@
  *
  *   output_is_bluetooth()            key task (0x7E11, ANSI/tide refusal), USB task (tide refusal, LED rule),
  *                                    report producers (usb.md 8.1: Bluetooth diversion)
- *   output_on_battery()              USB task (usb.md 9.3 teardown), key task (0x7E11), LED rule
+ *   output_on_battery()              USB task (usb.md 9.3 teardown), LED rule
  *   output_hybrid_powered()          LED rule ("power saving active", indicators.md 4)
  *   output_bluetooth_key(code)       key task, on press of 0x7E02-0x7E10 (keys.md 8; the key's release is
  *                                    claimed and does nothing)
- *   output_toggle()                  key task, on press of 0x7E11 when output is Bluetooth on USB power
- *                                    (hybrid.md 4 "Toggle output")
+ *   output_toggle()                  key task, on press of 0x7E11 when output is Bluetooth, on either power
+ *                                    source: sets the output choice to USB (hybrid.md 4 "Toggle output")
  *   output_key_pressed(code)         key task, on every press of 0x7E02-0x7E11 before it acts (the request log,
  *                                    usb.md 7.5 sub 0x06)
  *   output_bluetooth_keyboard(r)     report producers while output is Bluetooth: the modifier byte and the six

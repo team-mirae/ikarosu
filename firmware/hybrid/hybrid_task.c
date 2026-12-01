@@ -57,7 +57,6 @@ typedef struct {
     volatile bool wake_req;
     volatile bool critical;
     uint32_t critical_since;
-    volatile bool manual_bt;
     volatile bool auto_due;
     bool src_known, src_bat;   /* link service power-source tracking */
     bool clock_bat;            /* the clock tree in use */
@@ -80,20 +79,17 @@ static const uint8_t deep_minutes[10] = {0u, 1u, 3u, 5u, 10u, 20u, 30u, 40u, 50u
 
 static uint32_t now_ms(void) { return (uint32_t)xTaskGetTickCount(); }
 
-/* ---- settings: the last-used profile ------------------------------------------------------------------- */
+/* ---- settings: the last-used profile and the output choice ---------------------------------------------- */
 
 #if !defined(IKAROSU_VARIANT_RECOVERY)
 static volatile bool s_settings_changed;
 static volatile uint32_t s_settings_changed_at;
 #endif
 
-/* Remember the profile (hybrid.md 5.5 step 5, 5.7 step 3, 11). Main: marks the record for the deferred save;
- * recovery: RAM only (the recovery variant never writes the record). */
-static void remember_profile(uint8_t slot)
+/* A settings-record field changed: main marks the record for the deferred save; recovery keeps it in RAM only
+ * (the recovery variant never writes the record). Called inside LINK_LOCK(). */
+static void settings_changed(bool changed, uint32_t now)
 {
-    uint32_t now = now_ms();
-    LINK_LOCK();
-    bool changed = settings_record_set_last_profile(slot);
 #if !defined(IKAROSU_VARIANT_RECOVERY)
     if (changed) {
         s_settings_changed_at = now;
@@ -103,6 +99,14 @@ static void remember_profile(uint8_t slot)
     (void)changed;
     (void)now;
 #endif
+}
+
+/* Remember the profile (hybrid.md 5.5 step 5, 5.7 step 3, 11). */
+static void remember_profile(uint8_t slot)
+{
+    uint32_t now = now_ms();
+    LINK_LOCK();
+    settings_changed(settings_record_set_last_profile(slot), now);
     LINK_UNLOCK();
 }
 
@@ -134,7 +138,8 @@ void settings_save_service(uint32_t now)
 
 /* ---- small helpers ---------------------------------------------------------------------------------------- */
 
-static bool output_bt(void) { return hyb_pin_battery() || H.manual_bt; }
+/* The output (hybrid.md 4): the stored choice, on either power source. */
+static bool output_bt(void) { return g_settings.output_bt; }
 
 /* ---- radio record (usb.md 7.5 sub 0x05) ------------------------------------------------------------------- */
 
@@ -165,8 +170,7 @@ static void rec_event(uint8_t code)
     LINK_UNLOCK();
 }
 
-/* Output changes (radio record event 9, request log 0x40) where they happen: a profile request or the toggle
- * changing manual Bluetooth (any task), the power source (link service). */
+/* Output changes (radio record event 9, request log 0x40) where they happen: set_output (any task). */
 static void output_track(void)
 {
     bool ob = output_bt(), changed = false;
@@ -183,6 +187,17 @@ static void output_track(void)
     if (changed) {
         rec_event(RREC_EV_OUTPUT);
     }
+}
+
+/* Set the output choice (hybrid.md 4): only the user's keys get here (profile and pair requests, the toggle,
+ * Fn+Ctrl+0). Saved like the last-used profile. */
+static void set_output(bool bt)
+{
+    uint32_t now = now_ms();
+    LINK_LOCK();
+    settings_changed(settings_record_set_output_bt(bt), now);
+    LINK_UNLOCK();
+    output_track();
 }
 
 /* After a sub 0x03 clear (radio_record.c). */
@@ -248,10 +263,7 @@ static bool profile_request(uint8_t slot, bool pair)
         return false;
     }
     send_released();                     /* 1 */
-    if (!hyb_pin_battery()) {
-        H.manual_bt = true;              /* 2: output becomes Bluetooth */
-        output_track();
-    }
+    set_output(true);                    /* 2: output choice Bluetooth, on either power source */
     if (!link_request_profile(&g_link, slot, pair, now_ms())) { /* 3 */
         return false;
     }
@@ -295,26 +307,19 @@ static void request_sleep(void)
     }
 }
 
-/* Toggle output (4). */
-static void toggle_output(void)
+/* Toggle output (4), and Fn+Ctrl+0 (`to_usb_only`: never sets Bluetooth). Either power source. */
+static void toggle_output(bool to_usb_only)
 {
     send_released();                                            /* 1 */
-    bool bat = hyb_pin_battery();
-    if (output_bt() && !bat) {                                  /* 2 */
+    if (output_bt()) {                                          /* 2 */
         drain(DRAIN_MS);
         (void)link_request_idle(&g_link, false);
-        H.manual_bt = false;
-        output_track();
-    } else if (!bat) {                                          /* 3 */
-        if (g_link.hello) {
-            H.manual_bt = true;
-            output_track();
-            (void)profile_request(g_settings.last_profile & 3u, false);
-        }
-    } else {                                                    /* 4 */
-        H.manual_bt = false;
+        set_output(false);
+    } else if (!to_usb_only && g_link.hello) {                  /* 3 */
+        set_output(true);
+        (void)profile_request(g_settings.last_profile & 3u, false);
     }
-    send_released();                                            /* 5 */
+    send_released();                                            /* 4 */
 }
 
 static void show_profile(void)
@@ -338,7 +343,7 @@ bool output_on_battery(void) { return hyb_pin_battery(); }
 bool output_hybrid_powered(void) { return H.powered; }
 bool scan_hook_output_bluetooth(void) { return output_bt(); }
 
-void output_toggle(void) { toggle_output(); }
+void output_toggle(void) { toggle_output(true); } /* Fn+Ctrl+0 (keys.c): sets USB only */
 
 /* Request log (usb.md 7.5 sub 0x06): every press of 0x7E02-0x7E11 that reaches the key hooks (keys.c). */
 void output_key_pressed(uint16_t code)
@@ -364,7 +369,7 @@ void output_bluetooth_key(uint16_t code)
         case 0x7E0Du: (void)profile_request(connected_or_last(), true); break;
         case 0x7E0Eu: show_profile(); break;
         case 0x7E0Fu: (void)profile_request((uint8_t)((connected_or_last() + 1u) & 3u), false); break;
-        case 0x7E10u: toggle_output(); break;
+        case 0x7E10u: toggle_output(false); break;
         default: break;
         }
     }
@@ -425,14 +430,10 @@ static void link_service(uint32_t now, bool bat)
             LINK_UNLOCK();
         }
         rec_event(RREC_EV_POWER);
-        output_track(); /* the output follows the pin at once (manual Bluetooth aside) */
-        if (bat) {
+        /* hybrid.md 4: a power change never changes the output. To battery with output Bluetooth: reconnect the
+         * last-used profile (automatic selection). To USB power: nothing; a Bluetooth connection stays up. */
+        if (bat && output_bt()) {
             H.auto_due = true;
-        } else if (!H.manual_bt) {
-            static const uint8_t none[6] = {0};
-            (void)link_queue_keyboard(&g_link, 0u, none); /* release the Bluetooth host; output is USB */
-            (void)link_queue_consumer(&g_link, 0u);
-            (void)link_request_idle(&g_link, false);
         }
     }
     /* Radio record: the first pass records the output (later changes are tracked where they happen). */
@@ -742,7 +743,7 @@ static void short_action(void)
     case 2u: show_battery(); break;
     case 3u: request_sleep(); break;
     case 4u: (void)profile_request((uint8_t)((connected_or_last() + 1u) & 3u), false); break;
-    case 5u: toggle_output(); break;
+    case 5u: toggle_output(false); break;
     default: break; /* 0 none; 6, 7 accepted, nothing */
     }
 }
@@ -804,7 +805,7 @@ void scan_hook_task_start(void)
     /* Radio record (usb.md 7.5 sub 0x05): before the SPI interrupt is enabled. The state bytes keep what they held
      * at the reset until the next link event. */
     rrec_power = hyb_pin_battery() ? 1u : 0u;
-    rrec_output = rrec_power; /* manual Bluetooth is cleared at reset */
+    rrec_output = output_bt() ? 1u : 0u; /* the stored output choice (hybrid.md 4) */
     rrec_boot(hyb_reset_csr(), now_ms());
     hyb_hw_init();
 }

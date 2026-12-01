@@ -578,7 +578,7 @@ static void test_k_vectors(void)
     CHECK(g_toggles == 1, "0x7E11: Bluetooth output on USB power: toggles back to USB");
     g_batt = true;
     scan(1, DOWN(FN)); scan(1, DOWN(LCTRL)); tap(10); scan(1, UP(LCTRL)); scan(1, UP(FN));
-    CHECK(g_toggles == 1, "0x7E11: on battery: nothing");
+    CHECK(g_toggles == 2, "0x7E11: Bluetooth output on battery: back to USB too (hybrid.md 4, 2026-12-01)");
     g_bt = g_batt = false;
     g_qseen = g_nqlog;
 

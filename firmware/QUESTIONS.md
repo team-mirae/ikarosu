@@ -486,3 +486,52 @@ Q9. **Not logged** (not in usb.md's list): the radio's hello (a radio that reset
 Q10. **Size.** Main bound 47,856 B of Bank 2 (+720 B), RAM 14,076 B static (128 B `.noinit`, +60), main stack
     6,404 B; recovery 36,880 B / 11,980 B.
 
+
+## RTOS tick 8 times slow (hardware-found bug, 2026-12-01)
+
+Q1. **Found on hardware.** On battery the request log's ms-since-boot timestamps moved about 2 s while the user
+    waited about 10 s and 15 s, the pairing blink (250 ms) was visibly slow, and holding the power button did not
+    turn the keyboard off. **Root cause:** `core/FreeRTOSConfig.h` defined `configSYSTICK_CLOCK_HZ` (as
+    `configCPU_CLOCK_HZ`). FreeRTOS's ARM_CM0 port takes any definition of it to mean "SysTick runs from the other
+    clock" and writes SYST_CSR with CLKSOURCE = 0 (CSR = 3 instead of 7, in `vPortSetupTimerInterrupt` and on
+    every tickless-idle exit). On the STM32L0 that clock is HCLK / 8 (RM0376 clock tree), while the reload stays
+    HCLK / 1000 - 1: every tick lasted 8 ms, **at both core clocks**, not only on battery (platform.md "SysTick"
+    says CLKSOURCE = 1). The clock-switch code itself was right: `hyb_clock_switch` and the STOP exit update
+    `platform_core_clock_hz` and call `vPortSetupTimerInterrupt()` inside the masked section.
+    **Fix:** the define is gone; `core/rtos_hooks.c` refuses to build if it comes back. Everything else timed by the
+    core clock was checked and is right: TIM2 follows the clock (`scan_power_finish_switch`, 4 ticks/µs at 4 and 32
+    MHz, already host-tested), the attention pulse uses TIM2 (its SysTick fallback assumes CLKSOURCE = 1, now true),
+    `platform_delay_us_at` sets CLKSOURCE itself, the scan's poll bounds are computed per call from
+    `platform_core_clock_hz`, and every RTOS wait is in ms = ticks.
+    **Test:** `tests/host_tick_test.c` runs the port's own tick code (extracted from the FreeRTOS sources by
+    run_tests.py) with the real FreeRTOSConfig.h, clock.c and hybrid_hw.c against an RCC/SysTick model in which
+    CLKSOURCE = 0 counts HCLK / 8: reload, CSR and tickless limits at 32 MHz, after the switch to 4 MHz, back, and
+    after a STOP exit; 1000 ticks per simulated second; tickless sleeps; the 250 ms blink; request-log timestamps
+    10 s and 15 s apart; the power button's 2 s long press and soft-OFF wake. With the old define it fails the way
+    the hardware did (10 s logged as 5 x 256 ms, no long press within 3 s).
+
+Q2. **Power button on battery.** The 8 ms tick explains it: the long press (2000 ms) needed 16 s of holding, and a
+    2-3 s hold was released inside the "short" window (500 ticks = 4 s), so it showed the profile instead. Nothing
+    else blocks power-off: the procedure is bounded (drain 40 ms, follow-up 100 ms, idle exchange 1500-3000 passes,
+    then OFF regardless); it is refused only while a power-off is already claimed, or if the stored long action
+    (`g_settings.long_action`) is not 0; it is aborted if USB power appears. Worth checking that the test keyboard's
+    record has long action 0.
+
+## Output choice (hybrid.md 4 revised 2026-12-01)
+
+Q3. **keys.md 8 is stale.** keys.md's table (0x7E11: "only if output is Bluetooth and on USB power") and hybrid.md
+    7's keycode table (line 251) still describe the old rule. Implemented hybrid.md 4 as revised: 0x7E11 sets USB
+    whenever output is Bluetooth, on either power source (`keys.c` no longer checks the power source). Please
+    update keys.md and hybrid.md 7.
+
+Q4. **Automatic selection with the choice Bluetooth.** At reset, on STOP wake and on unplug, the selection of the
+    last-used profile is due only if the choice is Bluetooth (the radio is otherwise left alone). On unplug with a
+    connection already up it still re-selects the profile, as section 4 says ("reconnecting, not a switch").
+
+Q5. **Recovery variant.** The choice lives in g_settings like the last-used profile: read from the record at
+    boot, changed in RAM by the keys, never written (the recovery variant never writes the record).
+
+Q6. **Request log.** The power-change idle request is gone, so the second battery test's case (an idle left
+    pending by plugging USB in) can no longer happen that way; the host test now produces the reason-2 refusal
+    through a toggle to USB with a silent radio. Main bound 47,768 B of Bank 2 (88 B smaller than the request-log
+    build), RAM unchanged.

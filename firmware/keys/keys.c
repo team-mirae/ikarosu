@@ -317,8 +317,8 @@ static bool key_hooks(uint32_t code, bool pressed, uint32_t now)
     if (pressed && code >= KC_BT_FIRST && code <= KC_OUTPUT_USB) {
         output_key_pressed((uint16_t)code); /* the request log (hybrid) */
     }
-    if (code == KC_OUTPUT_USB) { /* 8: only if output is Bluetooth on USB power: toggle back to USB */
-        if (pressed && output_is_bluetooth() && !output_on_battery()) {
+    if (code == KC_OUTPUT_USB) { /* 8, hybrid.md 4 (2026-12-01): output Bluetooth -> USB, on either power source */
+        if (pressed && output_is_bluetooth()) {
             output_toggle();
         }
         return true;

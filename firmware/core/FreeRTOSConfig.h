@@ -20,10 +20,14 @@ __attribute__((noreturn)) void platform_reset(void);
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 0
 #define configNUMBER_OF_CORES                   1
 
-/* Tick: 1 kHz from SysTick on the processor clock. The clock value is read when the scheduler starts and
- * whenever vPortSetupTimerInterrupt() runs again (the scan task's core-clock switch calls it, hybrid.md). */
+/* Tick: 1 kHz from SysTick on the processor clock (platform.md "SysTick": SYST_CSR.CLKSOURCE = 1). The clock
+ * value is read when the scheduler starts and whenever vPortSetupTimerInterrupt() runs again (the hybrid
+ * module's core-clock switch and STOP exit call it, hybrid.md 3 and 9.4).
+ *
+ * configSYSTICK_CLOCK_HZ must stay undefined. Defining it, even as configCPU_CLOCK_HZ, makes the ARM_CM0 port
+ * clear CLKSOURCE, and on the STM32L0 SysTick's other clock is HCLK / 8 (RM0376 clock tree): every tick then
+ * lasts 8 ms at either core clock (found on hardware, QUESTIONS.md). core/rtos_hooks.c refuses to build with it. */
 #define configCPU_CLOCK_HZ                      (platform_core_clock_hz)
-#define configSYSTICK_CLOCK_HZ                  configCPU_CLOCK_HZ
 #define configTICK_RATE_HZ                      1000
 #define configTICK_TYPE_WIDTH_IN_BITS           TICK_TYPE_WIDTH_32_BITS
 

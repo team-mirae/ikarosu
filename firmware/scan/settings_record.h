@@ -5,8 +5,9 @@
  *
  * Who does what:
  * - platform_matrix_hw_init (scan module) calls settings_record_load() once, before the scheduler.
- * - Everyone else reads g_settings (or settings_get()). Treat it as read-only: the only run-time change in
- *   ikarosu is the last Bluetooth profile (settings_record_set_last_profile, hybrid module).
+ * - Everyone else reads g_settings (or settings_get()). Treat it as read-only: the only run-time changes in
+ *   ikarosu are the last Bluetooth profile and the output choice (settings_record_set_last_profile,
+ *   settings_record_set_output_bt, hybrid module).
  * - Writing the record back (main variant only, 500 ms after the last change, word by word in the USB task)
  *   belongs to the hybrid/USB modules: settings_record_writable() + settings_record_build() give them the
  *   image; the EEPROM word writer is theirs (eeprom.md "Writing the data EEPROM"). Not implemented here.
@@ -73,6 +74,7 @@ typedef struct {
     uint8_t deep_index;       /* 2 (3 min) */
     uint8_t long_action;      /* 0 */
     uint8_t last_profile;     /* 0-3, 0 */
+    bool output_bt;           /* byte 321 bit 5: the output choice, 1 = Bluetooth (hybrid.md 4), default USB */
 
     bool record_valid;        /* the stored record passed magic, version and CRC at load */
 } settings_t;
@@ -105,5 +107,9 @@ bool settings_record_writable(const uint8_t cur[SETTINGS_RECORD_SIZE]);
  * i.e. the record became dirty and a save is due (the 500 ms deferred writer is the caller's). Call from one
  * task; the writer snapshots g_settings in a critical section. */
 bool settings_record_set_last_profile(uint8_t profile);
+
+/* Hybrid module: the output choice (hybrid.md 4, byte 321 bit 5). Returns true when it changed (a save is due, as
+ * for the last profile). Same calling rules as settings_record_set_last_profile. */
+bool settings_record_set_output_bt(bool bt);
 
 #endif /* SETTINGS_RECORD_H */
