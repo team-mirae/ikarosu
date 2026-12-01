@@ -450,5 +450,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   scan healthy (warm-up min 107 µs, no ADC errors). Logs cleared. User: **every key works over Bluetooth**
   (profile 4; health checker log); radio record: 839 packets queued / 843 fetched, 0 overflows, 0 timeouts,
   0 SPI errors; output stayed Bluetooth after plugging USB in. "Held 0 ms" re-presses only while more than six
-  keys were down (6-key rollover over Bluetooth, the 7th evicts the oldest, as stock). Pending: Fn+Ctrl+0 and
-  unplug with USB output, power button on battery, pairing blink speed.
+  keys were down (6-key rollover over Bluetooth, the 7th evicts the oldest, as stock). User: Fn+Ctrl+0 back to
+  USB (nothing typed when unplugged), the power button on battery (off and wake), and the pairing blink speed all
+  tested. Back on USB, batteries out.
