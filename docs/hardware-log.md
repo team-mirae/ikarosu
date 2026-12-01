@@ -427,3 +427,10 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   vector page and the keyboard came up in PFU's updater; SW6 OFF; `ikarosu flash` installed the reference build
   `ref-dmk-6cdd1ce` from the updater. Back as A2.00, same serial. Next: find why the first cell reads high in
   `firmware/` (raw-reading readout, compare with the reference) before any further install.
+- 2026-12-01: **firmware/ `9bab759`** (op-amp warm-up before the first cell, 0xF0 diagnostic gated by SW5, SW1
+  chord bypass), main, bound, Bank 2 44,992 B, installed on the test keyboard (chord; it was on the reference),
+  USB only, SW1 and SW5 ON; tide paused during the install. Back as A2.00, same serial.
+  `tools/calib.py` with nothing touched: warm-up min 429 ticks (107 µs), 0 ADC timeouts, 0 invalid samples over
+  12,249 passes; pass ~1.04 ms (just over the 1 ms period). Ctrl: rest 273 (row-0 neighbours 121–369), threshold
+  2199, readings over 60 s 257–289, 0 state changes; no key changed state. **The first-cell chatter is fixed.**
+  Pending: every key in the health checker, Vial, tide, E0 round trip.
