@@ -9,8 +9,9 @@
 
 #include "settings_record.h"
 
-/* Scan-rate index -> compare period in µs (ec-scan.md "Scan period and timer", test vector 1). */
-const uint16_t scan_period_us[SCAN_RATE_COUNT] = {10000u, 8000u, 4000u, 2000u, 1000u, 5000u, 11000u};
+/* Scan-rate index -> compare period in µs (ec-scan.md "Scan period and timer", test vector 1). Index 4 is 1250 µs
+ * (decided 2026-12-01; the reference has 1000): a pass with the op-amp warm-up takes about 1035 µs. */
+const uint16_t scan_period_us[SCAN_RATE_COUNT] = {10000u, 8000u, 4000u, 2000u, 1250u, 5000u, 11000u};
 
 uint32_t scan_scale_for(uint16_t baseline, uint16_t peak)
 {
@@ -44,26 +45,12 @@ static uint16_t max16(uint16_t a, uint16_t b) { return a > b ? a : b; }
 
 void scan_params_snapshot(scan_params_t *p)
 {
+    /* Classic only (calibration.md "No rapid trigger"): the stored rapid-trigger byte and the RT press/release
+     * distances and dead zone are kept in g_settings (written back unchanged) but never used. */
     const settings_t *s = &g_settings;
-    bool rt = s->rapid_trigger != 0u;
-    uint16_t press = s->rt_press;
-    uint16_t release = rt ? s->rt_release : s->classic_release;
-    if (rt && !s->custom_calibration) {
-        press = max16(press, 100u);
-        release = max16(release, 100u);
-    }
     uint16_t a = min16(s->actuation, 1000u);
-    press = min16(press, 1000u);
-    release = min16(release, 1000u);
+    uint16_t release = min16(s->classic_release, 1000u);
     uint16_t z = s->reset_zone;
-    unsigned dz = 25u * s->bottom_dead_zone;
-
-    p->rapid_trigger = rt ? 1u : 0u;
-    p->actuation = a;
-    p->rt_press = press;
-    p->rt_release = release;
-    p->reset_zone = z;
-    p->dead_edge = dz > 1000u ? 0u : (uint16_t)(1000u - dz);
     p->press_point = a;
     p->release_point = a > release ? max16(z, (uint16_t)(a - release)) : z;
 }
@@ -100,6 +87,7 @@ uint32_t scan_timer_psc(uint32_t core_hz)
 
 bool scan_oversampling_wanted(bool battery, unsigned effective_index, bool usb_request, bool bat_request)
 {
+    /* "Not 1 kHz" in ec-scan.md is the default index 4, now 1.25 ms: still never oversampled (QUESTIONS.md). */
     bool requested = battery ? bat_request : usb_request;
     return requested && effective_index != SCAN_RATE_INDEX_DEFAULT;
 }

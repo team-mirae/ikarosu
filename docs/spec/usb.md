@@ -334,7 +334,7 @@ counters.
 | Request | Meaning | Reply data (`n` bytes) |
 |---|---|---|
 | `AA AA F0 01 03 <off 16> <cnt>` | read `cnt` bytes of data EEPROM at 0x08080000 + `off`. Accepted only if `cnt` ≤ 58, `off` ≥ 0x1000 and `off` + `cnt` ≤ 0x1340 (factory tables T0, F1, T2 and their words up to 0x0808133F, calibration.md). Otherwise status 1 | the `cnt` bytes as stored; `n` = `cnt` |
-| `AA AA F0 02 03 <kind> <start> <cnt>` | per-key values for indices `start` … `start` + `cnt` − 1, index i = col × 8 + row (stock's order, calibration.md). Accepted only if `kind` ≤ 7, `cnt` ≤ 29 and `start` + `cnt` ≤ 128 | `cnt` × u16; `n` = 2 × `cnt` |
+| `AA AA F0 02 03 <kind> <start> <cnt>` | per-key values for indices `start` … `start` + `cnt` − 1, index i = col × 8 + row (stock's order, calibration.md). Accepted only if `kind` ≤ 11, `cnt` ≤ 29 and `start` + `cnt` ≤ 128 | `cnt` × u16; `n` = 2 × `cnt` |
 | `AA AA F0 03 00` | diagnostic reset: per key minimum → 0xFFFF, maximum → 0, change count → 0; scan timing minimum → 0xFFFF, maxima and the two error counts → 0. Applied by the scan task at the start of its next pass | none; `n` = 0 |
 | `AA AA F0 04 00` | scan timing (new) | 22 bytes, below |
 
@@ -667,7 +667,7 @@ padding:
 - `AA AA F0 01 03 00 17 10` (tide pairing keys at 0x1700) → `55 55 F0 01 01 00`, nothing read.
 - `AA AA F0 01 03 00 10 3B` (59 bytes) → `55 55 F0 01 01 00`.
 - `AA AA F0 02 03 03 74 0C` (kind 3, indices 116–127) → status 0, `n` = 0x18; indices 120–127 (col 15) are 0.
-- `AA AA F0 02 03 03 75 0C` (`start` 117 + 12 = 129 > 128) → `55 55 F0 01 02 00`; kind 8 → status 1;
+- `AA AA F0 02 03 03 75 0C` (`start` 117 + 12 = 129 > 128) → `55 55 F0 01 02 00`; kind 12 → status 1;
   `cnt` 30 → status 1.
 - Ctrl with *T* = 2194 and F1 = 1926 → kind 3 at index 0 = `92 08`, kind 4 = `0C 01` (268), kind 5 = 268.
 - `AA AA F0 03 00` → `55 55 F0 00 03 00`; then kind 1 for a key not sampled since → `FF FF`.

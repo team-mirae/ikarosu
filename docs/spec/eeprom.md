@@ -178,7 +178,7 @@ recovery variant reads it but never writes it.
 | 6 | 2 | CRC-16 over offsets 8–335 (below) |
 | 8 | 150 | baseline[col][row], 15 × 5 uint16, entry at 8 + 2·(col·5 + row) |
 | 158 | 150 | peak[col][row], same indexing |
-| 308 | 1 | rapid trigger enabled (0/1) |
+| 308 | 1 | rapid-trigger byte: kept as stored and written back unchanged; never used (calibration.md) |
 | 309 | 1 | bottom dead zone, 0–10 (steps of 25 ‰) |
 | 310 | 2 | actuation point, ‰ of range |
 | 312 | 2 | rapid-trigger press delta, ‰ |

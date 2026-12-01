@@ -94,29 +94,23 @@ extern const uint16_t scan_period_us[SCAN_RATE_COUNT];
 /* ---- Per-key decision state (calibration.md) ------------------------------------------------------ */
 
 #define SCAN_KEY_DOWN    0x01u
-#define SCAN_KEY_LATCHED 0x02u
 
+/* No rapid trigger (calibration.md "No rapid trigger", 2026-12-01): no latched flag, no extreme. */
 typedef struct {
     uint16_t rest_sum;    /* sum of the first 16 valid readings */
     uint16_t threshold;   /* factory threshold T, 0 = none */
-    uint16_t extreme;     /* rapid trigger extreme (travel) */
     uint8_t rest_n;       /* valid readings counted, up to 16 */
-    uint8_t flags;        /* SCAN_KEY_DOWN, SCAN_KEY_LATCHED */
+    uint8_t flags;        /* SCAN_KEY_DOWN */
 } scan_key_t;
 
 extern scan_key_t scan_keys[SCAN_CELLS];
 extern uint32_t scan_scale[SCAN_CELLS];        /* Q16 permille per count, from the fallback range */
 
-/* Decision parameters for one pass (calibration.md "Per pass"), built by scan_params_snapshot. */
+/* Decision parameters for one pass (calibration.md "Per pass"), built by scan_params_snapshot. The fallback is
+ * always classic: the settings record's rapid-trigger byte is never read here. */
 typedef struct {
-    uint16_t press_point;    /* classic P = A */
-    uint16_t release_point;  /* classic R */
-    uint16_t actuation;      /* A, capped at 1000 */
-    uint16_t rt_press;       /* p */
-    uint16_t rt_release;     /* r */
-    uint16_t reset_zone;     /* Z */
-    uint16_t dead_edge;      /* E = 1000 - 25 x bottom dead zone */
-    uint8_t rapid_trigger;   /* 0 classic, 1 rapid trigger */
+    uint16_t press_point;    /* classic P = A, capped at 1000 */
+    uint16_t release_point;  /* classic R = max(Z, A - H), or Z if A <= H */
 } scan_params_t;
 
 extern scan_params_t scan_params;
@@ -125,13 +119,32 @@ extern scan_params_t scan_params;
 
 #define SCAN_DIP_SW5_PIN 7u     /* PA7, active low: ON = the 0xF0 diagnostic is answered and readings collected */
 
-/* Per key position (RAM index col * 5 + row): latest valid reading, minimum, maximum, logical-state changes.
- * Written only by scan_decide (RAM code), and only while SW5 read ON at the start of the pass. */
+/* Per key position (RAM index col * 5 + row): latest valid reading, minimum, maximum, logical-state changes
+ * (kinds 0-2, 7), and the chatter counters (kinds 8-11, usb.md 7.5): short presses, quick re-presses, highest
+ * reading while up, lowest reading while down. Written only by scan_decide (RAM code), and only while SW5 read ON
+ * at the start of the pass. */
 extern uint16_t scan_diag_latest[SCAN_CELLS];
 extern uint16_t scan_diag_min[SCAN_CELLS];
 extern uint16_t scan_diag_max[SCAN_CELLS];
 extern uint16_t scan_diag_changes[SCAN_CELLS];
+extern uint16_t scan_diag_short[SCAN_CELLS];    /* kind 8: released < 20 ms after the press began */
+extern uint16_t scan_diag_quick[SCAN_CELLS];    /* kind 9: pressed < 30 ms after the key's previous release */
+extern uint16_t scan_diag_up_max[SCAN_CELLS];   /* kind 10: highest reading decided "up", 0 before any */
+extern uint16_t scan_diag_down_min[SCAN_CELLS]; /* kind 11: lowest reading decided "down", 0xFFFF before any */
 extern uint8_t scan_diag_collect; /* this pass: SW5 ON */
+
+#define SCAN_DIAG_SHORT_MS 20u /* kind 8 */
+#define SCAN_DIAG_QUICK_MS 30u /* kind 9 */
+
+/* Time of the latest logical-state change of each key (its press or its release), in RTOS ticks (1 ms), from
+ * scan_pass_ms. Kept whatever SW5 says (it is never reported), so a press that began with SW5 OFF is still timed
+ * right. Boot: SCAN_EDGE_NONE, far enough back that the first press is never a quick re-press. */
+extern uint32_t scan_diag_edge_ms[SCAN_CELLS];
+#define SCAN_EDGE_NONE 0x80000000u
+
+/* Milliseconds (RTOS ticks) at the start of the current pass: set by flash code (scan_task.c) before each pass,
+ * read by the decision. */
+extern uint32_t scan_pass_ms;
 
 /* Scan timing record, 4 MHz ticks. Written only by the RAM pass code (and scan_diag_note_adc_timeout). */
 typedef struct {

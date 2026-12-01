@@ -28,6 +28,12 @@ uint16_t scan_diag_latest[SCAN_CELLS];
 uint16_t scan_diag_min[SCAN_CELLS];
 uint16_t scan_diag_max[SCAN_CELLS];
 uint16_t scan_diag_changes[SCAN_CELLS];
+uint16_t scan_diag_short[SCAN_CELLS];
+uint16_t scan_diag_quick[SCAN_CELLS];
+uint16_t scan_diag_up_max[SCAN_CELLS];
+uint16_t scan_diag_down_min[SCAN_CELLS];
+uint32_t scan_diag_edge_ms[SCAN_CELLS];
+uint32_t scan_pass_ms;
 uint8_t scan_diag_collect;
 scan_timing_t scan_timing;
 volatile uint8_t scan_diag_reset_req;
@@ -65,40 +71,31 @@ static inline void rest_learn(scan_key_t *k, unsigned col, unsigned row, uint16_
     }
 }
 
-/* Rapid trigger (calibration.md "Fallback: rapid trigger"), travel v already capped at 1000. */
-static inline bool rapid_trigger(scan_key_t *k, uint16_t v, const scan_params_t *p)
+static inline __attribute__((always_inline)) void sat_inc16(uint16_t *c)
 {
-    uint16_t anchor = v < p->dead_edge ? v : p->dead_edge;
-    if (v <= p->reset_zone) {
-        k->flags = 0u;
-        k->extreme = v;
-    } else if (!(k->flags & SCAN_KEY_LATCHED)) {
-        if (v >= p->actuation) {
-            k->flags = SCAN_KEY_LATCHED | SCAN_KEY_DOWN;
-            k->extreme = anchor;
-        } else {
-            k->flags = 0u;
-            k->extreme = v;
-        }
-    } else if (k->flags & SCAN_KEY_DOWN) {
-        if (k->extreme > p->dead_edge) {
-            k->extreme = p->dead_edge;
-        }
-        if (anchor > k->extreme) {
-            k->extreme = anchor;
-        } else if ((uint16_t)(k->extreme - v) >= p->rt_release && k->extreme >= v) {
-            k->flags = SCAN_KEY_LATCHED;
-            k->extreme = v;
-        }
-    } else {
-        if (v < k->extreme) {
-            k->extreme = v;
-        } else if ((uint16_t)(v - k->extreme) >= p->rt_press) {
-            k->flags = SCAN_KEY_LATCHED | SCAN_KEY_DOWN;
-            k->extreme = anchor;
-        }
+    if (*c != 0xFFFFu) {
+        (*c)++;
     }
-    return (k->flags & SCAN_KEY_DOWN) != 0u;
+}
+
+/* A logical-state change (rare next to the per-sample work above it): the change count and the chatter counters
+ * (usb.md 7.5 kinds 7-9). The edge time is kept whatever SW5 says; the counters only while it is ON. */
+static inline __attribute__((always_inline)) void diag_edge(unsigned i, bool pressed)
+{
+    uint32_t now = scan_pass_ms;
+    uint32_t since = now - scan_diag_edge_ms[i]; /* since the release (press) or the press (release) */
+    scan_diag_edge_ms[i] = now;
+    if (!scan_diag_collect) {
+        return;
+    }
+    sat_inc16(&scan_diag_changes[i]);
+    if (pressed) {
+        if (since < SCAN_DIAG_QUICK_MS) {
+            sat_inc16(&scan_diag_quick[i]);
+        }
+    } else if (since < SCAN_DIAG_SHORT_MS) {
+        sat_inc16(&scan_diag_short[i]);
+    }
 }
 
 /* Always inlined: a separate copy would land in flash (.text), which RAM code must not call. */
@@ -113,21 +110,17 @@ static inline __attribute__((always_inline)) bool decide_valid(scan_key_t *k, un
     if (t != 0u) {
         bool down = (k->flags & SCAN_KEY_DOWN) != 0u;
         bool pressed = down ? reading > (uint16_t)(t - SCAN_HYSTERESIS) : reading > t;
-        k->flags = pressed ? (SCAN_KEY_DOWN | SCAN_KEY_LATCHED) : 0u;
-        k->extreme = 0u;
+        k->flags = pressed ? SCAN_KEY_DOWN : 0u;
         return pressed;
     }
 
-    /* 3. Fallback on the per-key range. */
+    /* 3. Fallback on the per-key range: always classic (calibration.md "No rapid trigger"). */
     const scan_params_t *p = &scan_params;
     uint16_t base = g_settings.baseline[i];
     uint16_t v = 0u;
     if (reading > base) {
         uint32_t tr = ((uint32_t)(reading - base) * scan_scale[i]) >> 16;
         v = tr > 1000u ? 1000u : (uint16_t)tr; /* travel caps at 1100; 1000 is the bottom for decisions */
-    }
-    if (p->rapid_trigger) {
-        return rapid_trigger(k, v, p);
     }
     if (!(k->flags & SCAN_KEY_DOWN)) {
         if (v >= p->press_point) {
@@ -149,7 +142,9 @@ SCAN_RAMFUNC bool scan_decide(unsigned col, unsigned row, uint16_t reading, bool
     }
     bool after = decide_valid(k, i, col, row, reading);
 
-    /* Diagnostic record (calibration.md, revised 2026-12-01): only while SW5 is ON (usb.md 7.5). */
+    /* Diagnostic record (calibration.md, revised 2026-12-01): only while SW5 is ON (usb.md 7.5). Per sample: the
+     * overall minimum and maximum, plus one side's extreme by the state this reading was decided into (kind 10 while
+     * up, kind 11 while down). */
     if (scan_diag_collect) {
         scan_diag_latest[i] = reading;
         if (reading < scan_diag_min[i]) {
@@ -158,9 +153,16 @@ SCAN_RAMFUNC bool scan_decide(unsigned col, unsigned row, uint16_t reading, bool
         if (reading > scan_diag_max[i]) {
             scan_diag_max[i] = reading;
         }
-        if (after != before && scan_diag_changes[i] != 0xFFFFu) {
-            scan_diag_changes[i]++;
+        if (after) {
+            if (reading < scan_diag_down_min[i]) {
+                scan_diag_down_min[i] = reading;
+            }
+        } else if (reading > scan_diag_up_max[i]) {
+            scan_diag_up_max[i] = reading;
         }
+    }
+    if (after != before) {
+        diag_edge(i, after);
     }
     return after;
 }
@@ -185,6 +187,10 @@ static inline __attribute__((always_inline)) void diag_reset_apply(void)
         scan_diag_min[i] = 0xFFFFu;
         scan_diag_max[i] = 0u;
         scan_diag_changes[i] = 0u;
+        scan_diag_short[i] = 0u;
+        scan_diag_quick[i] = 0u;
+        scan_diag_up_max[i] = 0u;
+        scan_diag_down_min[i] = 0xFFFFu;
     }
     scan_timing.warm_min = 0xFFFFu;
     scan_timing.warm_max = 0u;

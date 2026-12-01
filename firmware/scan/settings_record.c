@@ -75,7 +75,7 @@ void settings_defaults(settings_t *s)
     s->rt_release = 25u;
     s->reset_zone = 50u;
     s->classic_release = 100u;
-    s->rapid_trigger = 0u;
+    s->rt_byte = 0u;
     s->bottom_dead_zone = 5u;
     s->scan_rate = 4u;
     s->power_saving = true;
@@ -171,7 +171,7 @@ bool settings_parse(settings_t *s, const uint8_t *rec)
     if (s->actuation <= s->reset_zone) {
         s->actuation = (uint16_t)(s->reset_zone + 25u);
     }
-    s->rapid_trigger = rec[OFF_RT];
+    s->rt_byte = rec[OFF_RT]; /* kept as stored, never used (calibration.md "No rapid trigger") */
     if ((rec[OFF_DEBUG] & 0x40u) && rec[OFF_BDZ] <= 10u) {
         s->bottom_dead_zone = rec[OFF_BDZ];
     }
@@ -245,7 +245,7 @@ void settings_record_build(const settings_t *s, uint8_t out[SETTINGS_RECORD_SIZE
         wr16(out, OFF_BASELINE + 2u * i, s->baseline[i]);
         wr16(out, OFF_PEAK + 2u * i, s->peak[i]);
     }
-    out[OFF_RT] = s->rapid_trigger ? 1u : 0u;
+    out[OFF_RT] = s->rt_byte; /* unchanged */
     out[OFF_BDZ] = s->bottom_dead_zone;
     wr16(out, OFF_ACT, s->actuation);
     wr16(out, OFF_PRESS, s->rt_press);

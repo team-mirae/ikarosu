@@ -21,7 +21,8 @@
 /* ---- Provided by the scan module (scan/scan_diag.c; fakes in the USB host harness) ---------------------- */
 
 #define PFU_DIAG_TIMING_LEN 22u
-/* Value of `kind` (0-7) for stock index `index` = col * 8 + row; 0 outside the matrix. */
+/* Value of `kind` (0-11) for stock index `index` = col * 8 + row; 0 outside the matrix. */
+#define PFU_DIAG_KIND_MAX 11u
 uint16_t scan_diag_value(unsigned kind, unsigned index);
 /* Sub 0x03: the scan task applies the reset at the start of its next pass. */
 void scan_diag_request_reset(void);

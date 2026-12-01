@@ -218,7 +218,7 @@ By the hybrid implementer, 2026-12-01. Numbered H1, H2, ...
 
 H1. **Who runs the power-off procedure.** hybrid.md 8.3 lets the key task and the matrix task both run it. Here the
     key task (0x7E0B, 0x7E0C without matrix wake) only claims it atomically (orange LED on at once); the scan task
-    carries it out at its next pass (<= 1 ms on USB power, <= 11 ms on battery). Only the scan task ever waits on
+    carries it out at its next pass (<= 1.25 ms on USB power, <= 11 ms on battery). Only the scan task ever waits on
     the link for long, and the matrix stops scanning during the procedure. Profile requests and the output toggle
     (with its 40 ms drain) run in the caller's task, as specified.
 
@@ -391,7 +391,7 @@ R4. **Readings chosen.** "Last command sent" (byte 24) and event 2: the last com
     instead of 2. Events are logged after the command's effect, so the state bytes show a reply in progress.
     "Complete exchanges" (and event 3): every reply clocked out to its last payload byte (hello included).
     "Suppressed": every link-service call with hello and work pending that the rate limit held back, so it counts
-    passes (1 ms on USB, 11 ms on battery), not distinct requests. "Queued": every keyboard or consumer packet handed
+    passes (1.25 ms on USB, 11 ms on battery), not distinct requests. "Queued": every keyboard or consumer packet handed
     to the queue (also the one that triggers an overflow resync; the resync's two packets and a profile request's
     released packets are not counted). "Fetched": polls answered from the queue (not the current-packet fallback).
     Timeouts (event 6): toggle/power-off drain not emptied in 40 ms, power-off follow-up wait 100 ms, power-off
@@ -535,3 +535,39 @@ Q6. **Request log.** The power-change idle request is gone, so the second batter
     pending by plugging USB in) can no longer happen that way; the host test now produces the reason-2 refusal
     through a toggle to USB with a silent radio. Main bound 47,768 B of Bank 2 (88 B smaller than the request-log
     build), RAM unchanged.
+
+## No rapid trigger, 1.25 ms scan period, chatter counters (spec commit 167c858, 2026-12-01)
+
+C1. **Rapid trigger removed.** `scan_params_t` is now just the classic press and release points; `scan_key_t` lost
+    the extreme and the latched flag (the factory rule's "latched = result, extreme = 0" only fed rapid trigger, so
+    nothing observable changes). The settings field is `rt_byte`: byte 308 as stored, never read by the decision,
+    written back as is (it used to be normalised to 0/1 on write). The RT press/release distances and the bottom
+    dead zone are still loaded and written back for the same reason. Spec leftovers: calibration.md "Edge cases"
+    still says a record with rapid trigger on uses it for fallback keys, and eeprom.md's table still calls byte
+    308 "rapid trigger enabled (0/1)"; both are stale against "No rapid trigger" (implemented: never used).
+
+C2. **1.25 ms at index 4.** `scan_period_us[4]` = 1250 (5000 ticks). Nothing else assumed a pass per 1 ms: the
+    USB task waits on its own (2 ms mounted / 1 ms unmounted / 100 ms battery), key handling, LEDs, hold-tap, the
+    power button and every hybrid timer use RTOS milliseconds, the soft-OFF idle exchange counts its own 1 ms
+    delays, and the only pass counter (`scan_timing.passes`) is reported, not used as time. The 1 ms ADC waits are
+    a timeout, not the period. Two readings of the spec: (a) oversampling stays off at index 4 ("not 1 kHz" read as
+    "not the default index"; ec-scan.md still says "1 kHz" there and in test vector 8); (b) ec-scan.md test vector
+    1 still lists the reference's period bytes `e8 03` for index 4; the test now expects `e2 04`.
+
+C3. **Kinds 8-11.** Bookkeeping is in `scan_decide` (RAM), where the state change is decided: per sample one more
+    compare against the up or the down extreme (by the state the reading was decided into, so "highest while up"
+    never includes the reading that pressed the key); everything else runs only on a state change. Times come
+    from `scan_pass_ms`, the RTOS tick (1 ms) read by the scan task before each pass (flash code, so the RAM code
+    needs no tick access); one u32 per key holds the time of its last change (press or release). That edge time is
+    kept whatever SW5 says (never reported), so a press begun with SW5 OFF and released with it ON is timed from
+    its real start; the counters themselves move only with SW5 ON. At boot it is 0x80000000 ms back, so the first
+    press is never "quick" (a key untouched for exactly 24.9 days could misread once). "< 20 ms" / "< 30 ms" are
+    strict, in whole ticks at pass starts. Sub 0x03 clears 8, 9, 10 (to 0) and 11 (to 0xFFFF), not the edge times.
+    usb.md 7.5 still says "accepted only if `kind` <= 7" and its byte vectors say "kind 8 -> status 1"; implemented
+    <= 11 (kind 12 -> status 1), since the kinds table adds 8-11.
+
+C4. **Cost.** RAM +704 B (4 x 150 B counters, 300 B edge times, 4 B clock, minus the 150 B extremes). Bank 2 -40 B
+    (unbound 47,688 B). `scan_decide` 548 -> 468 B; its common path (T set, no change, SW5 ON) is about 64 Thumb
+    instructions against about 65 before (static count from the disassembly). The host model's pass duration is
+    unchanged (2,074 ticks, 518.5 µs), as it advances time only at register accesses.
+

@@ -188,6 +188,21 @@ def calib_compat_tests(exe):
         rc, out, _ = _run_calib(new_src, "calib_new", exe, U + ["learned"])
         check(rc == 0 and "   Ctrl [  0]    100      16    1700       2" in out,
               "tools/calib.py learned: Ctrl rest 100, 16 samples, T 1700, 2 changes")
+        # chatter (kinds 7-11 and 3, usb.md 7.5): the serve model's A chattered (a 5 ms press, a re-press 15 ms
+        # after its release), Ctrl was pressed once for 100 ms
+        rc, out, log = _run_calib(new_src, "calib_new", exe, U + ["chatter"])
+        rows = [ln.split() for ln in out.splitlines() if re.match(r"^\s+\S+ \[\s*\d+\]", ln)]
+        rows = [[r[0]] + [x.strip("[]") for x in r[1:] if x not in ("[",)] for r in rows]
+        kinds_sent = sorted({q[5] for q in log if q[2:5] == bytes([0xF0, 2, 3])})
+        check(rc == 0 and kinds_sent == [3, 7, 8, 9, 10, 11], f"tools/calib.py chatter: reads kinds 3 and 7-11 ({kinds_sent})")
+        check(len(rows) == 69 and rows[0][:10] == ["A", "24", "4", "1", "1", "1745", "1750", "1748", "3", "52"],
+              f"tools/calib.py chatter: A first (changes 4, short 1, quick 1, max-up 1745, min-down 1750, T 1748, "
+              f"margins 3 and 52): {rows[:1]}")
+        check(rows[1][:10] == ["Ctrl", "0", "2", "0", "0", "100", "3000", "1700", "1600", "1350"],
+              f"tools/calib.py chatter: then Ctrl (more changes), margins 1600 and 1350: {rows[1:2]}")
+        check(rows[2][2:4] == ["0", "0"] and rows[2][6] == "-" and rows[2][9] == "-",
+              f"tools/calib.py chatter: keys never down show - for min-down and its margin: {rows[2:3]}")
+        check(serial not in out, "tools/calib.py chatter prints no serial")
         rc, out, _ = _run_calib(new_src, "calib_new", exe, U + ["timing"])
         m = re.search(r"warm-up, minimum\s+(\d+)", out)
         check(rc == 0 and m and int(m.group(1)) >= 400 and "USB" in out, "tools/calib.py timing: minimum warm-up >= 400")

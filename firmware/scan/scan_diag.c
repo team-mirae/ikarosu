@@ -18,6 +18,11 @@ void scan_diag_init(void)
         scan_diag_min[i] = 0xFFFFu;
         scan_diag_max[i] = 0u;
         scan_diag_changes[i] = 0u;
+        scan_diag_short[i] = 0u;
+        scan_diag_quick[i] = 0u;
+        scan_diag_up_max[i] = 0u;
+        scan_diag_down_min[i] = 0xFFFFu;
+        scan_diag_edge_ms[i] = SCAN_EDGE_NONE;
     }
     scan_timing = (scan_timing_t){.warm_min = 0xFFFFu, .off_last = 0xFFFFu};
 }
@@ -55,6 +60,14 @@ uint16_t scan_diag_value(unsigned kind, unsigned index)
         return k->rest_n;
     case 7:
         return scan_diag_changes[i];
+    case 8:
+        return scan_diag_short[i];
+    case 9:
+        return scan_diag_quick[i];
+    case 10:
+        return scan_diag_up_max[i];
+    case 11:
+        return scan_diag_down_min[i];
     default:
         return 0u;
     }

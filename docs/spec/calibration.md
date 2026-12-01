@@ -265,8 +265,7 @@ written by the scan task.
 - ADC timeouts during the first samples: not counted; rest learning just takes longer.
 - A key down when its *T* appears: the 16th sample is judged with the "down" rule (> *T* − 50) using the fallback's
   logical state.
-- A settings record with rapid trigger on: keys on the fallback (first 15 samples, or keys without *T*) use rapid
-  trigger; keys with *T* never do.
+- A settings record with rapid trigger on: no effect (no rapid trigger since 2026-12-01); fallback keys use classic.
 - A key whose resting reading is high for an analog reason (revised 2026-12-01; seen on Ctrl, the first cell of a
   pass, with too short an op-amp warm-up): if its 16-sample rest is above 700 it gets no *T* and the fallback
   decides it (press at 2578 with the defaults), so it chatters when its readings straddle the fallback's points; if

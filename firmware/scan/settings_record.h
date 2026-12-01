@@ -37,11 +37,11 @@ typedef struct {
     uint16_t rt_release;      /* 25 */
     uint16_t reset_zone;      /* 50 */
     uint16_t classic_release; /* 100 */
-    uint8_t rapid_trigger;    /* 0 = off, anything else = on (deliberate difference: any non-zero is on) */
+    uint8_t rt_byte;          /* byte 308 as stored: never used (no rapid trigger), written back unchanged */
     uint8_t bottom_dead_zone; /* steps of 25 permille, 5 */
 
     /* Scanning (ec-scan.md) */
-    uint8_t scan_rate;        /* index 0-4, 4 = 1 ms */
+    uint8_t scan_rate;        /* index 0-4, 4 = 1.25 ms */
     bool power_saving;        /* USB power saving (recovery variant only), default on */
     bool oversampling;        /* USB oversampling request, default off */
     bool bt_oversampling;     /* battery oversampling request, default off */

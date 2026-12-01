@@ -208,7 +208,7 @@ else.
 | Scan period | from settings, default 1.25 ms | fixed 11 ms |
 
 Oversampling (ADC_CFGR2.OVSE, ratio 4× (OVSR = 001), shift right 2 (OVSS = 0010); result stays 12-bit) is on when
-requested **and** the effective scan rate is not 1 kHz. Request source: on battery the battery-oversampling setting,
+requested **and** the effective scan-rate index is not 4 (the default, 1.25 ms; it was 1 kHz in the reference). Request source: on battery the battery-oversampling setting,
 on USB the oversampling setting (both from the EEPROM settings record, calibration.md; both default off). With the
 defaults, oversampling is never on. Changing it: wait for ADSTART = 0, set ADDIS, wait ADEN = 0, change CFGR2, then
 (USB only) clear ADRDY, set ADEN and wait for ADRDY. This happens at the start of a pass, never mid-pass.
@@ -425,7 +425,7 @@ Host-checkable (from the reference image or derived from this spec):
 
 1. Tables *(ELF)*: row masks `01 00 02 00 04 00 00 04 00 08`; populated map
    `1d 1b 1d 1f 1d 1d 1f 1d 1f 1f 1f 1f 1f 1f 1f` (popcount sum 69); periods
-   `10 27 40 1f a0 0f d0 07 e8 03 88 13 f8 2a`.
+   `10 27 40 1f a0 0f d0 07 e2 04 88 13 f8 2a` (index 4 = 1250 µs; the reference had `e8 03`).
 2. Scan order: the sequence of (col, row) visited in one pass starts (0,0), (0,2), (0,3), (0,4), (1,0), (1,1),
    (1,3), (1,4), (2,0), (2,2), … and ends (14,3), (14,4); 69 entries; the multiplexer select lines switch between
    column 7's last cell (7,4) and column 8's first cell (8,0).

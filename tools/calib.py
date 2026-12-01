@@ -18,6 +18,11 @@ in 4 MHz ticks, error counts, passes).
 `radio` (2026-12-01) prints the radio record (sub 0x05, usb.md 7.5): the Bluetooth radio link's counters, its state
 at the latest event and the last 8 events. It survives a reset (not a power loss: never remove the batteries before
 reading it). `readings --reset` (sub 0x03) clears it too.
+`chatter` (2026-12-01) lists every key with kinds 7-11 (usb.md 7.5): logical-state changes, short presses (released
+< 20 ms after they began), quick re-presses (< 30 ms after the key's release), the highest reading while up and the
+lowest while down, sorted by short presses plus quick re-presses (most first). With each key's threshold T (kind 3)
+and its margins: T - (highest while up) and (lowest while down) - (T - 50). A small or negative margin shows a key
+whose readings come close to, or cross, its press or release point. Counted since boot or `readings --reset`.
 `requests` (2026-12-01) prints the request log (sub 0x06, usb.md 7.5), kept and cleared with the radio record: the
 last 18 Bluetooth/power key presses, control requests (queued, refused and why, polled, completed, replaced,
 dropped or pending over 10 s), notifications, pairing, output and power-source changes, oldest first.
@@ -195,6 +200,35 @@ def radio_record(d):
     return lines
 
 
+def kinds(h, ks):
+    """Per-key values (sub 0x02) for each kind in `ks`: a list of 128 values per kind."""
+    rows = []
+    for kind in ks:
+        v = []
+        for s in range(0, 128, 29):
+            r = xfer(h, 0xF0, 2, bytes([kind, s, min(29, 128 - s)]))
+            v += struct.unpack(f"<{r[5] // 2}H", r[6:6 + r[5]])
+        rows.append(v)
+    return rows
+
+
+def chatter_lines(changes, short, quick, up_max, down_min, thresh):
+    """Kinds 7-11 and 3 (128 values each) -> printable lines, keys sorted by short + quick (most first)."""
+    order = list(LEGEND)
+    keys = sorted(LEGEND, key=lambda i: (-(short[i] + quick[i]), -changes[i], order.index(i)))
+    lines = ["key       idx  changes   short   quick  max-up  min-down  thresh  up-margin  down-margin",
+             "  (short: released < 20 ms after the press; quick: pressed < 30 ms after the release; margins:",
+             "   thresh - max-up and min-down - (thresh - 50); - = no threshold (fallback) or nothing seen)"]
+    for i in keys:
+        t = thresh[i]
+        up = "-" if t == 0 or up_max[i] == 0 else str(t - up_max[i])
+        down = "-" if t == 0 or down_min[i] == 0xFFFF else str(down_min[i] - (t - 50))
+        dm = "-" if down_min[i] == 0xFFFF else str(down_min[i])
+        lines.append(f"  {LEGEND[i]:>7} [{i:3}] {changes[i]:7} {short[i]:7} {quick[i]:7} {up_max[i]:7} {dm:>9} {t:7}"
+                     f" {up:>10} {down:>12}")
+    return lines
+
+
 def table(rows, title):
     print(title)
     for i in sorted(LEGEND, key=lambda i: list(LEGEND).index(i)):
@@ -206,7 +240,8 @@ def main():
     who = ap.add_mutually_exclusive_group(required=True)
     who.add_argument("--target", help="the keyboard's PFU serial")
     who.add_argument("--unit", help="a unit file (JSON with 'serial'); the serial is not printed")
-    ap.add_argument("what", choices=["eeprom", "readings", "thresholds", "learned", "timing", "radio", "requests"])
+    ap.add_argument("what", choices=["eeprom", "readings", "thresholds", "learned", "timing", "radio", "requests",
+                                    "chatter"])
     ap.add_argument("--reset", action="store_true")
     a = ap.parse_args()
     if a.unit:
@@ -240,6 +275,9 @@ def main():
                 v += struct.unpack(f"<{r[5] // 2}H", r[6:6 + r[5]])
             rows.append(v)
         table(rows, "key       idx     rest  samples thresh changes   (thresh 0 = fallback decides)")
+    elif a.what == "chatter":
+        changes, short, quick, up_max, down_min, thresh = kinds(h, (7, 8, 9, 10, 11, 3))
+        print("\n".join(chatter_lines(changes, short, quick, up_max, down_min, thresh)))
     elif a.what == "radio":
         r = xfer(h, 0xF0, 5, b"")
         if r[5] != 56:

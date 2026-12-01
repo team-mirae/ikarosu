@@ -50,7 +50,7 @@ void pfu_diag_reply(const uint8_t *req, uint16_t len, uint8_t out[64])
         }
     } else if (sub == 0x02u && plen == 3u) {
         unsigned kind = p[0], start = p[1], cnt = p[2];
-        if (kind <= 7u && cnt <= 29u && start + cnt <= 128u) {
+        if (kind <= PFU_DIAG_KIND_MAX && cnt <= 29u && start + cnt <= 128u) {
             for (unsigned i = 0; i < cnt; i++) {
                 put16(data + 2u * i, scan_diag_value(kind, start + i));
             }

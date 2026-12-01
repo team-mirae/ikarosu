@@ -37,7 +37,7 @@ warm-up before the first cell, the scan timing and per-key diagnostic records, a
 | `third_party/FreeRTOS-Kernel` | submodule, V11.3.3 (MIT); port `portable/GCC/ARM_CM0`, unmodified |
 | `third_party/tinyusb` | submodule, 0.21.0 (MIT): device stack, FSDEV driver |
 | `scan/` | EC scan, calibration, the settings record (ec-scan.md, calibration.md, eeprom.md); `scan_ram.c` also holds the op-amp warm-up and the diagnostic records, `scan_diag.c` their read-only views for 0xF0 |
-| `usb/pfu_diag.c/.h` | diagnostic command 0xF0 (usb.md 7.5): framing, the factory-table EEPROM read, kinds 0-7, timing, the radio record (sub 0x05), the request log (sub 0x06); gated by DIP SW5 in `pfu_channel.c` |
+| `usb/pfu_diag.c/.h` | diagnostic command 0xF0 (usb.md 7.5): framing, the factory-table EEPROM read, kinds 0-11, timing, the radio record (sub 0x05), the request log (sub 0x06); gated by DIP SW5 in `pfu_channel.c` |
 | `keys/`, `usb/`, `vial/` | key processing, LEDs, presence chord; USB, PFU vendor channel, tide; Vial (keys.md, usb.md, vial.md) |
 | `hybrid/hybrid_link.c/.h` | the radio link at the wire level: SPI byte protocol, packets, queue, notifications, control requests, attention back-off (hybrid.md 5); pure, host-tested |
 | `hybrid/hybrid_logic.c/.h` | battery level and report rule, power button (ON, soft-OFF, STOP ticks), LED overrides and period (hybrid.md 6, 8-10, 12); pure |
@@ -129,11 +129,14 @@ flash code outside the allow-list.
 - `tests/host_scan_test.c` (scan): besides the earlier vectors, ec-scan.md vector 9 (op-amp warm-up on the
   register model: every pass from the first after reset, >= 400 / 800 ticks from the PC7 write to the column-0
   address write, interrupts enabled, no strobe before it, a simulated 50 µs interrupt only lengthens it), the scan
-  timing record, calibration.md vectors 6-7 (diagnostic record, learned rest; SW5 OFF collects nothing) and the
-  usb.md 15 0xF0 byte vectors on `usb/pfu_diag.c`.
+  timing record, calibration.md vectors 6-7 (diagnostic record, learned rest; SW5 OFF collects nothing), the
+  chatter counters (usb.md 7.5 kinds 8-11: the 20 / 30 ms boundaries, SW5, the millisecond wrap, saturation, reset,
+  whole passes at 1.25 ms), no rapid trigger (byte 308 = 1, 2, 0xFF gives the classic results and is written back
+  unchanged), the 1.25 ms period at index 4, and the usb.md 15 0xF0 byte vectors on `usb/pfu_diag.c`. It prints
+  the host model's USB pass duration (register-access ticks only; CPU time of the decision is not modelled).
 - calib.py compatibility: `git show 8082dae^:tools/calib.py` runs unchanged (its own request bytes and parsing,
   through a fake hidapi) against `host_scan_test serve`, a model keyboard answering 0xF0; then the restored
-  `tools/calib.py` (`learned`, `timing`, `radio`, `requests`, `--unit`), which never prints a serial; `radio`
+  `tools/calib.py` (`learned`, `timing`, `radio`, `requests`, `chatter`, `--unit`), which never prints a serial; `radio`
   against a model record that survived a reset (counters, decoded state, the 8 events oldest first); `requests`
   against a model log that wrapped (18 entries oldest first, every event and refusal reason named).
 - `tests/test_kuv.py` (keys/usb/vial; its own runner), including the 0xF0 routing and the SW5 gate (OFF ->

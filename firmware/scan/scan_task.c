@@ -120,6 +120,7 @@ static scan_pass_result_t pass_checked(uint16_t *matrix)
     if (!have_last_pass || (TickType_t)(xTaskGetTickCount() - last_pass_tick) >= pdMS_TO_TICKS(16)) {
         scan_diag_gap();
     }
+    scan_pass_ms = (uint32_t)xTaskGetTickCount(); /* 1 tick = 1 ms: the chatter counters' clock (usb.md 7.5) */
     scan_pass_result_t r = scan_pass(matrix);
     last_pass_tick = xTaskGetTickCount();
     have_last_pass = true;

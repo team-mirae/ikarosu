@@ -6,7 +6,7 @@
  *
  * Covers the test vectors of docs/spec/ec-scan.md (tables, scan order, multiplexer writes, timer compare,
  * divider, publishing, invalid samples, oversampling, timing minimums, interrupt masking, ADC timeouts and
- * the 3-strike rule), calibration.md (factory rule, rest learning, classic fallback, rapid trigger) and
+ * the 3-strike rule), calibration.md (factory rule, rest learning, classic fallback, no rapid trigger) and
  * eeprom.md (record CRC, load rules, the built records, writable check).
  *
  * SPDX-License-Identifier: MIT
@@ -397,7 +397,8 @@ static void test_tables(void)
         CHECK(!(scan_populated[holes[i][0]] & (1u << holes[i][1])), "cell (%u,%u) unpopulated", holes[i][0],
               holes[i][1]);
     }
-    const uint8_t per[14] = {0x10, 0x27, 0x40, 0x1f, 0xa0, 0x0f, 0xd0, 0x07, 0xe8, 0x03, 0x88, 0x13, 0xf8, 0x2a};
+    /* The reference's periods, except index 4: 1250 µs (e2 04) instead of 1000 (e8 03), ec-scan.md 2026-12-01 */
+    const uint8_t per[14] = {0x10, 0x27, 0x40, 0x1f, 0xa0, 0x0f, 0xd0, 0x07, 0xe2, 0x04, 0x88, 0x13, 0xf8, 0x2a};
     for (unsigned i = 0; i < 7; i++) {
         CHECK((scan_period_us[i] & 0xFF) == per[2 * i] && (scan_period_us[i] >> 8) == per[2 * i + 1],
               "period %u", i);
@@ -421,8 +422,15 @@ static void test_timer_math(void)
     }
     CHECK(notes == ((1u << 2) | (1u << 4) | (1u << 6)), "index 0 notifies on compares 2, 4, 6");
     /* periods and effective rates */
-    CHECK(scan_period_ticks(4) == 4000 && scan_period_ticks(6) == 44000 && scan_period_ticks(0) == 40000,
-          "period ticks");
+    CHECK(scan_period_ticks(4) == 5000 && scan_period_ticks(6) == 44000 && scan_period_ticks(0) == 40000 &&
+              scan_period_ticks(3) == 8000 && scan_period_ticks(9) == 5000,
+          "period ticks (index 4: 1.25 ms = 5000 ticks; out of range -> index 4)");
+    CHECK(scan_period_us[SCAN_RATE_INDEX_DEFAULT] == 1250u && scan_effective_rate(false, 4) == 4,
+          "default index 4 = 1250 µs");
+    /* The compare math at the 1.25 ms period: on time, wrap and a late interrupt */
+    CHECK(scan_next_compare(0x1000, 0x1000, 5000) == 0x2388 && scan_next_compare(0xFF00, 0xFF10, 5000) == 0x1288 &&
+              scan_next_compare(0xFF00, 0x1300, 5000) == 0x2688,
+          "compare at 5000 ticks");
     CHECK(scan_effective_rate(true, 4) == 6 && scan_effective_rate(false, 3) == 3 &&
               scan_effective_rate(false, 5) == 4 && scan_effective_rate(false, 7) == 4,
           "effective rate");
@@ -651,39 +659,54 @@ static uint16_t reading_for_travel(uint16_t travel)
     return 4095;
 }
 
-static void test_rapid_trigger(void)
+/* calibration.md "No rapid trigger" (2026-12-01): a settings record with byte 308 non-zero gives the classic
+ * fallback, for keys without T and for every key's first 15 samples; the snapshot ignores the byte. */
+static void test_no_rapid_trigger(void)
 {
+    static const uint8_t rt_bytes[4] = {0, 1, 2, 0xFF};
+    scan_params_t ref, p;
     settings_defaults(&g_settings);
-    g_settings.rapid_trigger = 1;
-    scan_calib_init();
-    factory_tables(0, 0);
-    keys_reset();
-    CHECK(reading_for_travel(750) == 2578 && reading_for_travel(1000) == 3171, "readings for travel");
+    scan_params_snapshot(&ref);
+    CHECK(ref.press_point == 750 && ref.release_point == 650, "classic P 750 R 650");
+    CHECK(reading_for_travel(750) == 2578 && reading_for_travel(1000) == 3171 && reading_for_travel(650) == 2341,
+          "readings for travel");
+    /* The old rapid-trigger vector's travel sequence: classic results (press at >= 750, release at <= 650), where
+     * rapid trigger would have released at 850 and pressed again at 850. */
     const uint16_t tr[19] = {0, 500, 749, 750, 900, 1000, 860, 851, 850, 849, 824, 850, 874, 875, 600, 60, 50, 700, 750};
-    const uint8_t down[19] = {0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1};
-    const uint16_t ext[19] = {0, 500, 749, 750, 875, 875, 875, 875, 850, 849, 824, 850, 874, 875, 600, 60, 50, 700, 750};
-    for (int i = 0; i < 19; i++) {
-        bool d = feed(2, 0, reading_for_travel(tr[i]));
-        CHECK(d == down[i] && scan_keys[SCAN_CELL(2, 0)].extreme == ext[i], "RT step %d travel %u: down %d ext %u",
-              i, tr[i], d, scan_keys[SCAN_CELL(2, 0)].extreme);
+    const uint8_t classic[19] = {0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1};
+    for (unsigned b = 0; b < 4; b++) {
+        settings_defaults(&g_settings);
+        g_settings.rt_byte = rt_bytes[b];
+        g_settings.custom_calibration = false; /* RT used to raise p and r to 100 here */
+        g_settings.rt_press = 1100;
+        g_settings.rt_release = 30;
+        g_settings.bottom_dead_zone = 10;
+        scan_calib_init();
+        scan_params_snapshot(&p);
+        CHECK(!memcmp(&p, &ref, sizeof p), "byte 308 = %u: the classic snapshot", rt_bytes[b]);
+        factory_tables(0, 0); /* no T: the fallback decides every sample */
+        keys_reset();
+        bool ok = true;
+        for (int i = 0; i < 19; i++) {
+            ok &= feed(2, 0, reading_for_travel(tr[i])) == classic[i];
+        }
+        CHECK(ok, "byte 308 = %u: classic results for the old RT sequence", rt_bytes[b]);
+        /* Before T (samples 1-15), with T to come: calibration.md vector 5 */
+        factory_tables(0xAAAA, 1667);
+        keys_reset();
+        CHECK(feed(2, 0, 2577) == 0 && feed(2, 0, 2578) == 1 && feed(2, 0, 2343) == 1 && feed(2, 0, 2342) == 0 &&
+                  feed(2, 0, 2500) == 0,
+              "byte 308 = %u: first samples on the classic fallback", rt_bytes[b]);
     }
 
-    /* Per-pass snapshot: RT with custom calibration clear raises p and r to 100; caps at 1000 */
-    scan_params_t p;
-    g_settings.custom_calibration = false;
-    scan_params_snapshot(&p);
-    CHECK(p.rapid_trigger && p.rt_press == 100 && p.rt_release == 100, "RT without custom calibration: >= 100");
-    g_settings.custom_calibration = true;
+    /* Per-pass snapshot rules (classic): caps at 1000, R = max(Z, A - H) */
+    settings_defaults(&g_settings);
     g_settings.actuation = 1125;
-    g_settings.rt_press = 1100;
+    g_settings.classic_release = 1125;
     scan_params_snapshot(&p);
-    CHECK(p.actuation == 1000 && p.rt_press == 1000 && p.dead_edge == 875, "capped at 1000; E = 875");
-    g_settings.rapid_trigger = 0;
-    g_settings.actuation = 750;
-    g_settings.classic_release = 100;
-    scan_params_snapshot(&p);
-    CHECK(!p.rapid_trigger && p.press_point == 750 && p.release_point == 650, "classic P 750 R 650");
+    CHECK(p.press_point == 1000 && p.release_point == 50, "A and H capped at 1000; A <= H: R = Z");
     g_settings.actuation = 75;
+    g_settings.classic_release = 100;
     scan_params_snapshot(&p);
     CHECK(p.release_point == 50, "A <= H: R = Z");
     g_settings.actuation = 120;
@@ -749,7 +772,7 @@ static void test_settings_record(void)
     /* Load rules */
     settings_defaults(&s);
     settings_record_build(&s, rec);
-    rec[308] = 2;                       /* RT: any non-zero is on */
+    rec[308] = 2;                       /* RT byte: kept as stored, never used */
     rec[310] = 40; rec[311] = 0;        /* actuation 40 */
     rec[316] = 50; rec[317] = 0;        /* reset zone 50 -> actuation 75 */
     rec[312] = 10; rec[313] = 0;        /* press 10: out of range */
@@ -763,7 +786,7 @@ static void test_settings_record(void)
     rec[328] = 45;                      /* depth 45 ok */
     REBUILD_CRC();
     CHECK(settings_parse(&r, rec), "valid");
-    CHECK(r.rapid_trigger == 2 && r.actuation == 75 && r.reset_zone == 50 && r.rt_press == 25 && r.scan_rate == 4 &&
+    CHECK(r.rt_byte == 2 && r.actuation == 75 && r.reset_zone == 50 && r.rt_press == 25 && r.scan_rate == 4 &&
               !r.power_saving && r.tapping_term == 22 && r.quick_tap_term == 50 && r.led_mode[0] == 2 &&
               r.led_mode[1] == 4 && r.sleep_probe_hz == 1 && r.grave_esc_overrides == 2 &&
               r.bottom_dead_zone == 5 && r.curve[0] == 0 && r.curve[4] == 45,
@@ -771,7 +794,18 @@ static void test_settings_record(void)
     g_settings = r;
     scan_params_t p;
     scan_params_snapshot(&p);
-    CHECK(p.rapid_trigger == 1, "byte 308 = 2 -> rapid trigger on");
+    CHECK(p.press_point == 75 && p.release_point == 50, "byte 308 = 2: still classic (no rapid trigger)");
+    {
+        uint8_t out[SETTINGS_RECORD_SIZE];
+        for (unsigned b = 0; b < 3; b++) {
+            static const uint8_t vals[3] = {2, 1, 0xFF};
+            r.rt_byte = vals[b];
+            settings_record_build(&r, out);
+            CHECK(out[308] == vals[b], "byte 308 = 0x%02X written back unchanged", vals[b]);
+        }
+        settings_record_build(&g_settings, out);
+        CHECK(out[308] == 2, "load then build keeps byte 308 = 2");
+    }
     rec[332] = 0x00; /* BDZ byte not valid, older Hybrid format */
     rec[309] = 7;
     REBUILD_CRC();
@@ -1155,6 +1189,9 @@ static void test_timing_record(void)
     CHECK(t->warm_last >= 400 + 16 && t->warm_last < 460 && t->warm_min == t->warm_last && t->warm_max == t->warm_last,
           "warm-up record = t_on -> first ADSTART (includes discharge and settle): %u", t->warm_last);
     CHECK(t->pass_last > t->warm_last && t->pass_max == t->pass_last, "pass duration %u", t->pass_last);
+    CHECK(t->pass_last < 5000u, "the pass fits the 1.25 ms period (5000 ticks): %u", t->pass_last);
+    printf("host model: USB pass %u ticks (%u.%02u us), warm-up %u ticks, period %u ticks\n", t->pass_last,
+           t->pass_last / 4u, (t->pass_last % 4u) * 25u, t->warm_last, scan_period_ticks(SCAN_RATE_INDEX_DEFAULT));
     for (int i = 0; i < 1000; i++) {
         host_model_step(); /* 250 µs with the op-amp off */
     }
@@ -1252,6 +1289,119 @@ static void test_diag_record(void)
           "col >= 15 or row >= 5: 0 for every kind");
 }
 
+/* ---- Tests: chatter counters (usb.md 7.5 kinds 8-11, added 2026-12-01) ---------------------------------- */
+
+static bool feed_at(uint32_t ms, unsigned col, unsigned row, uint16_t v)
+{
+    scan_pass_ms = ms;
+    return feed(col, row, v);
+}
+
+static void test_chatter_record(void)
+{
+    boot();
+    factory_tables(0xAAAA, 1667);
+    keys_reset();
+    scan_diag_init();
+    scan_diag_collect = 1;
+    const unsigned c = 3, r = 0, i = SCAN_CELL(3, 0), idx = 3 * 8 + 0;
+    CHECK(scan_diag_value(8, idx) == 0 && scan_diag_value(9, idx) == 0 && scan_diag_value(10, idx) == 0 &&
+              scan_diag_value(11, idx) == 0xFFFF,
+          "boot: kinds 8-11 = 0, 0, 0, 0xFFFF");
+    for (int k = 0; k < 16; k++) {
+        feed_at(900u + (uint32_t)k, c, r, 180);
+    }
+    CHECK(scan_keys[i].threshold == 1847, "T = 1847");
+    scan_diag_init();
+
+    /* T 1847: press > 1847, release <= 1797 */
+    CHECK(feed_at(1000, c, r, 1900) == 1, "press at 1000 ms");
+    CHECK(scan_diag_value(9, idx) == 0, "the first press since boot is never a quick re-press");
+    CHECK(feed_at(1010, c, r, 1700) == 0, "release at 1010 ms");
+    CHECK(scan_diag_value(8, idx) == 1, "held 10 ms: a short press");
+    CHECK(feed_at(1030, c, r, 1900) == 1 && scan_diag_value(9, idx) == 1, "pressed 20 ms after the release: quick");
+    CHECK(feed_at(1031, c, r, 1800) == 1, "1800 > T - 50: stays down");
+    CHECK(feed_at(1050, c, r, 1797) == 0 && scan_diag_value(8, idx) == 1, "held exactly 20 ms: not short");
+    CHECK(feed_at(1080, c, r, 1848) == 1 && scan_diag_value(9, idx) == 1, "pressed exactly 30 ms after: not quick");
+    CHECK(feed_at(1099, c, r, 100) == 0 && scan_diag_value(8, idx) == 2, "held 19 ms: short");
+    CHECK(feed_at(1100, c, r, 1847) == 0, "1847 = T: stays up");
+    scan_decide(c, r, 4000, false); /* an invalid sample changes nothing */
+    CHECK(scan_diag_value(7, idx) == 6 && scan_diag_value(8, idx) == 2 && scan_diag_value(9, idx) == 1 &&
+              scan_diag_value(10, idx) == 1847 && scan_diag_value(11, idx) == 1800,
+          "changes 6, short 2, quick 1, max while up 1847, min while down 1800 (got %u %u %u %u %u)",
+          scan_diag_value(7, idx), scan_diag_value(8, idx), scan_diag_value(9, idx), scan_diag_value(10, idx),
+          scan_diag_value(11, idx));
+    CHECK(scan_diag_value(1, idx) == 100 && scan_diag_value(2, idx) == 1900, "overall min/max unchanged in meaning");
+
+    /* SW5 OFF: nothing collected, but the press is still timed; released with SW5 ON 5 ms later: short */
+    scan_diag_collect = 0;
+    feed_at(1200, c, r, 1900);
+    feed_at(1201, c, r, 1798); /* down, below the 1800 seen with SW5 ON: not recorded */
+    scan_diag_collect = 1;
+    CHECK(feed_at(1205, c, r, 1900) == 1 && scan_diag_value(11, idx) == 1800, "SW5 OFF readings not recorded");
+    CHECK(feed_at(1205, c, r, 100) == 0 && scan_diag_value(8, idx) == 3 && scan_diag_value(7, idx) == 7,
+          "a press begun with SW5 OFF: timed from its start (short 3), only the release counted as a change");
+
+    /* 32-bit millisecond wrap */
+    CHECK(feed_at(0xFFFFFFF0u, c, r, 1900) == 1 && feed_at(0x00000002u, c, r, 100) == 0 && scan_diag_value(8, idx) == 4,
+          "18 ms across the wrap: short");
+
+    /* Saturation at 0xFFFF */
+    scan_diag_short[i] = 0xFFFFu;
+    scan_diag_quick[i] = 0xFFFFu;
+    feed_at(10, c, r, 1900);
+    feed_at(11, c, r, 100);
+    CHECK(scan_diag_value(8, idx) == 0xFFFF && scan_diag_value(9, idx) == 0xFFFF, "kinds 8 and 9 saturate");
+
+    /* The fallback (no T) feeds the same counters */
+    factory_tables(0, 0);
+    keys_reset();
+    const unsigned j = 4 * 8 + 0;
+    for (int k = 0; k < 16; k++) {
+        feed_at(2000, 4, 0, 900); /* rest 900: no T */
+    }
+    feed_at(2100, 4, 0, 2600);
+    feed_at(2105, 4, 0, 2300);
+    feed_at(2110, 4, 0, 2600);
+    CHECK(scan_keys[SCAN_CELL(4, 0)].threshold == 0 && scan_diag_value(8, j) == 1 && scan_diag_value(9, j) == 1 &&
+              scan_diag_value(10, j) == 2300 && scan_diag_value(11, j) == 2600,
+          "fallback key: short 1, quick 1, max up 2300, min down 2600");
+
+    /* Diagnostic reset, applied by the next pass (SW5 OFF there, so nothing new is sampled) */
+    scan_diag_request_reset();
+    m.gpio[0].IDR = 1u << 7;
+    uint16_t mat[5] = {0};
+    scan_pass(mat);
+    m.gpio[0].IDR = 0;
+    CHECK(scan_diag_value(8, idx) == 0 && scan_diag_value(9, idx) == 0 && scan_diag_value(10, idx) == 0 &&
+              scan_diag_value(11, idx) == 0xFFFF && scan_diag_value(11, j) == 0xFFFF,
+          "after a reset: 0, 0, 0, 0xFFFF");
+    CHECK(scan_diag_value(10, 1) == 0 && scan_diag_value(11, 1) == 0xFFFF && scan_diag_value(8, 1) == 0,
+          "unpopulated cell (0,1): the never-sampled values");
+    CHECK(scan_diag_value(11, 15 * 8) == 0 && scan_diag_value(11, 5) == 0, "col >= 15 or row >= 5: 0 for kind 11 too");
+
+    /* Through whole passes on the register model: one key chattering at the 1.25 ms pass period */
+    boot();
+    keys_reset();
+    scan_diag_init();
+    set_all_readings(180);
+    for (uint32_t k = 0; k < 20; k++) {
+        scan_pass_ms = 5000u + k;
+        scan_pass(mat);
+    }
+    const uint16_t seq[6] = {1900, 1900, 1700, 1900, 180, 180}; /* ¥ (13,4), T 1847 */
+    for (uint32_t k = 0; k < 6; k++) {
+        reading[13][4] = seq[k];
+        scan_pass_ms = 5100u + (k * 5u) / 4u; /* 1.25 ms per pass */
+        scan_pass(mat);
+    }
+    const unsigned yen = 13 * 8 + 4;
+    CHECK(scan_diag_value(7, yen) == 4 && scan_diag_value(8, yen) == 2 && scan_diag_value(9, yen) == 1 &&
+              scan_diag_value(10, yen) == 1700 && scan_diag_value(11, yen) == 1900 && scan_diag_value(8, 0) == 0 &&
+              scan_diag_value(10, 0) == 180,
+          "passes: ¥ changes 4, short 2, quick 1, max up 1700, min down 1900; Ctrl max up 180");
+}
+
 /* ---- Tests: 0xF0 byte vectors (usb.md 15) ------------------------------------------------------------- */
 
 static void f0(const uint8_t *req, unsigned len, uint8_t out[64])
@@ -1321,8 +1471,15 @@ static void test_f0_vectors(void)
     CHECK(r[3] == 0 && r[4] == 2 && r[5] == 0x18 && col15 && zero_from(r, 6 + 0x18), "kind 3, 116-127: n = 0x18, col 15 = 0");
     F0(r, 0x02, 0x03, 0x03, 0x75, 0x0C);
     CHECK(!memcmp(r, "\x55\x55\xF0\x01\x02\x00", 6) && zero_from(r, 6), "117 + 12 > 128: 55 55 F0 01 02 00");
-    F0(r, 0x02, 0x03, 0x08, 0x00, 0x01);
-    CHECK(r[3] == 1 && r[4] == 2, "kind 8: status 1");
+    F0(r, 0x02, 0x03, 0x0B, 0x00, 0x01);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x00\x02\x02\xFF\xFF", 8) && zero_from(r, 8),
+          "kind 11 (lowest while down), Ctrl never down: FF FF");
+    F0(r, 0x02, 0x03, 0x0A, 0x00, 0x01);
+    CHECK(r[3] == 0 && r[6] == 0x0C && r[7] == 0x01, "kind 10 (highest while up) = 268");
+    F0(r, 0x02, 0x03, 0x08, 0x00, 0x1D);
+    CHECK(r[3] == 0 && r[5] == 58, "kind 8: accepted, 29 values");
+    F0(r, 0x02, 0x03, 0x0C, 0x00, 0x01);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x02\x00", 6) && zero_from(r, 6), "kind 12: status 1");
     F0(r, 0x02, 0x03, 0x00, 0x00, 0x1E);
     CHECK(r[3] == 1, "cnt 30: status 1");
     F0(r, 0x02, 0x03, 0x00, 0x00, 0x1D);
@@ -1404,12 +1561,24 @@ static int serve(void)
     }
     uint16_t mat[5] = {0};
     for (int i = 0; i < 20; i++) {
+        scan_pass_ms = (uint32_t)i;
         scan_pass(mat);
     }
-    reading[0][0] = 3000; /* Ctrl: one press and one release */
+    scan_pass_ms = 100;
+    reading[0][0] = 3000; /* Ctrl: one press and one release, 100 ms apart */
     scan_pass(mat);
+    scan_pass_ms = 200;
     reading[0][0] = 100;
     scan_pass(mat);
+    /* A (col 3 row 0, index 24, T 1748) chatters (tools/calib.py chatter): a 5 ms press, a re-press 15 ms later,
+     * held down at 1750, released after 80 ms, then up at 1745 (3 below T). */
+    static const struct { uint32_t ms; uint16_t v; } a_seq[7] = {
+        {300, 1800}, {305, 1600}, {320, 1800}, {330, 1750}, {400, 1600}, {410, 1745}, {420, 124}};
+    for (unsigned k = 0; k < 7; k++) {
+        scan_pass_ms = a_seq[k].ms;
+        reading[3][0] = a_seq[k].v;
+        scan_pass(mat);
+    }
     /* A radio record that survived one reset (tools/calib.py radio, run_tests.py): first boot from power-on, a
      * stalled link, the firmware's reset for an unresponsive radio, the boot after it. */
     memset(&rrec, 0xA5, sizeof rrec);
@@ -1498,7 +1667,7 @@ int main(int argc, char **argv)
     test_publishing();
     test_factory_rule();
     test_classic_table();
-    test_rapid_trigger();
+    test_no_rapid_trigger();
     test_settings_record();
     test_init();
     test_pass_order_and_timing();
@@ -1509,6 +1678,7 @@ int main(int argc, char **argv)
     test_warmup();
     test_timing_record();
     test_diag_record();
+    test_chatter_record();
     test_f0_vectors();
     printf("host scan tests: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
