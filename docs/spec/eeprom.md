@@ -244,9 +244,11 @@ factory actuation from T1 is separate: calibration.md.)
   run (the request mailbox exists, but no command or key posts to it), so the calibration fields only ever
   carry what was loaded or the defaults.
 - If a calibration run were in progress, the save is postponed (marked changed again) instead.
-- Writable check: if the stored magic/version are not (JIS magic, 2), the bytes at offsets 324–335 must all be 0.
-  Then: stored magic = JIS magic → writable; stored magic = 0 → writable only if all 336 bytes are 0; any other
-  magic (ANSI records, older formats, foreign data) → **never written**.
+- Writable check: stored magic = JIS magic → writable, whatever the version and the other bytes say (a record
+  damaged by a failed write or a power loss is rewritten whole by the next save); stored magic = 0 → writable only
+  if all 336 bytes are 0; any other magic (ANSI records, foreign data) → never written. Deliberate difference from
+  the reference (decided 2026-12-01): with JIS magic it also required version 2, or bytes 324–335 all 0, so a record
+  whose version byte was damaged was never written again and the Bluetooth profile was never saved.
 - Build the whole record from current RAM state (fields snapshotted in one critical section), with: magic,
   version 2, actuation % = actuation ‰ / 10, byte 332 = debug flags | `0x40` | `0x80`, byte 333 = `0x80` |
   (`0x40` if Bluetooth oversampling) | (sleep minutes + 1), byte 335 = `0x80` | packed power | profile << 5,
@@ -335,7 +337,8 @@ Host-checkable; computed for this spec.
    308–335 = `00 05 EE 02 19 00 19 00 32 00 84 16 0F 89 64 00 00 0F 32 50 28 0A 12 03 C0 9F 3E A6`. CRC `0x1555`.
    Same with profile 0 (byte 335 = `86`): CRC `0x3137`.
 5. Writable check: 336 zero bytes → writable; magic `0x484B4345` (ANSI) → not writable; JIS magic, version 1,
-   byte 330 non-zero → not writable.
+   byte 330 non-zero → writable (reference: not writable); JIS magic, version 0xFF, all other bytes 0xFF →
+   writable.
 6. Tide slot: key bytes `00 01 … 1F` in slot 2 → `0x08081748` = `54 49 44 50`, `0x0808174C` = `00 01 02 03`, …,
    `0x08081768` = `1C 1D 1E 1F`.
 7. Factory index: key at col 13, row 2 → T1 entry at `0x08081100` + 2·(13·8 + 2) = `0x080811D4`. Measured on
