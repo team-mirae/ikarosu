@@ -91,7 +91,6 @@ the reference does → proposed change (why).
 - eeprom.md 5: endurance of keymap and settings saves is not quantified → put a number on it.
 - hybrid.md 3: an unreachable sleep state with its settings is kept → every sleep request becomes power OFF (less
   code).
-- hybrid.md 5: manual Bluetooth output survives unplug and replug → decide whether replug returns to USB.
 - hybrid.md 6: key events are dropped while a radio control request is pending → re-send the current state after
   it (no stuck or lost keys).
 - hybrid.md 9: the attention pulse is a 500 µs busy-wait in the scan task → a timer or one-pulse output (scan
@@ -162,6 +161,8 @@ From hardware, added 2026-12-01 after the hardware failure:
 - ec-scan.md 8: the op-amp warm-up value (sweep with the 0xF0 diagnostic on the test keyboard).
 
 Policy, settled (2026-12-01):
+- hybrid.md 4: the output (USB or Bluetooth) changes only on the user's keys, never on power changes; stored in the
+  settings record; on battery with USB output nothing is typed.
 - usb.md 6: the 0xF0 diagnostic is in every build and answered only while DIP SW5 is ON (dip.md).
 - dip.md: DIP SW1 ON grants every presence-chord request at once (a service switch).
 

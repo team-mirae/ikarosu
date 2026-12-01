@@ -57,30 +57,39 @@ is primed with 0x00.
 
 ## 4. Output selection
 
-`output is Bluetooth` = on battery **or** "manual Bluetooth" is set. Otherwise output is USB.
+Revised 2026-12-01 (user decision): **the output changes only when the user says so.** Plugging or unplugging
+USB only changes where the power comes from. Deliberate difference from the reference, where battery power always
+meant Bluetooth output and USB power returned the output to USB unless a profile had been chosen on USB power.
 
+- **Output choice**, USB or Bluetooth, stored in the settings record (eeprom.md, byte 321 bit 5: 1 = Bluetooth),
+  so a reset keeps it. Default (no record, or bit clear): USB.
+- Set to **Bluetooth** by: selecting a profile (Fn+Ctrl+1–4, keycodes 0x7E02–0x7E05), pairing (Fn+Q and the other
+  pair keycodes), and the output toggle from USB. Set to **USB** by: Fn+Ctrl+0 (0x7E11) and the output toggle from
+  Bluetooth. Nothing else changes it: not power source changes, not wake, not reset, not the radio connecting or
+  disconnecting.
+- `output is Bluetooth` = the output choice is Bluetooth, on either power source.
+- On battery with the output choice USB, keys go nowhere: the keyboard scans, the indicators work, the profile
+  and pair keys work (they set the choice to Bluetooth), and nothing is typed. No automatic fallback.
 - Keyboard and consumer state go to the radio when output is Bluetooth (usb.md 8.1 "Bluetooth diversion"), else
   to USB.
-- "manual Bluetooth" (RAM, cleared at reset) is set by selecting or pairing a profile while on USB power, or by the
-  output toggle; cleared by the toggle (or Fn+Ctrl+0 in main) and by the toggle on battery. It survives unplugging
-  and replugging USB.
 - bada-tide is refused while output is Bluetooth (docs/tide.md).
+- A change of the output choice is saved like the last-used profile (eeprom.md: the deferred record writer); it
+  happens only on the user's keys, so it adds no wear from power changes.
 
-**Toggle output** (keycode 0x7E10, button short action 5; and in main Fn+Ctrl+0 = keycode 0x7E11, which toggles
-only if output is Bluetooth and on USB power):
+**Toggle output** (keycode 0x7E10, button short action 5; and in main Fn+Ctrl+0 = keycode 0x7E11, which only ever
+sets USB):
 
 1. Send an all-released keyboard state and consumer release on the current output.
-2. If output is Bluetooth on USB power: let the radio fetch the queued packets (service the link every 1 ms, up to
-   40 ms, until the input queue is empty); request "idle" (5.5) unless another control request is pending; clear
-   manual Bluetooth (output becomes USB).
-3. Else if on USB power (output USB): only if the radio has said hello (5.3), set manual Bluetooth and request
-   "select" of the last-used profile. Without hello: nothing changes.
-4. Else (battery): clear manual Bluetooth (USB will be selected at the next USB power).
-5. Send an all-released state again on the (new) output.
+2. If output is Bluetooth: let the radio fetch the queued packets (service the link every 1 ms, up to 40 ms, until
+   the input queue is empty); request "idle" (5.5) unless another control request is pending; set the output
+   choice to USB.
+3. Else (output USB, toggle only): only if the radio has said hello (5.3), set the output choice to Bluetooth and
+   request "select" of the last-used profile. Without hello: nothing changes.
+4. Send an all-released state again on the (new) output.
 
-**Power source changes** (seen by the link service, 5.7): to battery: an automatic profile selection becomes due;
-to USB power without manual Bluetooth: send released keyboard and consumer packets to the radio and request idle
-(the Bluetooth host is released; output is USB).
+**Power source changes** (seen by the link service, 5.7) never change the output. To battery: if output is
+Bluetooth, an automatic selection of the last-used profile becomes due (reconnecting to the chosen profile, not a
+switch). To USB power: nothing changes for the output or the radio; if output is Bluetooth the connection stays up.
 
 ## 5. The radio link at the wire level
 
@@ -172,7 +181,7 @@ follow-up command:
 request is already pending. Otherwise:
 
 1. send an all-released state on the current output;
-2. on USB power: set manual Bluetooth (output becomes Bluetooth);
+2. set the output choice to Bluetooth, on either power source (section 4);
 3. atomically: clear the current keyboard packet (`01 00 ...`) and consumer bits, reset the input queue to the two
    released packets, reset the attention back-off, set the request (not yet polled), pairing flag = (pair),
    pairing-active off, display slot = s, profile display for 3 s;
@@ -418,7 +427,7 @@ RAM (lost at reset; partly reset after STOP, 9.4): hello seen, control request (
 (8 x 8 B), current keyboard packet, consumer bits, reply buffer (up to 9 B) and position, pending notification,
 active slot (0-3 or none), pairing / pairing-active, battery candidate / reported / pending, display deadlines,
 attention back-off counter, powered, power-off in progress, OFF-from-battery, deep, sleeping, button state,
-manual Bluetooth, automatic-selection due, critical battery and since when, disconnected and since when, link-wake.
+output choice, automatic-selection due, critical battery and since when, disconnected and since when, link-wake.
 
 EEPROM (settings record at 0x08081500, layout and CRC in eeprom.md; read at boot; the hybrid fields are decoded only
 if the record's magic, version and CRC are valid and, for the extended fields, the markers below are set). Order of
@@ -518,7 +527,8 @@ reset unless said otherwise: on battery, last-used profile 0, nothing pressed.
 | 17 | 9 key changes, no polls | then 2 polls | the 2 polls return the current keyboard packet then the current consumer packet; queue empty after |
 | 18 | `03` without a polled pair/idle request | `03 00` | no reply (MISO stays `00`) |
 | 19 | a key while a select is pending | key A press, then complete the select | A never reaches the radio; poll after completion returns `01 00 00 ...` |
-| 20 | USB plugged while ON on battery, output not manual | | released packets queued, idle requested, output = USB, clock -> 32 MHz, USB enumerates |
+| 20 | USB plugged while ON on battery, output choice Bluetooth | | output stays Bluetooth, the connection stays up, no idle request; clock -> 32 MHz, USB enumerates |
+| 20b | USB unplugged with output choice USB | | output stays USB; nothing typed; no automatic select; profile keys still work |
 | 21 | USB plugged during STOP | | MCU reset |
 | 22 | STOP, button held 500 LPTIM ticks then released | | LED 0 on from tick 289; wake on release; automatic select due |
 | 23 | STOP, button held 3000 ticks | | LED 0 on at 289, off at 2890, orange on for 867 ticks, then back to STOP after release |
@@ -539,7 +549,7 @@ reset unless said otherwise: on battery, last-used profile 0, nothing pressed.
    power OFF and drop the probe-scan machinery?
 4. Pairing or selecting a profile on USB power switches output to Bluetooth (stock behaviour?). Confirm with the
    stock keyboard.
-5. Manual Bluetooth output survives unplug/replug. Intended?
+5. Settled (2026-12-01): the output choice changes only on the user's keys (section 4).
 6. Key events are discarded while a control request is pending (5.3). Should the current state be re-sent after the
    request completes?
 7. Battery level labels (0/5/15/100 %) come from the stock analysis; what voltages do PB7-PB9 represent?

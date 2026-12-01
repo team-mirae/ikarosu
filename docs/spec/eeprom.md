@@ -187,7 +187,7 @@ recovery variant reads it but never writes it.
 | 318 | 1 | bits 0–2 scan-rate index; bits 3–4 Grave Escape "ignore"; bits 5–6 0; bit 7 power saving |
 | 319 | 1 | tapping term, units of 10 ms |
 | 320 | 1 | quick-tap term, units of 10 ms |
-| 321 | 1 | bit 0 permissive hold; bit 1 tap preferred; bit 2 oversampling (USB); bit 3 custom calibration; bit 4 EC debug; bit 5 0; bits 6–7 copy of LED mode 0's low 2 bits |
+| 321 | 1 | bit 0 permissive hold; bit 1 tap preferred; bit 2 oversampling (USB); bit 3 custom calibration; bit 4 EC debug; bit 5 output choice (1 = Bluetooth, hybrid.md 4; written 0 by the reference); bits 6–7 copy of LED mode 0's low 2 bits |
 | 322 | 2 | classic release hysteresis, ‰ |
 | 324 | 6 | response curve: enable, P1, P2, P3, depth, smoothing (calibration.md) |
 | 330 | 1 | low nibble LED mode 0 (0–4); high nibble Bluetooth sleep probe rate, Hz (1–10; 0 = 1) |
