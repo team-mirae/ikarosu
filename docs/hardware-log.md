@@ -445,3 +445,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   "HHKB-Hybrid_1" as nearby. Then Fn+Ctrl+2: **typing over Bluetooth works**; the ¥ key feels normal. Found: on
   battery every RTOS-tick timing runs about 8 times slow (core clock 4 MHz, tick not reconfigured): slow pairing
   blink, log timestamps; fix in progress. The earlier "hang" was most likely this plus profile 1 having no host.
+- 2026-12-01: firmware/ with the RTOS tick fix (SysTick on HCLK, 1 ms ticks) and the stored output choice,
+  bound, installed on the test keyboard (SW1 bypass); tide paused during the install. Back as A2.00, same serial;
+  scan healthy (warm-up min 107 µs, no ADC errors). Logs cleared. Pending: output choice across plug/unplug,
+  Fn+Ctrl+0, power button on battery, pairing blink speed.
