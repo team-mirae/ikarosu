@@ -36,11 +36,8 @@ the `flash` command for it.
   padding). More than 64 KiB is refused; under 2048 bytes free gives a warning. dmk's linker script already
   refuses more than 64 KiB of flash or 20 KiB of RAM (2 KiB of it reserved for the stack), and
   `scripts/build.sh` prints the same budget line for every build.
-- **Production keyboards** (`"stable_only": true` in their unit file): `build` needs `--version` with a commit and
-  variant listed in `docs/stable.json`, and refuses USB identity overrides. `flash` to such a keyboard accepts
-  only PFU's official file or an image whose stamped commit and variant are in `docs/stable.json`
-  ([stable.md](stable.md)). An image built by hand from a dirty tree carries its HEAD's hash, so build production
-  images with `ikarosu build` only.
+- There is no production-keyboard restriction any more (dropped 2026-12-01): `build` and `flash` treat every unit
+  the same.
 - `--variant` defaults to `main`. Needs Docker (`ikarosu-toolchain`) and `vendor/HHKB820_FW_JP_A249.hfb`.
 
 ## Targeting

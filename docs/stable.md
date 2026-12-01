@@ -1,5 +1,8 @@
 # Stable builds
 
+> **Not enforced since 2026-12-01.** The user dropped the test/production rules: any build may go to any of
+> their keyboards. This page is kept as a record of how stable builds were handled before.
+
 A stable build is a firmware-source commit that has run on the test keyboard and passed every check there
 (every key registers, actuation as stock, wake from sleep, Vial keymap and bada's tide link intact), logged in
 [hardware-log.md](hardware-log.md). Production keyboards get stable builds only: the same commit, rebuilt

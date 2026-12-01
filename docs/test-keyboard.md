@@ -1,5 +1,8 @@
 # The test keyboard
 
+> **Not enforced since 2026-12-01.** The user dropped the test/production rules: any build may go to any of
+> their keyboards. This page is kept as a record of how the test keyboard were handled before.
+
 Experimental (non-stock) firmware goes to **one** physical keyboard only. Several HHKB/Topre boards are in use,
 some with the exact same SKU. On USB they look identical: same VID:PID `04fe:0022`, same descriptors, and no USB
 serial (`iSerialNumber` = 0). The only per-unit ID reachable over USB is the PFU serial in the `0x02`

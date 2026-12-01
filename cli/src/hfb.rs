@@ -73,8 +73,9 @@ pub fn find_manifest(stm32: &[u8]) -> Option<Manifest> {
 }
 
 /// The ikarosu commit (short hash) stamped into the image: `IKAROSU|<model>|<yy.mm.dd>-<hash>|END` (firmware/),
-/// or `DMKHHKB1|…` in dmk-based images (stable builds on production keyboards). None when the stamp has no hash
+/// or `DMKHHKB1|…` in dmk-based images (older images). None when the stamp has no hash
 /// (a tag, or `<date>-dev`).
+#[allow(dead_code)] // kept for reading build stamps; no caller since the stable-build check was dropped
 pub fn build_commit(h: &[u8]) -> Option<String> {
     let i = [&b"IKAROSU|"[..], &b"DMKHHKB1|"[..]]
         .iter()

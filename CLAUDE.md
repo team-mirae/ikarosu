@@ -11,12 +11,9 @@ stock and the pitfalls already hit on real hardware. Tested on macOS only.
 - **Never send anything to a keyboard without the user's OK**: no flashing, vendor commands, VIA/Vial writes or
   tide requests. Gated actions (E0, tide pairing, Vial writes) also need the user's A S D F chord on the keyboard
   ([docs/presence.md](docs/presence.md)): ask them to hold it; never ask for it unprompted. Read-only `0x02` (`ikarosu list`, `tools/kbid.py`) is fine.
-- **Experimental firmware goes to the test keyboard only** ([docs/test-keyboard.md](docs/test-keyboard.md)):
-  identify it by its PFU serial (`local/test-keyboard.json`, gitignored) and pass it with `--target`.
-- **Production keyboards get stable builds only** ([docs/stable.md](docs/stable.md)): a unit file in `local/` with
-  `"stable_only": true`. Build for one only with `ikarosu build --target <serial> --version <stable commit>`;
-  `build` and `flash` refuse anything not in `docs/stable.json` (PFU's official file is always allowed). A
-  commit becomes stable only after it passed every check on the test keyboard and is in the hardware log.
+- Commands that write take the keyboard's PFU serial with `--target`; unit files are in `local/` (gitignored).
+  There are no test/production rules any more (dropped 2026-12-01): any build may go to any of the user's
+  keyboards with their OK.
 - **One feature (plus its hard dependencies) per flash.** After each, the user checks that every key registers
   and is calibrated. Log every install in [docs/hardware-log.md](docs/hardware-log.md).
 - **Never** write Bank 1 (PFU's updater), option bytes or read protection, and never write over ROM DFU. ROM DFU

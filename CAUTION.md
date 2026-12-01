@@ -131,7 +131,6 @@ typing is harmless. If a program asks for the chord when you didn't start anythi
 
 ## Test discipline
 
-- Experimental firmware goes only on the designated test keyboard. Check the serial before every flash.
 - One feature per flash, then check that every key registers before the next.
 - Don't send anything to the keyboard (vendor commands, VIA writes) without the owner's OK.
 - Never commit vendor `.hfb` files, flash or EEPROM dumps, or a keyboard's serial number.
