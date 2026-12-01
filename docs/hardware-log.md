@@ -433,4 +433,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   `tools/calib.py` with nothing touched: warm-up min 429 ticks (107 µs), 0 ADC timeouts, 0 invalid samples over
   12,249 passes; pass ~1.04 ms (just over the 1 ms period). Ctrl: rest 273 (row-0 neighbours 121–369), threshold
   2199, readings over 60 s 257–289, 0 state changes; no key changed state. **The first-cell chatter is fixed.**
-  User: every key, Vial and tide work. Pending: E0 round trip (stock A2.49 and back).
+  User: every key, Vial and tide work.
+- 2026-12-01: **E0 round trip with firmware/**: from `9bab759`, `ikarosu flash` of the official A2.49 (E0 granted
+  by SW1, no chord) → stock A2.49; then E0 from stock → `9bab759` again. Both installs accepted, back as A2.00,
+  same serial; scan timing normal right after (warm-up min 107 µs, no timeouts). The way back to stock works
+  through our own USB and PFU code.
