@@ -26,7 +26,7 @@ the PFU vendor channel and the Vial channel; follow USB suspend/resume and wake 
 | USB power saving | follows the settings flag (default on, see 8.3) | never on USB power |
 | Keyboard report queue depth | 16 | 12 |
 | bada-tide on the vendor channel | absent | present (docs/tide.md) |
-| Diagnostic command 0xF0 (7.5; revised 2026-12-01) | build option | build option |
+| Diagnostic command 0xF0 (7.5; revised 2026-12-01) | answered while DIP SW5 is ON | answered while DIP SW5 is ON |
 
 Build option, either variant: USB identity override (docs/usb-identity.md). When set at build time, the
 served device descriptor carries other `idVendor`, `idProduct`, `bcdDevice` (bytes 8-13), interface 0's HID
@@ -301,7 +301,7 @@ not re-specified here): requests `AA AA cmd chunk len payload...`, replies `55 5
   Vial IN completion). Tide is refused while ANSI mode is on or output goes to Bluetooth; the refusal flag is
   re-evaluated before each event pass.
 
-### 7.5 Diagnostic command 0xF0 (build option, both variants)
+### 7.5 Diagnostic command 0xF0 (both variants, gated by DIP SW5)
 
 > **Revised 2026-12-01 after the hardware failure.** The first `firmware/` install chattered on one key, and
 > nothing on the keyboard could show why (ec-scan.md, "Start of pass"). This command makes the scan's raw readings,
@@ -310,13 +310,15 @@ not re-specified here): requests `AA AA cmd chunk len payload...`, replies `55 5
 > byte-compatible with the `tools/calib.py` of that time (`git show 8082dae^:tools/calib.py`), which works against
 > it unchanged, plus new kinds and a timing read-out. Two deliberate differences from that version: the EEPROM read
 > is limited to the factory tables (the old one could read the whole data EEPROM, tide pairing keys included), and
-> the command exists only in builds that enable it.
+> the command is answered only while DIP SW5 is ON.
 
-**Which builds.** A build option, "diagnostics". On by default in builds bound to the test keyboard (the unit file
-`local/test-keyboard.json`, docs/test-keyboard.md); off by default in builds for any unit whose file has
-`"stable_only": true` (docs/stable.md). Without it, 0xF0 is an unknown command and gets stock's answer
-`55 55 99 01` (all other bytes 0), as today. Reason for the default: kinds 0–2 and 7 show which keys are being
-pressed to any program that can open the vendor interface, which is the state reporting docs/presence.md removed.
+**When it is answered** (decided by the user 2026-12-01). Every build, both variants, has the command. It is
+answered only while DIP SW5 (PA7, dip.md) reads ON. The switch is read for each 0xF0 request (no replug needed);
+with SW5 OFF, 0xF0 is an unknown command and gets stock's answer `55 55 99 01` (all other bytes 0), exactly as if
+the command did not exist, and its readings are not collected. Reason: kinds 0–2 and 7 show which keys are being
+pressed to any program that can open the vendor interface, the state reporting docs/presence.md removed; a
+physical switch keeps that off unless the owner turns it on. The test keyboard runs with SW5 ON; production
+keyboards should keep SW5 OFF (docs/stable.md).
 
 **Routing.** 0xF0 goes through the PFU handler like every vendor request (7.4): one request, exactly one reply
 queued; dropped like any request while replies are queued. In main, the request is first offered to bada-tide,
@@ -622,8 +624,4 @@ padding:
    request off with NAK as the Vial channel now does (7.3)?
 5. Settled (2026-12-01): our CLI reads the identity string (build commit), so it stays, as `IKAROSU|…`
    (platform.md, Image identity).
-6. **Diagnostic command 0xF0 in which builds** (revised 2026-12-01 after the hardware failure). 7.5 proposes: on
-   for test-keyboard builds, off for stable-only units. It brings back state reporting removed on 2026-11-28
-   (docs/presence.md). Alternatives: on everywhere but only kinds 3–6, sub 0x01 and sub 0x04 without a recent
-   presence chord (kinds 0–2 and 7 then need the chord, which the old tool cannot do); or test-keyboard builds
-   only, never selectable for other units. The user decides.
+6. Settled (2026-12-01): 0xF0 is in every build and answered only while DIP SW5 is ON (7.5).

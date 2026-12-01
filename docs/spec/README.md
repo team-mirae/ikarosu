@@ -42,7 +42,8 @@ Bugs and accidents of the reference, now requirements in the specs.
   (its per-pass preparation) that was long during rest learning and short afterwards; the first `firmware/`
   install had almost none, and Ctrl (row 0 col 0) chattered.
 - usb.md 7.5 (revised 2026-12-01): diagnostic command 0xF0 (raw readings, rest, threshold, timing), a build
-  option, byte-compatible with the old `tools/calib.py`; EEPROM reads limited to the factory tables.
+  answered only while DIP SW5 is ON, byte-compatible with the old `tools/calib.py`; EEPROM reads limited to the
+  factory tables.
 - eeprom.md: a failed keymap-save word is retried instead of dropping the save; tide pairing writes skip equal
   words, check the error flags and verify word 0.
 - hybrid.md: the radio attention pulse is 500 µs (the reference's delay loop made it about 1.6 ms); LPTIM1's
@@ -157,8 +158,8 @@ From hardware or stock firmware:
 From hardware, added 2026-12-01 after the hardware failure:
 - ec-scan.md 8: the op-amp warm-up value (sweep with the 0xF0 diagnostic on the test keyboard).
 
-Policy, open (2026-12-01):
-- usb.md 6: which builds carry the 0xF0 diagnostic (it brings back state reporting removed on 2026-11-28).
+Policy, settled (2026-12-01):
+- usb.md 6: the 0xF0 diagnostic is in every build and answered only while DIP SW5 is ON (dip.md).
 
 Policy choices, settled by the user (2026-12-01):
 - KC_NO (keys.md 4, vial.md 5.1, eeprom.md): its own stored value, `40000000`, from the first build. Same

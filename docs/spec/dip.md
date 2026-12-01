@@ -21,7 +21,7 @@ on behaviour; their positions are only reported to the PFU keymap tool.
 | SW2 | PA4 | keyboard mode, bit 2 | **no effect** |
 | SW3 | PA5 | Delete key = BS / Delete | **no effect** |
 | SW4 | PA6 | left ◇ = ◇ / Fn | **no effect** |
-| SW5 | PA7 | swap Alt and ◇ | **no effect** |
+| SW5 | PA7 | swap Alt and ◇ | **diagnostics: ON = the 0xF0 diagnostic command is answered** (usb.md 7.5) |
 | SW6 | PC4 | wake-up / power saving | **recovery to Bank 1 at boot** |
 
 All switches close to GND when ON: a pin reads 0 when its switch is ON (active low). Pull-ups are needed
@@ -83,8 +83,10 @@ always wakes a suspended host). Battery behaviour: hybrid.md.
 
 ## SW1–SW5
 
-- They change nothing: the keymap is fixed (recovery) or Vial-defined (main), always behaving like stock's Mac
+- SW1–SW4 change nothing: the keymap is fixed (recovery) or Vial-defined (main), always behaving like stock's Mac
   mode; Delete/BS, ◇/Fn and Alt/◇ are keymap matters only.
+- **SW5 gates the diagnostic command** (decided 2026-12-01): ON = 0xF0 is answered, OFF = it is not (usb.md 7.5).
+  It is read for each 0xF0 request, so it can be flipped without a replug. It changes nothing about keys.
 - **SW1 paranoid mode is absent on purpose.** Upstream dmk latches SW1 at boot and, when ON, hides every USB
   interface but the keyboard (no PFU channel, so no E0 or `ikarosu flash`; no tide; no Vial). ikarosu units run
   with SW1 ON (Mac mode on stock), so that would cut off the way back over USB. Do not implement it on any
@@ -92,7 +94,7 @@ always wakes a suspended host). Battery behaviour: hybrid.md.
 - **SW5 + SW6 erase is absent.** Upstream dmk with its compact storage format erases its own EEPROM records when
   SW5 and SW6 are both ON at boot; ikarosu doesn't use that storage format and doesn't compile the erase. SW5 has
   no effect on the SW6 path.
-- No switch is read at runtime for any purpose other than the PFU reply.
+- No switch is read at runtime for any purpose other than the PFU reply and the SW5 diagnostic gate.
 
 ## PFU reply: GetDipswInformation (`0x05`)
 
