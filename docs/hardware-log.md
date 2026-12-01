@@ -447,5 +447,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   blink, log timestamps; fix in progress. The earlier "hang" was most likely this plus profile 1 having no host.
 - 2026-12-01: firmware/ with the RTOS tick fix (SysTick on HCLK, 1 ms ticks) and the stored output choice,
   bound, installed on the test keyboard (SW1 bypass); tide paused during the install. Back as A2.00, same serial;
-  scan healthy (warm-up min 107 µs, no ADC errors). Logs cleared. Pending: output choice across plug/unplug,
-  Fn+Ctrl+0, power button on battery, pairing blink speed.
+  scan healthy (warm-up min 107 µs, no ADC errors). Logs cleared. User: **every key works over Bluetooth**
+  (profile 4; health checker log); radio record: 839 packets queued / 843 fetched, 0 overflows, 0 timeouts,
+  0 SPI errors; output stayed Bluetooth after plugging USB in. "Held 0 ms" re-presses only while more than six
+  keys were down (6-key rollover over Bluetooth, the 7th evicts the oldest, as stock). Pending: Fn+Ctrl+0 and
+  unplug with USB output, power button on battery, pairing blink speed.
