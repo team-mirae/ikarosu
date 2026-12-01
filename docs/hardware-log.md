@@ -420,3 +420,10 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   bada's tide link paused during the install. Updater accepted it; back as A2.00, same serial; the PFU `0x02`
   identity reply and the USB descriptors (Vial serial string) come from our own USB stack. Pending: every key,
   Vial unlock, tide, then E0 back to stock A2.49 and reinstall (proves the way back).
+  **Result: failed.** From power-up, Control (matrix row 0, column 0: the first cell of every scan pass) chattered
+  between pressed and released with no key touched (health checker: ~30 presses in 13 s, mostly held). Every Mac
+  click became a right-click. The chord was unusable (Control never released), so E0 was out.
+- 2026-12-01: **SW6 recovery with the clean-room firmware worked**: SW6 ON, plugged in, our startup erased its
+  vector page and the keyboard came up in PFU's updater; SW6 OFF; `ikarosu flash` installed the reference build
+  `ref-dmk-6cdd1ce` from the updater. Back as A2.00, same serial. Next: find why the first cell reads high in
+  `firmware/` (raw-reading readout, compare with the reference) before any further install.
