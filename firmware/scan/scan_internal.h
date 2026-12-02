@@ -98,10 +98,17 @@ extern const uint16_t scan_period_us[SCAN_RATE_COUNT];
 /* No rapid trigger (calibration.md "No rapid trigger", 2026-12-01): no latched flag, no extreme. */
 #define SCAN_KEY_TSET    0x40u /* scan_key_val holds the factory threshold T */
 #define SCAN_KEY_NMASK   0x1Fu /* valid readings counted, up to 16 */
+/* Edge confirmation (2026-12-02, as stock A2.49 under emulation: neither edge on a single reading). Up: one
+ * reading over the press line sets PEND, a second in a row reports the press. Down: the first reading under the
+ * release line sets PEND and stamps scan_key_rel; the release is reported only once every reading has stayed under
+ * the line for SCAN_RELEASE_MS. Any reading back on the held side clears PEND. */
+#define SCAN_KEY_PEND    0x80u
+#define SCAN_RELEASE_MS  20u
 /* Per key, packed (2026-12-02; was a 6-byte struct): the sum of the first 16 valid readings, replaced by the
  * factory threshold T once it is set; and the state byte: count, SCAN_KEY_DOWN, SCAN_KEY_TSET. */
 extern uint16_t scan_key_val[SCAN_CELLS];
 extern uint8_t scan_key_st[SCAN_CELLS];
+extern uint8_t scan_key_rel[SCAN_CELLS];       /* low byte of scan_pass_ms at the first reading under the release line */
 extern uint32_t scan_scale[SCAN_CELLS];        /* Q16 permille per count, from the fallback range */
 
 /* Decision parameters for one pass (calibration.md "Per pass"), built by scan_params_snapshot. The fallback is

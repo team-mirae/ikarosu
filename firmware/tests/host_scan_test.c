@@ -513,7 +513,19 @@ static void test_publishing(void)
 
 /* ---- Tests: decision rules (calibration.md test vectors) ------------------------------------------- */
 
-static bool feed(unsigned col, unsigned row, uint16_t v) { return scan_decide(col, row, v, true); }
+/* One reading, as the pass makes it. */
+static bool feed1(unsigned col, unsigned row, uint16_t v) { return scan_decide(col, row, v, true); }
+
+/* A reading held long enough for the edge confirmation (SCAN_KEY_PEND) to settle: the threshold rule alone. */
+static bool feed(unsigned col, unsigned row, uint16_t v)
+{
+    bool got = feed1(col, row, v);
+    if (scan_key_st[SCAN_CELL(col, row)] & SCAN_KEY_PEND) {
+        scan_pass_ms += SCAN_RELEASE_MS;
+        got = feed1(col, row, v);
+    }
+    return got;
+}
 
 static void test_factory_rule(void)
 {
@@ -995,6 +1007,20 @@ static void test_pass_order_and_timing(void)
     CHECK(cr_hw & ADC_CR_ADEN, "USB: ADC stays enabled between passes");
 }
 
+/* A pass, repeated after SCAN_RELEASE_MS if an edge is pending, so the edge is reported. */
+static scan_pass_result_t pass_settled(uint16_t *mat)
+{
+    scan_pass_result_t r = scan_pass(mat);
+    for (unsigned i = 0; i < SCAN_CELLS; i++) {
+        if (scan_key_st[i] & SCAN_KEY_PEND) {
+            scan_pass_ms += SCAN_RELEASE_MS;
+            scan_pass_result_t r2 = scan_pass(mat);
+            return r2 == SCAN_PASS_SAME ? r : r2;
+        }
+    }
+    return r;
+}
+
 static void test_pass_decisions(void)
 {
     boot();
@@ -1008,7 +1034,7 @@ static void test_pass_decisions(void)
     CHECK(KEY_N(SCAN_CELL(0, 1)) == 0, "unpopulated cell never sampled");
     reading[13][4] = 1848;
     reading[13][3] = 2000;
-    CHECK(scan_pass(mat) == SCAN_PASS_CHANGED && mat[4] == (1u << 13) && mat[3] == (1u << 13), "¥ and RShift pressed");
+    CHECK(pass_settled(mat) == SCAN_PASS_CHANGED && mat[4] == (1u << 13) && mat[3] == (1u << 13), "¥ and RShift pressed");
     CHECK(scan_pass(mat) == SCAN_PASS_SAME, "unchanged");
     /* invalid sample (EOC never comes) for a pressed key: bit stays */
     eoc_fail_col = 13;
@@ -1016,7 +1042,7 @@ static void test_pass_decisions(void)
     reading[13][4] = 0;
     CHECK(scan_pass(mat) == SCAN_PASS_SAME && (mat[4] & (1u << 13)), "invalid sample keeps the key pressed");
     eoc_fail_col = eoc_fail_row = -1;
-    CHECK(scan_pass(mat) == SCAN_PASS_CHANGED && !(mat[4] & (1u << 13)), "valid reading releases it");
+    CHECK(pass_settled(mat) == SCAN_PASS_CHANGED && !(mat[4] & (1u << 13)), "valid reading releases it");
     /* ADSTP stuck: every sample invalid, nothing changes; two cells in a row timed out, so the ADC is not polled
      * again this pass and the pass counts as an ADC timeout (recovery, strike) */
     stuck_adstp = true;
@@ -1084,7 +1110,7 @@ static void test_adc_timeouts(void)
     set_all_readings(180);
     uint16_t mat[5] = {0};
     reading[0][0] = 3000;
-    scan_pass(mat);
+    pass_settled(mat);
     CHECK(mat[0] == 1, "Ctrl pressed");
     /* Something disabled the ADC and ADRDY never comes: the start-of-pass wait gives up after 1 ms. */
     scan_power_prepare_switch();
@@ -1103,7 +1129,7 @@ static void test_adc_timeouts(void)
     CHECK(!scan_adc_needs_recovery && (cr_hw & ADC_CR_ADEN) && (isr_hw & ADC_ISR_ADRDY) &&
               m.adc.CFGR2 == SCAN_CFGR2_CKMODE_USB && !scan_os_applied,
           "ADC re-initialised");
-    CHECK(scan_pass(mat) == SCAN_PASS_CHANGED && mat[0] == 0, "next pass works");
+    CHECK(pass_settled(mat) == SCAN_PASS_CHANGED && mat[0] == 0, "next pass works");
     /* Without the scan timer (boot), the bound is a poll count */
     scan_timer_running = false;
     scan_power_prepare_switch();
@@ -1305,10 +1331,84 @@ static void test_diag_record(void)
 
 /* ---- Tests: chatter counters (usb.md 7.5 kinds 8-11, added 2026-12-01) ---------------------------------- */
 
+/* A reading that settles at `ms`: an edge it starts is confirmed (reported) exactly at `ms`. */
 static bool feed_at(uint32_t ms, unsigned col, unsigned row, uint16_t v)
 {
-    scan_pass_ms = ms;
-    return feed(col, row, v);
+    scan_pass_ms = ms - SCAN_RELEASE_MS;
+    bool got = feed1(col, row, v);
+    if (scan_key_st[SCAN_CELL(col, row)] & SCAN_KEY_PEND) {
+        scan_pass_ms = ms;
+        got = feed1(col, row, v);
+    }
+    return got;
+}
+
+/* Edge confirmation (2026-12-02; stock A2.49 under emulation confirms both edges too): no single reading changes
+ * the reported state. T 1847: press line > 1847, release line <= 1797. */
+static void test_edge_confirmation(void)
+{
+    boot();
+    factory_tables(0xAAAA, 1667);
+    keys_reset();
+    const unsigned c = 3, r = 0, i = SCAN_CELL(3, 0);
+    for (int k = 0; k < 16; k++) {
+        feed_at(900u + (uint32_t)k, c, r, 180);
+    }
+    CHECK(KEY_T(i) == 1847, "T = 1847");
+    scan_pass_ms = 1000;
+    CHECK(feed1(c, r, 1900) == 0 && (scan_key_st[i] & SCAN_KEY_PEND), "one reading over the line: pending, not pressed");
+    CHECK(feed1(c, r, 180) == 0 && !(scan_key_st[i] & SCAN_KEY_PEND), "a one-reading spike is never reported");
+    CHECK(feed1(c, r, 1900) == 0 && feed1(c, r, 1848) == 1 && !(scan_key_st[i] & SCAN_KEY_PEND),
+          "two readings over the line in a row: pressed on the second");
+    CHECK(feed1(c, r, 1797) == 1 && (scan_key_st[i] & SCAN_KEY_PEND), "one reading under the release line: still down");
+    CHECK(feed1(c, r, 1798) == 1 && !(scan_key_st[i] & SCAN_KEY_PEND), "back in the hysteresis band: release cancelled");
+    scan_pass_ms = 1100;
+    CHECK(feed1(c, r, 100) == 1, "release starts at 1100 ms");
+    scan_pass_ms = 1119;
+    CHECK(feed1(c, r, 100) == 1, "19 ms under the line: still down");
+    scan_decide(c, r, 4000, false);
+    CHECK((scan_key_st[i] & SCAN_KEY_PEND) && (scan_key_st[i] & SCAN_KEY_DOWN), "an invalid sample keeps it pending");
+    scan_pass_ms = 1120;
+    CHECK(feed1(c, r, 100) == 0 && !(scan_key_st[i] & (SCAN_KEY_PEND | SCAN_KEY_DOWN)), "20 ms under the line: released");
+    /* across the 8-bit stamp wrap */
+    CHECK(feed_at(0x1F0u, c, r, 1900) == 1, "pressed");
+    scan_pass_ms = 0x1FAu;
+    feed1(c, r, 100);
+    scan_pass_ms = 0x20Du;
+    CHECK(feed1(c, r, 100) == 1, "19 ms across the stamp wrap: still down");
+    scan_pass_ms = 0x20Eu;
+    CHECK(feed1(c, r, 100) == 0, "20 ms across the stamp wrap: released");
+
+    /* The double seen on hardware (typing-check log, 2026-12-02): K reported down, up 1.7 ms later, down again
+     * 0.9 ms after, then released 100 ms later. As readings at the 1.25 ms pass period: one press, one release. */
+    uint8_t collect_was = scan_diag_collect;
+    scan_diag_init();
+    scan_diag_collect = 1;
+    static const uint16_t k_seq[] = {180, 1900, 1900, 1700, 1900, 1900};
+    unsigned edges = 0;
+    bool prev = false;
+    uint32_t t = 2000;
+    for (unsigned k = 0; k < sizeof k_seq / sizeof k_seq[0]; k++, t++) {
+        scan_pass_ms = t;
+        bool now_down = feed1(c, r, k_seq[k]);
+        edges += now_down != prev;
+        prev = now_down;
+    }
+    for (unsigned k = 0; k < 80; k++, t++) {
+        scan_pass_ms = t;
+        bool now_down = feed1(c, r, 1900);
+        edges += now_down != prev;
+        prev = now_down;
+    }
+    for (unsigned k = 0; k < 30; k++, t++) {
+        scan_pass_ms = t;
+        bool now_down = feed1(c, r, 180);
+        edges += now_down != prev;
+        prev = now_down;
+    }
+    CHECK(edges == 2 && !prev && scan_diag_value(8, 3 * 8) == 0 && scan_diag_value(9, 3 * 8) == 0,
+          "the one-pass dip mid-press: one press, one release, no short or quick (edges %u)", edges);
+    scan_diag_collect = collect_was;
 }
 
 static void test_chatter_record(void)
@@ -1428,10 +1528,14 @@ static void test_chatter_record(void)
         scan_pass(mat);
     }
     const unsigned yen = 13 * 8 + 4;
-    CHECK(scan_diag_value(7, yen) == 4 && scan_diag_value(8, yen) == 2 && scan_diag_value(9, yen) == 1 &&
+    /* Edge confirmation: the one-pass dip to 1700 and the 2.5 ms back at rest are not reported (before it: changes
+     * 4, short 2, quick 1). The press is confirmed on its second pass; the release is still pending. */
+    CHECK(scan_diag_value(7, yen) == 1 && scan_diag_value(8, yen) == 0 && scan_diag_value(9, yen) == 0 &&
               scan_diag_value(10, yen) == 1700 && scan_diag_value(11, yen) == 1900 && scan_diag_value(8, 0) == 0 &&
-              scan_diag_value(10, 0) == 180,
-          "passes: ¥ changes 4, short 2, quick 1, max up 1700, min down 1900; Ctrl max up 180");
+              scan_diag_value(10, 0) == 180 && (mat[4] & (1u << 13)),
+          "passes: ¥ changes 1, short 0, quick 0, max up 1700, min down 1900, still down (the dip counts as up); Ctrl max up 180 (got %u %u %u %u %u)",
+          scan_diag_value(7, yen), scan_diag_value(8, yen), scan_diag_value(9, yen), scan_diag_value(10, yen),
+          scan_diag_value(11, yen));
 }
 
 /* ---- Tests: 0xF0 byte vectors (usb.md 15) ------------------------------------------------------------- */
@@ -1578,6 +1682,20 @@ static void test_f0_vectors(void)
 
 /* `serve`: a model keyboard for the old tools/calib.py (tests/test_calib_compat in run_tests.py). Hex requests in
  * on stdin (64 bytes, one per line), hex replies out. 0x02 is answered with a fake serial; 0xF0 by pfu_diag. */
+/* A pass whose edges settle at `ms` (as feed_at): one pass SCAN_RELEASE_MS before, a second at `ms` if pending. */
+static void pass_at(uint16_t *mat, uint32_t ms)
+{
+    scan_pass_ms = ms - SCAN_RELEASE_MS;
+    scan_pass(mat);
+    for (unsigned i = 0; i < SCAN_CELLS; i++) {
+        if (scan_key_st[i] & SCAN_KEY_PEND) {
+            scan_pass_ms = ms;
+            scan_pass(mat);
+            return;
+        }
+    }
+}
+
 static int serve(void)
 {
     boot();
@@ -1600,20 +1718,17 @@ static int serve(void)
         scan_pass_ms = (uint32_t)i;
         scan_pass(mat);
     }
-    scan_pass_ms = 100;
     reading[0][0] = 3000; /* Ctrl: one press and one release, 100 ms apart */
-    scan_pass(mat);
-    scan_pass_ms = 200;
+    pass_at(mat, 100);
     reading[0][0] = 100;
-    scan_pass(mat);
+    pass_at(mat, 200);
     /* A (col 3 row 0, index 24, T 1748) chatters (tools/calib.py chatter): a 5 ms press, a re-press 15 ms later,
      * held down at 1750, released after 80 ms, then up at 1745 (3 below T). */
     static const struct { uint32_t ms; uint16_t v; } a_seq[7] = {
         {300, 1800}, {305, 1600}, {320, 1800}, {330, 1750}, {400, 1600}, {410, 1745}, {420, 124}};
     for (unsigned k = 0; k < 7; k++) {
-        scan_pass_ms = a_seq[k].ms;
         reading[3][0] = a_seq[k].v;
-        scan_pass(mat);
+        pass_at(mat, a_seq[k].ms);
     }
     /* A radio record that survived one reset (tools/calib.py radio, run_tests.py): first boot from power-on, a
      * stalled link, the firmware's reset for an unresponsive radio, the boot after it. */
@@ -1715,6 +1830,7 @@ int main(int argc, char **argv)
     test_timing_record();
     test_diag_record();
     test_chatter_record();
+    test_edge_confirmation();
     test_f0_vectors();
     printf("host scan tests: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

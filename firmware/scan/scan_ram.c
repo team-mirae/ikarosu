@@ -21,6 +21,7 @@ uint8_t scan_populated[SCAN_COLS] = {0x1Du, 0x1Bu, 0x1Du, 0x1Fu, 0x1Du, 0x1Du, 0
 
 uint16_t scan_key_val[SCAN_CELLS];
 uint8_t scan_key_st[SCAN_CELLS];
+uint8_t scan_key_rel[SCAN_CELLS];
 uint32_t scan_scale[SCAN_CELLS];
 scan_params_t scan_params;
 
@@ -124,7 +125,19 @@ static inline __attribute__((always_inline)) bool decide_valid(unsigned i, unsig
         }
         pressed = down ? !(v <= p->release_point) : (v >= p->press_point);
     }
-    scan_key_st[i] = (uint8_t)(pressed ? (st | SCAN_KEY_DOWN) : (st & ~SCAN_KEY_DOWN));
+    /* Edge confirmation (SCAN_KEY_PEND): a single reading never changes the reported state. */
+    if (pressed == down) {
+        st &= (uint8_t)~SCAN_KEY_PEND; /* on the held side: any pending edge is cancelled */
+    } else if (!(st & SCAN_KEY_PEND)) {
+        st |= SCAN_KEY_PEND; /* first reading across the line */
+        scan_key_rel[i] = (uint8_t)scan_pass_ms;
+        pressed = down;
+    } else if (!down || (uint8_t)((uint8_t)scan_pass_ms - scan_key_rel[i]) >= SCAN_RELEASE_MS) {
+        st = (uint8_t)((st & ~SCAN_KEY_PEND) ^ SCAN_KEY_DOWN); /* confirmed: press on the 2nd reading, release after 20 ms */
+    } else {
+        pressed = down; /* release not yet confirmed */
+    }
+    scan_key_st[i] = st;
     return pressed;
 }
 
@@ -148,7 +161,8 @@ SCAN_RAMFUNC bool scan_decide(unsigned col, unsigned row, uint16_t reading, bool
         if (reading > scan_diag_max[i]) {
             scan_diag_max[i] = reading;
         }
-        if (after) {
+        /* by the side of the line the reading fell on: a pending edge's readings count for the new side */
+        if (after != ((scan_key_st[i] & SCAN_KEY_PEND) != 0u)) {
             if (reading < scan_diag_down_min[i]) {
                 scan_diag_down_min[i] = reading;
             }
