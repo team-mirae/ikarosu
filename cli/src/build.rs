@@ -4,8 +4,11 @@
 //! fields as `local/test-keyboard.json`) with that serial, or else from the connected keyboard's 0x02 reply
 //! (read-only). The version is a commit, a tag or a version number (`v<number>` tag); none means the
 //! working tree as it is. Another version is checked out into a temporary git worktree under `build/`, with its
-//! own copy of the pinned dmk, and built by that version's own `scripts/build.sh`. Every result is checked: the
+//! own copies of the pinned submodules, and built by that version's own build script. Every result is checked: the
 //! image must carry the target's serial, type and revision.
+//!
+//! The main variant of a version with `firmware/VERSION` (1.0.0 on) is the clean-room firmware, built by
+//! `firmware/build.sh`; the recovery variant, and main before 1.0.0, are dmk-based (`scripts/build.sh`).
 
 use crate::hfb;
 use anyhow::{bail, Context, Result};
@@ -58,18 +61,48 @@ fn resolve(root: &Path, version: &str) -> Result<String> {
     bail!("{version:?} is not a commit, tag or version (v{version}) in this repository")
 }
 
-fn run_build(dir: &Path, variant: &str, unit: Option<&Path>) -> Result<()> {
-    let mut cmd = Command::new("bash");
-    cmd.arg(dir.join("scripts/build.sh")).current_dir(dir).env("IKAROSU_VARIANT", variant);
-    match unit {
-        Some(u) => cmd.env("IKAROSU_UNIT", u),
-        None => cmd.env_remove("IKAROSU_UNIT"),
-    };
-    let st = cmd.status().context("running scripts/build.sh")?;
-    if !st.success() {
-        bail!("scripts/build.sh failed ({st})");
+/// The semantic version (`firmware/VERSION`) when `dir`'s main variant is the clean-room firmware.
+fn firmware_version(dir: &Path, variant: &str) -> Option<String> {
+    if variant != "main" || !dir.join("firmware/build.sh").exists() {
+        return None;
     }
-    Ok(())
+    std::fs::read_to_string(dir.join("firmware/VERSION")).ok().map(|v| v.trim().to_string())
+}
+
+/// Runs the build script for `variant` in `dir` and returns the `.hfb` it produced. `unit` is the unit file
+/// (absent: `local/test-keyboard.json`, which a temporary worktree carries).
+fn run_build(dir: &Path, variant: &str, unit: Option<&Path>) -> Result<PathBuf> {
+    let unit_file = unit.map(Path::to_path_buf).unwrap_or_else(|| dir.join("local/test-keyboard.json"));
+    let field = |k: &str| {
+        std::fs::read_to_string(&unit_file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v[k].as_str().map(str::to_string))
+            .with_context(|| format!("unit file without {k}"))
+    };
+    let mut cmd = Command::new("bash");
+    let (script, out) = if firmware_version(dir, variant).is_some() {
+        cmd.env("IKAROSU_UNIT", &unit_file);
+        ("firmware/build.sh", dir.join(format!("firmware/build/ikarosu-fw-main-{}-bound.hfb", field("type_number")?)))
+    } else if unit.is_some() {
+        // scripts/build.sh: a given unit file names the output after the serial; none reads local/test-keyboard.json.
+        cmd.env("IKAROSU_UNIT", &unit_file);
+        ("scripts/build.sh", dir.join(format!("build/ikarosu-{variant}-{}-jis.hfb", field("serial")?)))
+    } else {
+        cmd.env_remove("IKAROSU_UNIT");
+        ("scripts/build.sh", dir.join(format!("build/ikarosu-{variant}-jis.hfb")))
+    };
+    std::fs::remove_file(&out).ok();
+    let st = cmd
+        .arg(dir.join(script))
+        .current_dir(dir)
+        .env("IKAROSU_VARIANT", variant)
+        .status()
+        .with_context(|| format!("running {script}"))?;
+    if !st.success() {
+        bail!("{script} failed ({st})");
+    }
+    Ok(out)
 }
 
 /// A temporary checkout of `sha` with dmk at that commit's pin (from the local submodule stores, so nothing in
@@ -100,17 +133,10 @@ fn worktree(root: &Path, sha: &str, unit: &Unit) -> Result<Worktree> {
         git(&wt.dir, &["checkout", "--quiet", "--detach", sha])?;
     }
 
-    // dmk at this version's pin.
-    let pin = git(root, &["ls-tree", sha, "third_party/dmk"])?;
-    let pin = pin.split_whitespace().nth(2).context("this version has no third_party/dmk submodule")?.to_string();
-    let store = git(root, &["rev-parse", "--git-path", "modules/third_party/dmk"])?;
-    let store = root.join(store);
-    let dmk = wt.dir.join("third_party/dmk");
-    std::fs::remove_dir_all(&dmk).ok();
-    let src = if store.is_dir() { store } else { root.join("third_party/dmk") };
-    git(root, &["clone", "--quiet", "--shared", "--no-checkout", &src.to_string_lossy(), &dmk.to_string_lossy()])?;
-    checkout(&dmk, &pin, "https://github.com/aroum/dmk.git")?;
-    nested(&dmk, &src, &root.join("third_party/dmk"))?;
+    // Every submodule this version pins (dmk and its own, firmware/'s FreeRTOS and TinyUSB) that the main
+    // checkout has initialized, from the local stores.
+    let gitdir = PathBuf::from(git(root, &["rev-parse", "--absolute-git-dir"])?);
+    nested(&wt.dir, &gitdir, root)?;
 
     // The official file for packing, and the unit as `local/test-keyboard.json`, which every version reads.
     let vendor = root.join("vendor");
@@ -188,22 +214,22 @@ pub fn build(root: &Path, unit: &Unit, unit_path: Option<&Path>, version: Option
                 }
             };
             println!("building the working tree ({}{}) for {}", &head[..12], if dirty { ", with uncommitted changes" } else { "" }, unit.serial);
-            run_build(root, variant, Some(&file))?;
-            let out = root.join(format!("build/ikarosu-{variant}-{}-jis.hfb", unit.serial));
-            (out, format!("{}{}", &head[..12], if dirty { "-dirty" } else { "" }))
+            let out = run_build(root, variant, Some(&file))?;
+            let semver = firmware_version(root, variant).map(|v| format!("{v}-")).unwrap_or_default();
+            (out, format!("{semver}{}{}", &head[..12], if dirty { "-dirty" } else { "" }))
         }
         Some(v) => {
             let sha = resolve(root, v)?;
             println!("building {v} ({}) for {}", &sha[..12], unit.serial);
             let wt = worktree(root, &sha, unit)?;
-            run_build(&wt.dir, variant, None)?;
-            let out = wt.dir.join(format!("build/ikarosu-{variant}-jis.hfb"));
+            let out = run_build(&wt.dir, variant, None)?;
+            let semver = firmware_version(&wt.dir, variant).map(|v| format!("{v}-")).unwrap_or_default();
             let keep = root.join(format!("build/ikarosu-{variant}-{}-{}-jis.hfb.tmp", &sha[..12], unit.serial));
             if out.exists() {
                 std::fs::copy(&out, &keep)?;
             }
             drop(wt);
-            (keep, sha[..12].to_string())
+            (keep, format!("{semver}{}", &sha[..12]))
         }
     };
     if !built.exists() {

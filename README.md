@@ -6,6 +6,11 @@
 HHKB completely remappable with [its own remap tool](remap-app/README.md) (Vial protocol), and
 [bada-tide](https://github.com/team-mirae/bada/blob/v0.3.2/docs/bada-tide-v1.md) compliant.
 
+**Current version: 1.0.0.** From 1.0.0 the firmware is ikarosu's own, written from scratch for this one keyboard
+([`firmware/`](firmware/README.md)). Earlier builds were based on [dmk](https://github.com/aroum/dmk); the
+recovery image still is. Version numbers live in [`firmware/VERSION`](firmware/VERSION), and releases are tagged
+`v<version>`. PFU's keymap tool shows the version on its first row (see "Checking installation").
+
 > [!WARNING]
 > **Do not use ikarosu in games with kernel-level anti-cheat.** Non-stock firmware is known
 > to get accounts banned, and an account or hardware ban is irreversible in most cases. Use stock
@@ -32,8 +37,9 @@ symbols. In this mode ikarosu sends whatever US keycode produces the symbol prin
 types `"` as it does on JIS, because ikarosu sends Shift+`'` instead of Shift+`2`. Fn+RShift enters the mode
 by default, and keys such as Esc, `英数` and `かな` exit it. See [docs/ansi-mode.md](docs/ansi-mode.md).
 
-**Bluetooth support** - thanks to [dmk](https://github.com/aroum/dmk) (the base image, MIT),
-Bluetooth is fully supported.
+**Bluetooth support** - all four Bluetooth profiles, pairing and battery power. The output (USB or Bluetooth)
+changes only when you choose: Fn+Ctrl+1-4 for a Bluetooth profile, Fn+Ctrl+0 for USB. Plugging the cable in only
+powers the keyboard.
 
 ## Limitations
 
@@ -46,8 +52,9 @@ It has only been tested on revisions `A7` and `A8`. See [`hardware/`](hardware/R
 
 ## Recovery image
 
-A recovery image is available. It stays as close to stock as it can (stock USB identity, no Vial) and, like
-the main build, reports itself as version `A2.00` of the stock firmware, so that the PFU keymap tool or
+A recovery image is available. It is still built on [dmk](https://github.com/aroum/dmk)
+([CREDITS_RECOVERY.md](CREDITS_RECOVERY.md)) and stays as close to stock as it can (stock USB identity, no Vial).
+Like the main build, it reports itself as version `A2.00` of the stock firmware, so that the PFU keymap tool or
 [openhhkb](https://github.com/team-mirae/openhhkb)-style utilities can flash it back to stock, or to another
 compatible image.
 
@@ -78,7 +85,7 @@ Tested on macOS only. Read [CAUTION.md](CAUTION.md) first: it lists the ways bac
 Clone https://github.com/team-mirae/ikarosu if it isn't cloned yet, then follow docs/prompts/SETUP.md in it.
 ```
 
-It checks your machine, proposes what to install, and prepares a stable or latest build for your keyboard
+It checks your machine, proposes what to install, and prepares a released version (1.0.0) or the latest build for your keyboard
 ([docs/prompts/SETUP.md](docs/prompts/SETUP.md)). It stops before installing firmware and asks first.
 
 **By hand:**
@@ -95,6 +102,8 @@ included).
 
    ```sh
    git clone https://github.com/team-mirae/ikarosu.git && cd ikarosu
+   git submodule update --init firmware/third_party/FreeRTOS-Kernel firmware/third_party/tinyusb
+   # only for the recovery image (dmk):
    git submodule update --init third_party/dmk
    (cd third_party/dmk && git submodule update --init --depth 1 platforms/raspberrypi/pico-sdk \
      && cd platforms/raspberrypi/pico-sdk && git submodule update --init --depth 1 lib/tinyusb)
@@ -109,11 +118,10 @@ included).
    cli/target/release/ikarosu list
    ```
 
-3. Build a stable version for that keyboard. Every image is built for one keyboard and refuses any other. Use
-   the latest commit listed in [docs/stable.md](docs/stable.md):
+3. Build a released version for that keyboard. Every image is built for one keyboard and refuses any other:
 
    ```sh
-   cli/target/release/ikarosu build --target <serial> --version <stable commit>
+   cli/target/release/ikarosu build --target <serial> --version 1.0.0
    ```
 
    Leave out `--version` to build the source as it is (not recommended). Add `--variant recovery` for the
@@ -122,7 +130,7 @@ included).
 4. Install the image it printed:
 
    ```sh
-   cli/target/release/ikarosu flash build/ikarosu-main-<commit>-<serial>-jis.hfb --target <serial>
+   cli/target/release/ikarosu flash build/ikarosu-main-1.0.0-<commit>-<serial>-jis.hfb --target <serial>
    ```
 
    The keyboard drops off USB, installs for about a minute, and comes back. Don't type on it meanwhile. Then
@@ -147,7 +155,9 @@ More on the CLI: [docs/cli.md](docs/cli.md).
 
 ## Checking installation
 
-Open the PFU keymap tool. You should see the version number, `IKAROSU`, `.TEAMMIRAE`, and `.COM`.
+Open the PFU keymap tool. You should see the ikarosu version (`1.0.0`), `IKAROSU`, `.TEAMMIRAE`, and `.COM`. The
+tool's own version field still says `A2.00`: that is the number PFU's updater compares, kept below the official
+A2.49 so that the official firmware can always be installed over ikarosu.
 
 <p align="center"><img src="docs/images/official-tool-ikarosu.png" width="600" alt="PFU's HHKB Keymap Tool showing the keymap of a keyboard running ikarosu: the number row reads the ikarosu version (1 . 0 . 0), the Q row IKAROSU, the A row .TEAMMIRAE, the Z row ends in .COM, and every other key is blank"></p>
 
@@ -160,13 +170,15 @@ firmware settings while on ikarosu firmware. This includes our project
 
 - [`hhkb-hardware`](https://github.com/team-mirae/hhkb-hardware): hardware breakdown of the keyboard (`hhkb-professional-hybrid-type-s-jis`).
 - [`openhhkb`](https://github.com/team-mirae/openhhkb): open-source hardware remapper and reverse-engineering notes for the configuration protocol.
-- [`aroum/dmk`](https://github.com/aroum/dmk): open firmware already running on the Hybrid's STM32L072. See [docs/prior-art-dmk.md](docs/prior-art-dmk.md).
+- [`aroum/dmk`](https://github.com/aroum/dmk): open firmware already running on the Hybrid's STM32L072, the base of our recovery image and of builds before 1.0.0. See [docs/prior-art-dmk.md](docs/prior-art-dmk.md).
 
 ## Credits
 
-The firmware is built on [**dmk**](https://github.com/aroum/dmk) by aroum (MIT). dmk's HHKB work (Bank 2 on the
-stock updater, SW6 recovery, the EC matrix driver, the Hybrid module and the `.hfb` patcher) made the recovery
-image possible. Full credits and the libraries in the image: [CREDITS.md](CREDITS.md).
+The main firmware (1.0.0 on) is ikarosu's own code, with [FreeRTOS](https://www.freertos.org/) and
+[TinyUSB](https://github.com/hathach/tinyusb) (both MIT): [CREDITS.md](CREDITS.md). It would not exist without
+[**dmk**](https://github.com/aroum/dmk) by aroum (MIT), which first showed this keyboard could run open firmware
+(Bank 2 on the stock updater, SW6 recovery, the EC matrix, the Hybrid module, the `.hfb` packer). The recovery
+image is still built on dmk: [CREDITS_RECOVERY.md](CREDITS_RECOVERY.md).
 
 ### Special thanks to
 
@@ -175,7 +187,7 @@ image possible. Full credits and the libraries in the image: [CREDITS.md](CREDIT
 ## License
 
 MIT, Copyright (c) 2026 Mirae Research. See [LICENSE](LICENSE). Third-party code keeps its own license (see
-[CREDITS.md](CREDITS.md)). PFU's firmware is not included and not covered.
+[CREDITS.md](CREDITS.md) and [CREDITS_RECOVERY.md](CREDITS_RECOVERY.md)). PFU's firmware is not included and not covered.
 
 HHKB and Happy Hacking Keyboard are trademarks of PFU Limited. ikarosu is an independent project, not affiliated
 with or endorsed by PFU.

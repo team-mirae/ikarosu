@@ -50,7 +50,8 @@ Check each item and record the version found (or "missing"). Don't change anythi
 
 Then check the repository itself:
 
-- dmk and the submodules it needs are checked out: `third_party/dmk`, and inside it
+- The main firmware's submodules are checked out: `firmware/third_party/FreeRTOS-Kernel` and
+  `firmware/third_party/tinyusb`. For the recovery image only: `third_party/dmk`, and inside it
   `platforms/raspberrypi/pico-sdk` and `platforms/raspberrypi/pico-sdk/lib/tinyusb` (see the README's "How to build
   and install" for the exact commands).
 - `vendor/HHKB820_FW_JP_A249.hfb` exists and its SHA-256 equals `OFFICIAL_A249_SHA256` in `cli/src/hfb.rs`. If it
@@ -73,7 +74,7 @@ downgrade / start / nothing) and why. Then ask the user to choose:
 
 1. **Install all**: everything the list proposes.
 2. **Install only Docker and work inside it**: install or fix only Docker; build the firmware with
-   `scripts/build.sh`, whose compiler runs in the toolchain image. Explain the trade-offs before they choose:
+   `firmware/build.sh`, whose compiler runs in the toolchain image. Explain the trade-offs before they choose:
    - The `ikarosu` CLI isn't built (no Rust). Docker on macOS can't reach USB devices, so neither `ikarosu list`
      nor `ikarosu flash` runs inside the container.
    - Installing then goes through **PFU's HHKB Keymap Tool for Mac** (it installs ikarosu's `.hfb` like any
@@ -81,7 +82,8 @@ downgrade / start / nothing) and why. Then ask the user to choose:
    - Reading the keyboard's serial (needed for every build) uses `tools/kbid.py` in a Python virtual environment
      inside `build/` (`python3 -m venv build/.venv && build/.venv/bin/pip install hidapi==0.14.0.post4`).
      Nothing outside the repository is installed.
-   - `scripts/build.sh` still needs the host's bash, rsync, patch, git and python3 (the Command Line Tools).
+   - `firmware/build.sh` (and `scripts/build.sh` for the recovery image) still need the host's bash, git and
+     python3; `scripts/build.sh` also rsync and patch (the Command Line Tools).
 3. **Abort**: change nothing and stop.
 
 Carry out exactly what they chose. Afterwards, build the toolchain image if it is missing
@@ -92,22 +94,22 @@ Carry out exactly what they chose. Afterwards, build the toolchain image if it i
 
 Ask the user to choose:
 
-1. **Prepare a stable build installation**
+1. **Prepare a released version installation** (the newest `v<version>` tag; 1.0.0 now)
 2. **Prepare the latest build installation**
 3. **Brief me on how to start my own firmware**
 
-### 1. Stable build
+### 1. Released version
 
 1. Have the user plug in the HHKB by USB with its batteries out and quit anything that talks to it (PFU's
    keymap tool, Vial, Karabiner-Elements, bada). Make sure another keyboard is connected.
 2. Read the serial (read-only): `cli/target/release/ikarosu list`, or `build/.venv/bin/python tools/kbid.py` in
    option 2. If several HHKBs are connected, ask which one.
-3. The stable commit is the first `main` entry in [docs/stable.json](../stable.json) (see
-   [docs/stable.md](../stable.md)).
-4. Build it for that keyboard: `cli/target/release/ikarosu build --target <serial> --version <stable commit>`.
+3. The version is the newest `v<version>` tag (`git tag -l 'v*' --sort=-v:refname | head -1`), the same as
+   `firmware/VERSION` on a released `main`.
+4. Build it for that keyboard: `cli/target/release/ikarosu build --target <serial> --version <version>`.
    In option 2, do what `ikarosu build` does by hand ([docs/cli.md](../cli.md), section "build"): a local clone of
-   that commit under `build/`, the dmk submodules at its pins, a unit file in its `local/test-keyboard.json`
-   (`type_number`, `revision`, `serial` from the `0x02` reply), then its `scripts/build.sh`.
+   that tag under `build/`, the FreeRTOS and TinyUSB submodules at its pins, a unit file (`type_number`,
+   `revision`, `serial` from the `0x02` reply), then `IKAROSU_UNIT=<unit file> firmware/build.sh`.
 5. Report the image's path and what installing will do, and give the exact install command
    (`ikarosu flash <image> --target <serial>`, or, in option 2, installing the file as firmware in PFU's keymap tool) and the
    way back to stock. **Don't run it.** Installing needs the user's explicit OK, as a separate step. Tell them
@@ -116,10 +118,11 @@ Ask the user to choose:
 
 ### 2. Latest build
 
-The same as the stable build, but from the newest commit on `main` (`git pull`, then
+The same as the released version, but from the newest commit on `main` (`git pull`, then
 `ikarosu build --target <serial>` with no `--version`, which builds the working tree). Tell the user first:
 
-- The latest commit may not have been tested on hardware yet. Only commits listed in `docs/stable.md` have.
+- The latest commit may not have been tested on hardware yet. Released versions have
+  ([docs/hardware-log.md](../hardware-log.md)).
 - Install it only on a keyboard they can afford to have misbehave, with another keyboard at hand, and check
   every key afterwards.
 - If the working tree has local changes, the image's file name says `-dirty`; ask before building it.
@@ -128,22 +131,20 @@ The same as the stable build, but from the newest commit on `main` (`git pull`, 
 
 Read the files named here before you explain them, and keep the briefing short and concrete:
 
-- **How the image is made:** ikarosu is [dmk](https://github.com/aroum/dmk) (pinned in `third_party/dmk`, never
-  edited in place) plus `patches/` applied at build time, plus ikarosu's own modules in `recovery/keyboard/`
-  (PFU vendor channel, calibration, bada-tide, USB identity). `scripts/build.sh` assembles it all in `build/` and
-  compiles it in the toolchain image; `IKAROSU_VARIANT=main` is the feature build, the default is the recovery
-  image ([docs/recovery-image.md](../recovery-image.md)).
-- **Where to change things:** the default keymap in `recovery/keymap/` (`gen_keymap.py`, and `gen_vial_json.py`
-  for Vial's definition), new behaviour as a module in `recovery/keyboard/modules/` or as a new numbered patch in
-  `patches/`.
+- **How the image is made:** the main firmware (1.0.0 on) is ikarosu's own code in `firmware/`
+  ([firmware/README.md](../../firmware/README.md)), written from the behaviour specs in `docs/spec/`, with FreeRTOS
+  and TinyUSB as submodules. `firmware/build.sh` compiles it in the toolchain image and packs the `.hfb`. The
+  recovery image is still [dmk](https://github.com/aroum/dmk) (pinned in `third_party/dmk`) plus `patches/` and
+  the modules in `recovery/keyboard/`, built by `scripts/build.sh` ([docs/recovery-image.md](../recovery-image.md)).
+- **Where to change things:** the spec first (`docs/spec/`), then the module under `firmware/` (`scan/`, `keys/`,
+  `usb/`, `vial/`, `hybrid/`, `platform/`). The default keymap and Vial's definition come from `recovery/keymap/`
+  and `recovery/keyboard/vial.json`. Bump `firmware/VERSION` for a release.
 - **Limits:** Bank 2 is 64 KiB and RAM 20 KiB: check the `Bank 2:` budget line of every build
   ([docs/optimization.md](../optimization.md)). ikarosu is HHKB Professional HYBRID only. Never write Bank 1 (PFU's
   updater), option bytes or read protection.
-- **Testing:** host tests with `python3 recovery/tests/run_tests.py` (after a recovery build); on hardware, one
-  feature per install, only on a designated test keyboard ([docs/test-keyboard.md](../test-keyboard.md):
-  identified by its serial in `local/test-keyboard.json`), checking every key each time, logged in
-  [docs/hardware-log.md](../hardware-log.md). A commit becomes stable only after that
-  ([docs/stable.md](../stable.md)); keyboards marked `"stable_only"` refuse anything else.
+- **Testing:** host tests with `python3 firmware/tests/run_tests.py` (and `python3 recovery/tests/run_tests.py`
+  after a recovery build); on hardware, one feature per install, checking every key each time, logged in
+  [docs/hardware-log.md](../hardware-log.md). A version is released (tagged) only after that.
 - **Testing without a keyboard:** [openhhkb](https://github.com/team-mirae/openhhkb)'s virtual keyboard tools
   let PFU's keymap tool, or anything else that talks HID, meet a fake HHKB, so protocol work can be tried before
   any real keyboard is touched:
@@ -160,8 +161,8 @@ Read the files named here before you explain them, and keep the briefing short a
     serve ikarosu's vendor-channel code (`build/proto_cli`) to PFU's keymap tool in the VM, with ikarosu's USB
     descriptors.
   Read each tool's README before setting it up, and tell the user what the VM setup changes.
-- **Upstream:** fixes from dmk are tracked in [docs/upstream-sync.md](../upstream-sync.md), including the ones
-  ikarosu deliberately doesn't follow.
+- **Upstream:** fixes from dmk (recovery image only) are tracked in [docs/upstream-sync.md](../upstream-sync.md),
+  including the ones ikarosu deliberately doesn't follow.
 - **Ways back:** [CAUTION.md](../../CAUTION.md), before their first experimental install.
 
 End by asking what they want to build first.

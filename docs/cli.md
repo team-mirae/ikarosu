@@ -18,24 +18,30 @@ cargo build --release --manifest-path cli/Cargo.toml     # -> cli/target/release
 
 ## `build`
 
-Builds one version for one keyboard and leaves `build/ikarosu-<variant>-<commit>-<serial>-jis.hfb`, then prints
+Builds one version for one keyboard and leaves `build/ikarosu-<variant>-<version>-<commit>-<serial>-jis.hfb`
+(`<version>-` only for the main firmware, e.g. `ikarosu-main-1.0.0-d19c186d909c-<serial>-jis.hfb`), then prints
 the `flash` command for it.
+
+- **What:** the main variant of a version that has `firmware/VERSION` (1.0.0 on) is the clean-room firmware, built
+  by `firmware/build.sh`. The recovery variant, and main before 1.0.0, are dmk-based (`scripts/build.sh`).
 
 - **Keyboard:** the unit file in `local/*.json` with that `serial` (`type_number`, `revision`, `serial`, as in
   `local/test-keyboard.json`). If none has it, the connected keyboard with that serial is asked (`0x02`).
-- **Version:** a commit, a tag, or a version number (tried as given, then as the tag `v<number>`). Omitted: the
+- **Version:** a commit, a tag, or a version number such as `1.0.0` (tried as given, then as the tag `v1.0.0`). Omitted: the
   working tree as it is; the file name then says `<commit>-dirty` if tracked files have changes.
-- **How:** the working tree builds in place (`scripts/build.sh` with `IKAROSU_UNIT`). Another version is cloned
-  locally into `build/worktrees/<commit>` (objects hardlinked) with dmk and its submodules at that version's pins
-  from the local submodule stores, then built by that version's own `scripts/build.sh` and removed. A version
-  builds byte-for-byte the same as that commit built in place (dmk stamps the ikarosu commit, `yy.mm.dd-<hash>`,
-  into the image; a `git worktree` couldn't, inside Docker).
+- **How:** the working tree builds in place (its build script with `IKAROSU_UNIT`). Another version is cloned
+  locally into `build/worktrees/<commit>` (objects hardlinked) with every submodule it pins (dmk and its own,
+  FreeRTOS and TinyUSB) at that version's pins from the local submodule stores, then built by that version's own
+  build script and removed. A version builds byte-for-byte the same as that commit built in place (the image
+  carries the ikarosu commit: `1.0.0-<hash>` in the main firmware, `yy.mm.dd-<hash>` in dmk builds; a
+  `git worktree` couldn't, inside Docker). Checked for 1.0.0: `--version 1.0.0` gives the installed image byte for
+  byte.
 - **Checked:** the image must carry the target's serial, type and revision (versions from before builds were
   bound to a keyboard are refused), and pass `flash`'s container checks against the official file.
 - **Size budget:** prints `Bank 2: <used> of 65536 bytes used, <free> free` (the STM32 section without its `FF`
-  padding). More than 64 KiB is refused; under 2048 bytes free gives a warning. dmk's linker script already
-  refuses more than 64 KiB of flash or 20 KiB of RAM (2 KiB of it reserved for the stack), and
-  `scripts/build.sh` prints the same budget line for every build.
+  padding). More than 64 KiB is refused; under 2048 bytes free gives a warning. Both linker scripts already
+  refuse more than 64 KiB of flash or 20 KiB of RAM (2 KiB of it reserved for the stack), and both build scripts
+  print the same budget line for every build.
 - There is no production-keyboard restriction any more (dropped 2026-12-01): `build` and `flash` treat every unit
   the same.
 - `--variant` defaults to `main`. Needs Docker (`ikarosu-toolchain`) and `vendor/HHKB820_FW_JP_A249.hfb`.

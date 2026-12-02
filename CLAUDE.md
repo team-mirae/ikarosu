@@ -1,6 +1,8 @@
 # ikarosu: instructions for AI agents
 
-Custom firmware for the HHKB Professional HYBRID Type-S (JIS), built on [dmk](https://github.com/aroum/dmk).
+Custom firmware for the HHKB Professional HYBRID Type-S (JIS). The main firmware (1.0.0 on, version in
+`firmware/VERSION`, tags `v<version>`) is our own clean-room code in `firmware/`; the recovery image is still built
+on [dmk](https://github.com/aroum/dmk).
 Open source (MIT) since 2026-11-28; developed by Mirae Research for its own goals.
 
 **Read [CAUTION.md](CAUTION.md) first and warn the user before doing anything else.** It lists the ways back to
@@ -25,25 +27,29 @@ stock and the pitfalls already hit on real hardware. Tested on macOS only.
 
 | Path | What |
 |---|---|
-| `third_party/dmk` | dmk submodule (pinned); never edited in place |
+| `firmware/` | the main firmware (clean room; [firmware/README.md](firmware/README.md)), specs in `docs/spec/`; `firmware/build.sh`, `firmware/tests/run_tests.py` |
+| `third_party/dmk` | dmk submodule (pinned; recovery image only); never edited in place |
 | `patches/` | our changes to dmk, applied at build time (`0007` = no automatic sleep, `0011` = size trim, etc.) |
 | `recovery/keyboard/` | our modules: PFU vendor channel, calibration, presence chord, tide v2 (crypto), ANSI mode, Vial gate, USB identity |
 | `recovery/keymap/` | default keymaps and the generators for them and for Vial's definition |
 | `recovery/tests/run_tests.py` | host tests for the PFU protocol, tide and the built images |
-| `scripts/build.sh` | builds `build/ikarosu-recovery-jis.hfb`; `IKAROSU_VARIANT=main` for the feature build |
-| `cli/` | `ikarosu` CLI: `list`, `build`, `flash`, `reset-keymap` ([docs/cli.md](docs/cli.md)) |
+| `scripts/build.sh` | builds the dmk-based recovery image, `build/ikarosu-recovery-jis.hfb` (`IKAROSU_VARIANT=main`: the old dmk feature build) |
+| `cli/` | `ikarosu` CLI: `list`, `build` (main from `firmware/`, recovery from dmk), `flash`, `remap`, `reset-keymap` ([docs/cli.md](docs/cli.md)) |
 | `tools/` | Python helpers (`kbid.py`, `tide.py` for tide v2, …) |
 | `tide/ikarosu.json` | bada-tide translator for this firmware ([docs/tide.md](docs/tide.md)) |
 | `docs/` | design notes, hardware log, calibration, USB identity, ANSI mode, stable builds |
 | `docs/optimization.md` | flash/RAM savings done and the ranked candidates left |
 | `docs/upstream-sync.md` | upstream dmk fixes we ported or departed from (read before bumping the dmk pin) |
 
-Build and test (the tests need the recovery build to be the most recent one):
+Build and test:
 
 ```sh
-./scripts/build.sh && python3 recovery/tests/run_tests.py
-IKAROSU_VARIANT=main ./scripts/build.sh
+python3 firmware/tests/run_tests.py                            # main firmware host tests
+IKAROSU_UNIT=local/<unit>.json firmware/build.sh               # main firmware, bound to one keyboard
+./scripts/build.sh && python3 recovery/tests/run_tests.py      # recovery image (dmk); tests need it built last
 ```
+
+Releases: bump `firmware/VERSION`, commit, tag `v<version>`; the PFU keymap tool's splash shows the version.
 
 Bank 2 is 64 KiB and RAM 20 KiB (2 KiB stack reserve): check the `Bank 2:` budget line of every build and
 [docs/optimization.md](docs/optimization.md) before adding features. ikarosu is HHKB Professional HYBRID only.

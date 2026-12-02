@@ -42,7 +42,8 @@ connected by USB shows up in `pmset -g ps`. Otherwise ask the user whether the d
 > **Tested on hardware revisions A7 and A8 only** of the HHKB Professional HYBRID Type-S (JIS): A7 (PD-KB820BS)
 > and A8 (PD-KB820WS). Results may vary with other revisions or variations, even ones that are compatible on spec.
 >
-> **HHKB Professional HYBRID only, from the size-optimization build on** (`patches/0011`, define `IKAROSU_TRIM`;
+> **HHKB Professional HYBRID only.** 1.0.0 (`firmware/`) is written for this one keyboard and nothing else. Among
+> the older dmk-based builds: **HYBRID only from the size-optimization build on** (`patches/0011`, define `IKAROSU_TRIM`;
 > [docs/optimization.md](docs/optimization.md)). Earlier builds kept dmk's generic code for other HHKB models;
 > from that build on, ikarosu assumes HYBRID hardware (no encoders, EEPROM keymap slots, the Hybrid's power and
 > Bluetooth parts). Installing it on any other model (Classic, Type-S without HYBRID, …) is unsafe.
@@ -82,8 +83,8 @@ typing is harmless. If a program asks for the chord when you didn't start anythi
   automatic sleep off; older builds and plain dmk don't.
 - **Output still set to Bluetooth.** Selecting a Bluetooth profile (Fn+Ctrl+1-4) keeps Bluetooth output even with
   the USB cable in. If the link drops, keys go nowhere. Fn+Ctrl+0 returns output to USB.
-- **No wake from Mac sleep** after a long sleep (Ctrl+Cmd+Q, overnight) was seen once; under test. Keep the other
-  keyboard plugged in overnight.
+- **No wake from Mac sleep** after a long sleep was seen once on a dmk-based build. 1.0.0 wakes the Mac after a
+  long idle (docs/hardware-log.md, 2026-12-01). Keep the other keyboard plugged in overnight anyway.
 - **bada's tide link.** bada can take the language keys (英数, かな, 変換, 無変換, カタカナ, 半角/全角, Caps Lock) from
   the keyboard. If bada holds the link but doesn't handle the keys, those keys do nothing. The keyboard takes them
   back within about 3 s after bada quits or the cable is pulled. To rule it out, quit bada or move

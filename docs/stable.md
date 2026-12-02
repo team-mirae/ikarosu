@@ -1,7 +1,8 @@
 # Stable builds
 
-> **Not enforced since 2026-12-01.** The user dropped the test/production rules: any build may go to any of
-> their keyboards. This page is kept as a record of how stable builds were handled before.
+> **Replaced by version numbers.** From 1.0.0 (2026-12-02) releases are numbered in `firmware/VERSION` and tagged
+> `v<version>`; build one with `ikarosu build --target <serial> --version 1.0.0`. The test/production rules were
+> dropped on 2026-12-01. This page is kept as a record of the dmk-based stable builds before 1.0.0.
 
 A stable build is a firmware-source commit that has run on the test keyboard and passed every check there
 (every key registers, actuation as stock, wake from sleep, Vial keymap and bada's tide link intact), logged in

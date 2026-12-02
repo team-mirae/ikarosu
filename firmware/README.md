@@ -1,16 +1,19 @@
 # firmware/: the clean-room ikarosu firmware
 
 The new firmware tree for the HHKB Professional HYBRID Type-S (JIS, STM32L072, Bank 2), written from the
-behaviour specs in [docs/spec/](../docs/spec/README.md) (REENGINEER.md, Phase 3). It doesn't replace the
-current build yet: `scripts/build.sh`, `recovery/` and `patches/` are untouched, and nothing here has been
-flashed. Hardware rules (CLAUDE.md, CAUTION.md) apply before any image from this tree goes near a keyboard.
+behaviour specs in [docs/spec/](../docs/spec/README.md) (REENGINEER.md, Phase 3). **This is ikarosu's main
+firmware from 1.0.0** (`VERSION`; tag `v1.0.0`); `ikarosu build` builds main from here. The recovery image is still
+the dmk-based `scripts/build.sh` with `recovery/` and `patches/`. Hardware rules (CLAUDE.md, CAUTION.md) apply to
+every install.
 
 State: every module of the specs is implemented (platform, scan + calibration, keys, USB, Vial, hybrid), the
 settings-record writer runs, a build can be bound to one keyboard, and bound builds are packed into a `.hfb`
 that the ikarosu CLI accepts. The first install (2026-12-01, hardware log) failed: Ctrl, the first cell of every
 pass, chattered. Fixed after the spec revision of 2026-12-01 (QUESTIONS.md, "fix 2026-12-01"): an explicit op-amp
 warm-up before the first cell, the scan timing and per-key diagnostic records, and the 0xF0 diagnostic command
-(answered only while DIP SW5 is ON). DIP SW1 ON bypasses the presence chord. Host-tested; not yet on hardware.
+(answered only while DIP SW5 is ON). DIP SW1 ON bypasses the presence chord. On hardware since 2026-12-01 (every
+key over USB and Bluetooth, Vial, tide, E0 both ways, SW6, wake from sleep; docs/hardware-log.md); released as
+1.0.0 on 2026-12-02.
 
 ## Layout
 
