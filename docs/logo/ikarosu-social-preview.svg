@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="ikarosu: custom firmware for the HHKB Professional HYBRID Type-S JP">
+  <title>ikarosu</title>
+  <defs>
+    <radialGradient id="glow" cx="270" cy="320" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e04a4a" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#e04a4a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <style>
+    .t{fill:#e04a4a}.l{fill:#fff}.r{fill:#a59f9f}.h{stroke:#ff9a9a;opacity:.7}
+    text{font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Helvetica Neue",Arial,sans-serif}
+  </style>
+  <rect width="1280" height="640" fill="#111013"/>
+  <rect width="1280" height="640" fill="url(#glow)"/>
+
+  <g transform="translate(30 80) scale(4)">
+    <path class="l" d="M28 44 L60 60 V103 Q60 105 58 104 L20 86 Q18 85 18.3 83 Z"/>
+    <path class="r" d="M92 44 L60 60 V103 Q60 105 62 104 L100 86 Q102 85 101.7 83 Z"/>
+    <path class="t" d="M28 44 Q28 42 30 41 L58 29 Q60 28 62 29 L90 41 Q92 42 92 44 L93.5 50
+       C93 53 90 54 88 57 C86 61 86 70 82 70 C78 70 79 62 75 62 C71 62 71 78 66 79 C62 80 63 69 60 69
+       C56 70 57 88 52 89 C47 90 48 70 43 69 C39 68 39 75 35 75 C31 75 31 60 28 57 C27 55 26.5 53 26.5 50 Z"/>
+    <path class="t" d="M52 92 C54 95 55 97 55 99 A3 3 0 0 1 49 99 C49 97 50 95 52 92 Z"/>
+    <path class="h" d="M36 44 Q60 55 84 44" fill="none" stroke-width="2" stroke-linecap="round"/>
+  </g>
+
+  <text x="540" y="268" fill="#ffffff" font-size="116" font-weight="700" letter-spacing="4">イカロス</text>
+  <text x="544" y="336" fill="#e04a4a" font-size="48" font-weight="600" letter-spacing="2">ikarosu</text>
+  <rect x="544" y="372" width="72" height="4" rx="2" fill="#a59f9f" opacity=".5"/>
+  <text x="544" y="428" fill="#d8d3d3" font-size="30" font-weight="400">Custom firmware for the</text>
+  <text x="544" y="470" fill="#d8d3d3" font-size="30" font-weight="400">HHKB Professional HYBRID Type-S JP</text>
+  <text x="544" y="536" fill="#a59f9f" font-size="22" font-weight="400" letter-spacing=".5">True NKRO · Vial remapping · US-ANSI mode · Bluetooth</text>
+</svg>
