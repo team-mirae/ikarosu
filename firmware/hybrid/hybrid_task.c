@@ -113,14 +113,7 @@ static void remember_profile(uint8_t slot)
 #if !defined(IKAROSU_VARIANT_RECOVERY)
 static settings_writer_t s_writer;
 
-static void snapshot(settings_t *out)
-{
-    taskENTER_CRITICAL();
-    memcpy(out, &g_settings, sizeof *out);
-    taskEXIT_CRITICAL();
-}
-
-static const settings_writer_io_t s_io = {eeprom_word_read, eeprom_word_write, snapshot};
+static const settings_writer_io_t s_io = {eeprom_word_read, eeprom_word_write};
 
 /* USB task, every pass (tasks.md USB loop step 6), on battery too. True while a save is being written. */
 bool settings_save_service(uint32_t now)

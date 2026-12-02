@@ -8,8 +8,6 @@
 /* At least 1 ms between two written words: the tick must have advanced twice (1 ms ticks). */
 #define WORD_GAP_TICKS 2u
 
-static settings_t s_snap;
-
 /* The order the words are written in: word 0 (magic), then the body, and the CRC word last, so the stored record
  * fails its CRC check only between the first and the last written word. A save is still not atomic. */
 static unsigned write_order(unsigned k)
@@ -46,8 +44,10 @@ static bool start(settings_writer_t *w, const settings_writer_io_t *io)
         w->dropped++; /* ANSI record or foreign data: never written (a JIS record, even damaged, is) */
         return false;
     }
-    io->snapshot(&s_snap);
-    settings_record_build(&s_snap, w->image);
+    /* Built straight from the live settings, no snapshot: after boot only two single bytes change (last_profile,
+     * output_bt, settings_record.c), so no field is read half-written, and the CRC is computed from the image
+     * just built. A change during the build marks the record changed again, and the next save writes it. */
+    settings_record_build(&g_settings, w->image);
     w->active = true;
     w->word = 0u;
     return true;

@@ -1,11 +1,11 @@
 /*
  * The settings-record writer (archived-docs/20261202/spec/eeprom.md "Save", main variant only): 500 ms after the last change, check
- * that the stored record may be overwritten, build the image from a snapshot of the live settings, and write its
+ * that the stored record may be overwritten, build the image from the live settings, and write its
  * 84 words (word 0, words 2-83, then word 1 with the CRC last), skipping equal words, at least 1 ms apart, from
  * the USB task (one written word per pass; the task waits 1 ms between passes while a save is being written).
  * Any failure relocks (the word writer does) and marks the record changed again (retry 500 ms later).
  *
- * Pure: EEPROM access and the snapshot come through settings_writer_io_t, so the host tests can inject failures.
+ * Pure: EEPROM access comes through settings_writer_io_t, so the host tests can inject failures.
  * In ikarosu the only change is the last Bluetooth profile (hybrid.md 11).
  *
  * SPDX-License-Identifier: MIT
@@ -24,7 +24,6 @@
 typedef struct {
     uint32_t (*read_word)(uint32_t addr);
     bool (*write_word)(uint32_t addr, uint32_t value); /* the common writer: skips equal words itself */
-    void (*snapshot)(settings_t *out);                 /* copy of the live settings, in one critical section */
 } settings_writer_io_t;
 
 typedef struct {

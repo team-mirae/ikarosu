@@ -772,8 +772,7 @@ static void test_logic(void)
 /* ============================================================================================================ */
 
 #if !defined(IKAROSU_VARIANT_RECOVERY)
-static void snap(settings_t *o) { *o = g_settings; }
-static const settings_writer_io_t io = {eeprom_word_read, eeprom_word_write, snap};
+static const settings_writer_io_t io = {eeprom_word_read, eeprom_word_write};
 
 static void test_writer(void)
 {
