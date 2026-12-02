@@ -9,7 +9,8 @@
  *   settings_power_saving()    "power saving" (byte 318 bit 7), default on. Used only in the recovery variant
  *                              (usb.md 9.4/10, indicators.md 4); main never power-saves on USB power.
  *   settings_save_service(t)   main: the settings-record save (500 ms after a change, eeprom.md "Save"), run
- *                              by the USB task each pass (tasks.md USB loop step 6). Default: nothing.
+ *                              by the USB task each pass (tasks.md USB loop step 6), on battery too. Returns
+ *                              true while a save is being written (the task then waits 1 ms). Default: false.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -21,6 +22,6 @@
 
 uint8_t settings_led_mode(unsigned led);
 bool settings_power_saving(void);
-void settings_save_service(uint32_t now_ms);
+bool settings_save_service(uint32_t now_ms);
 
 #endif /* KEYS_SETTINGS_NEEDS_H */

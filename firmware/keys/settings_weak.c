@@ -32,4 +32,8 @@ __attribute__((weak)) bool settings_power_saving(void)
     return true;
 }
 
-__attribute__((weak)) void settings_save_service(uint32_t now_ms) { (void)now_ms; }
+__attribute__((weak)) bool settings_save_service(uint32_t now_ms)
+{
+    (void)now_ms;
+    return false;
+}

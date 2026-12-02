@@ -122,8 +122,8 @@ static void snapshot(settings_t *out)
 
 static const settings_writer_io_t s_io = {eeprom_word_read, eeprom_word_write, snapshot};
 
-/* USB task, every pass (tasks.md USB loop step 6). */
-void settings_save_service(uint32_t now)
+/* USB task, every pass (tasks.md USB loop step 6), on battery too. True while a save is being written. */
+bool settings_save_service(uint32_t now)
 {
     if (s_settings_changed) {
         taskENTER_CRITICAL();
@@ -133,6 +133,7 @@ void settings_save_service(uint32_t now)
         settings_writer_mark(&s_writer, at);
     }
     (void)settings_writer_service(&s_writer, &s_io, now);
+    return s_writer.active;
 }
 #endif
 

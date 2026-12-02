@@ -336,10 +336,22 @@ void usb_task(void *arg)
 #if !defined(IKAROSU_VARIANT_RECOVERY)
             vial_flush();                /* 6: Vial reply, one tide event */
             keymap_store_service(now);   /* keymap-slot save, one word per pass */
-            settings_save_service(now);  /* settings record (weak no-op until scan/hybrid provide it) */
+            bool saving = settings_save_service(now); /* settings record (weak no-op until scan/hybrid provide it) */
+#else
+            bool saving = false;
 #endif
-            wait = s_mounted ? USB_WAIT_MOUNTED_MS : USB_WAIT_UNMOUNTED_MS;
+            wait = (s_mounted && !saving) ? USB_WAIT_MOUNTED_MS : USB_WAIT_UNMOUNTED_MS;
         }
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+        else if (output_on_battery()) {
+            /* USB is shut down on battery, but the settings record still has to be saved: a profile chosen on
+             * battery was otherwise lost at the next reset (power-off then USB, battery pulled). A save in
+             * progress shortens the wait so the record is invalid for as short a time as possible. */
+            if (settings_save_service(kuv_now())) {
+                wait = 1u;
+            }
+        }
+#endif
         (void)ulTaskNotifyTake(pdTRUE, (TickType_t)wait); /* 7 */
     }
 }
