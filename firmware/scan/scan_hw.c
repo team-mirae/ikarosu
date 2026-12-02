@@ -54,21 +54,20 @@ static bool deadline_expired(deadline_t *d)
     return ++d->polls >= d->max_polls;
 }
 
-/* Evaluates to true once `cond` holds, false if it still doesn't after 1 ms. */
-#define WAIT_1MS(cond)                          \
-    __extension__({                             \
-        deadline_t d_;                          \
-        deadline_start(&d_);                    \
-        bool ok_ = true;                        \
-        while (!(cond)) {                       \
-            SCAN_HW_SYNC();                     \
-            if (deadline_expired(&d_)) {        \
-                ok_ = (cond);                   \
-                break;                          \
-            }                                   \
-        }                                       \
-        ok_;                                    \
-    })
+/* True once (*reg & mask) == want, false if it still isn't after 1 ms (checked once more at the deadline). One
+ * shared, not inlined, copy for every ADC wait. */
+static __attribute__((noinline)) bool wait_bits(volatile uint32_t *reg, uint32_t mask, uint32_t want)
+{
+    deadline_t d;
+    deadline_start(&d);
+    while ((*reg & mask) != want) {
+        SCAN_HW_SYNC();
+        if (deadline_expired(&d)) {
+            return (*reg & mask) == want;
+        }
+    }
+    return true;
+}
 
 /* Init-time polls (ec-scan.md "Initialisation" 5): bounded by count, no failure handling. */
 #define WAIT_POLLS(cond, polls)                         \
@@ -109,18 +108,18 @@ static bool adc_disable(void)
     if (!(adc->CR & ADC_CR_ADEN)) {
         return true;
     }
-    if (!WAIT_1MS(!(adc->CR & ADC_CR_ADSTART))) {
+    if (!wait_bits(&adc->CR, ADC_CR_ADSTART, 0u)) {
         return false;
     }
     adc_cr_set(ADC_CR_ADDIS);
-    return WAIT_1MS(!(adc->CR & ADC_CR_ADEN));
+    return wait_bits(&adc->CR, ADC_CR_ADEN, 0u);
 }
 
 /* Wait for a pending ADDIS, then ADEN with ADRDY cleared first, wait ADRDY. */
 static bool adc_enable(void)
 {
     adc_regs_t *adc = ADC1;
-    if (!WAIT_1MS(!(adc->CR & ADC_CR_ADDIS))) {
+    if (!wait_bits(&adc->CR, ADC_CR_ADDIS, 0u)) {
         return false;
     }
     if (adc->CR & ADC_CR_ADEN) {
@@ -129,7 +128,7 @@ static bool adc_enable(void)
     adc->ISR = ADC_ISR_ADRDY;
     SCAN_HW_SYNC();
     adc_cr_set(ADC_CR_ADEN);
-    return WAIT_1MS(adc->ISR & ADC_ISR_ADRDY);
+    return wait_bits(&adc->ISR, ADC_ISR_ADRDY, ADC_ISR_ADRDY);
 }
 
 /* ---- Initialisation ---------------------------------------------------------------------------------- */
@@ -227,7 +226,7 @@ static bool adc_prepare(bool battery, unsigned eff)
     adc_regs_t *adc = ADC1;
     bool os = scan_oversampling_wanted(battery, eff, g_settings.oversampling, g_settings.bt_oversampling);
     if (os != scan_os_applied) {
-        if (!WAIT_1MS(!(adc->CR & ADC_CR_ADSTART)) || !adc_disable()) {
+        if (!wait_bits(&adc->CR, ADC_CR_ADSTART, 0u) || !adc_disable()) {
             return false;
         }
         adc->CFGR2 = (adc->CFGR2 & ~SCAN_CFGR2_OVS_BITS) | (os ? SCAN_CFGR2_OVS_4X : 0u);
