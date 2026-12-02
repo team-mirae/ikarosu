@@ -149,7 +149,7 @@ More on the CLI: [docs/cli.md](docs/cli.md).
 
 Open the PFU keymap tool. You should see the version number, `IKAROSU`, `.TEAMMIRAE`, and `.COM`.
 
-<p align="center"><img src="docs/images/official-tool-ikarosu.png" width="600" alt="PFU's HHKB Keymap Tool showing the keymap of a keyboard running ikarosu: the number row reads A 2 . 0 0, the Q row IKAROSU, the A row .TEAMMIRAE, the Z row ends in .COM, and every other key is blank"></p>
+<p align="center"><img src="docs/images/official-tool-ikarosu.png" width="600" alt="PFU's HHKB Keymap Tool showing the keymap of a keyboard running ikarosu: the number row reads the ikarosu version (1 . 0 . 0), the Q row IKAROSU, the A row .TEAMMIRAE, the Z row ends in .COM, and every other key is blank"></p>
 
 It will not comply with any key remap requests from the tool, and forcing it may break things.
 Apart from installing firmware, don't use the official keymap tool or any utility built around PFU's stock
