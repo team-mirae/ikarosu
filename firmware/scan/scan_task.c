@@ -121,6 +121,7 @@ static scan_pass_result_t pass_checked(uint16_t *matrix)
         scan_diag_gap();
     }
     scan_pass_ms = (uint32_t)xTaskGetTickCount(); /* 1 tick = 1 ms: the chatter counters' clock (usb.md 7.5) */
+    scan_diag_age_edges(scan_pass_ms);
     scan_pass_result_t r = scan_pass(matrix);
     last_pass_tick = xTaskGetTickCount();
     have_last_pass = true;

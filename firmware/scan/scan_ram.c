@@ -33,7 +33,7 @@ uint16_t scan_diag_short[SCAN_CELLS];
 uint16_t scan_diag_quick[SCAN_CELLS];
 uint16_t scan_diag_up_max[SCAN_CELLS];
 uint16_t scan_diag_down_min[SCAN_CELLS];
-uint32_t scan_diag_edge_ms[SCAN_CELLS];
+uint16_t scan_diag_edge_ms[SCAN_CELLS];
 uint32_t scan_pass_ms;
 uint8_t scan_diag_collect;
 scan_timing_t scan_timing;
@@ -88,8 +88,8 @@ static inline __attribute__((always_inline)) void sat_inc16(uint16_t *c)
  * (usb.md 7.5 kinds 7-9). The edge time is kept whatever SW5 says; the counters only while it is ON. */
 static inline __attribute__((always_inline)) void diag_edge(unsigned i, bool pressed)
 {
-    uint32_t now = scan_pass_ms;
-    uint32_t since = now - scan_diag_edge_ms[i]; /* since the release (press) or the press (release) */
+    uint16_t now = (uint16_t)scan_pass_ms;
+    uint16_t since = (uint16_t)(now - scan_diag_edge_ms[i]); /* since the release (press) or the press (release) */
     scan_diag_edge_ms[i] = now;
     if (!scan_diag_collect) {
         return;

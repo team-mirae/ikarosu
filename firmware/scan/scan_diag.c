@@ -42,10 +42,33 @@ void scan_diag_init(void)
 {
     for (unsigned i = 0; i < SCAN_CELLS; i++) {
         scan_diag_latest[i] = 0u;
-        scan_diag_edge_ms[i] = SCAN_EDGE_NONE;
+        scan_diag_edge_ms[i] = (uint16_t)(0u - SCAN_EDGE_OLD_MS); /* boot is tick 0: long ago */
     }
     scan_timing = (scan_timing_t){.off_last = 0xFFFFu};
     diag_clear();
+}
+
+static uint32_t s_aged_ms;
+static bool s_aged;
+
+void scan_diag_age_edges(uint32_t now_ms)
+{
+    uint32_t d = now_ms - s_aged_ms;
+    if (s_aged && d < SCAN_EDGE_OLD_MS / 2u) {
+        return; /* every 16 s while scanning */
+    }
+    /* After this, every age is at most SCAN_EDGE_OLD_MS; by the next call (less than SCAN_EDGE_OLD_MS later, or
+     * all are reset) at most 65,535: the 16-bit difference never wraps. */
+    bool all = !s_aged || d >= SCAN_EDGE_OLD_MS;
+    s_aged = true;
+    s_aged_ms = now_ms;
+    uint16_t now = (uint16_t)now_ms;
+    uint16_t old = (uint16_t)(now - SCAN_EDGE_OLD_MS);
+    for (unsigned i = 0; i < SCAN_CELLS; i++) {
+        if (all || (uint16_t)(now - scan_diag_edge_ms[i]) >= SCAN_EDGE_OLD_MS) {
+            scan_diag_edge_ms[i] = old;
+        }
+    }
 }
 
 uint16_t scan_diag_value(unsigned kind, unsigned index)

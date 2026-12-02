@@ -135,10 +135,15 @@ extern uint8_t scan_diag_collect; /* this pass: SW5 ON */
 #define SCAN_DIAG_QUICK_MS 30u /* kind 9 */
 
 /* Time of the latest logical-state change of each key (its press or its release), in RTOS ticks (1 ms), from
- * scan_pass_ms. Kept whatever SW5 says (it is never reported), so a press that began with SW5 OFF is still timed
- * right. Boot: SCAN_EDGE_NONE, far enough back that the first press is never a quick re-press. */
-extern uint32_t scan_diag_edge_ms[SCAN_CELLS];
-#define SCAN_EDGE_NONE 0x80000000u
+ * scan_pass_ms, low 16 bits (2026-12-02; was 32-bit). Kept whatever SW5 says (it is never reported), so a press
+ * that began with SW5 OFF is still timed right. Every comparison is "< 30 ms", so only short ages must be exact:
+ * scan_diag_age_edges keeps every age at most SCAN_EDGE_OLD_MS + 16 s, below the 16-bit wrap, by pulling older
+ * edges forward to SCAN_EDGE_OLD_MS ago (at boot and after a long gap: every edge). */
+extern uint16_t scan_diag_edge_ms[SCAN_CELLS];
+#define SCAN_EDGE_OLD_MS 32768u
+
+/* Flash, scan task, before each pass: the 16-bit edge ages (see scan_diag_edge_ms). */
+void scan_diag_age_edges(uint32_t now_ms);
 
 /* Milliseconds (RTOS ticks) at the start of the current pass: set by flash code (scan_task.c) before each pass,
  * read by the decision. */

@@ -1367,6 +1367,24 @@ static void test_chatter_record(void)
     feed_at(11, c, r, 100);
     CHECK(scan_diag_value(8, idx) == 0xFFFF && scan_diag_value(9, idx) == 0xFFFF, "kinds 8 and 9 saturate");
 
+    /* 16-bit edge times (2026-12-02): aging every 16 s keeps a long age from wrapping into a short one */
+    scan_diag_short[i] = 0u;
+    scan_diag_quick[i] = 0u;
+    feed_at(100000, c, r, 1900);
+    feed_at(100005, c, r, 100);
+    for (uint32_t t = 100005u; t <= 100005u + 65536u; t += 1000u) {
+        scan_diag_age_edges(t);
+    }
+    CHECK(feed_at(100005u + 65536u + 10u, c, r, 1900) == 1 && scan_diag_value(9, idx) == 0,
+          "pressed 65,546 ms after the release: not a quick re-press");
+    feed_at(170000, c, r, 100);
+    scan_diag_age_edges(170000);
+    scan_diag_age_edges(170000u + 3u * 65536u); /* a long gap without passes: every edge pulled forward */
+    CHECK(feed_at(170000u + 3u * 65536u + 2u, c, r, 1900) == 1 && scan_diag_value(9, idx) == 0,
+          "after a gap of 3 x 65,536 ms + 2 ms: not a quick re-press");
+    feed_at(370010, c, r, 100);
+    CHECK(feed_at(370020, c, r, 1900) == 1 && scan_diag_value(9, idx) == 1, "10 ms after a release: quick");
+
     /* The fallback (no T) feeds the same counters */
     factory_tables(0, 0);
     keys_reset();
