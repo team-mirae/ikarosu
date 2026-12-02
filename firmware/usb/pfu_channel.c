@@ -93,12 +93,10 @@ void pfu_channel_request(const uint8_t *buf, uint16_t len, uint32_t now)
         pfu_channel_flush();
         return;
     }
-    uint8_t replies[PFU_MAX_REPLIES * PFU_REPORT_LEN];
+    /* The queue is empty here (checked above), so the replies are built in place: s_tx is PFU_MAX_REPLIES
+     * contiguous reports, the layout pfu_handle_report fills. */
     pfu_action_t action;
-    int n = pfu_handle_report(&s_identity, pfu_hook_dip(), buf, len, replies, &action);
-    for (int i = 0; i < n; i++) {
-        memcpy(s_tx[i], replies + i * PFU_REPORT_LEN, PFU_REPORT_LEN);
-    }
+    int n = pfu_handle_report(&s_identity, pfu_hook_dip(), buf, len, &s_tx[0][0], &action);
     s_tx_head = 0;
     s_tx_count = (uint8_t)n;
     if (action == PFU_ACTION_ENTER_UPDATER) {
