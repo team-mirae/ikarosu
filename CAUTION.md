@@ -42,18 +42,13 @@ connected by USB shows up in `pmset -g ps`. Otherwise ask the user whether the d
 > **Tested on hardware revisions A7 and A8 only** of the HHKB Professional HYBRID Type-S (JIS): A7 (PD-KB820BS)
 > and A8 (PD-KB820WS). Results may vary with other revisions or variations, even ones that are compatible on spec.
 >
-> **HHKB Professional HYBRID only.** 1.0.0 (`firmware/`) is written for this one keyboard and nothing else. Among
-> the older dmk-based builds: **HYBRID only from the size-optimization build on** (`patches/0011`, define `IKAROSU_TRIM`;
-> [docs/optimization.md](docs/optimization.md)). Earlier builds kept dmk's generic code for other HHKB models;
-> from that build on, ikarosu assumes HYBRID hardware (no encoders, EEPROM keymap slots, the Hybrid's power and
-> Bluetooth parts). Installing it on any other model (Classic, Type-S without HYBRID, …) is unsafe.
->
 > **Tested on macOS only.** Use PFU's HHKB Keymap Tool for Mac to install and to return to stock. The Windows
 > version of the tool, and everything here on Windows, has never been tested.
 
 ## Ways back to stock
 
-In order of preference. Each has been used on the test keyboard.
+In order of preference. Each has been used on the test keyboard. Step by step, with the recovery image:
+[RECOVERY.md](RECOVERY.md).
 
 1. **E0 from the running image**: the official HHKB Keymap Tool, or `ikarosu flash`. ikarosu builds keep PFU's
    identity and accept E0 once you confirm it on the keyboard: hold **A S D F** (nothing else) for 2 s

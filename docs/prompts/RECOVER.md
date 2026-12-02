@@ -31,8 +31,8 @@ and ask before going on elsewhere), git, Docker (client and a running server: `d
 (`cargo --version`), and the dmk submodules (`third_party/dmk`, its `platforms/raspberrypi/pico-sdk` and
 `pico-sdk/lib/tinyusb`).
 
-List what's missing and the smallest change that fixes it (the commands are in the README's "How to build and
-install"). Ask before installing anything. Then build the toolchain image if it's missing
+List what's missing and the smallest change that fixes it (the commands are in "By hand" in
+[INSTALLATION.md](../../INSTALLATION.md)). Ask before installing anything. Then build the toolchain image if it's missing
 (`docker build -t ikarosu-toolchain -f tools/Dockerfile tools`) and the CLI
 (`cargo build --release --manifest-path cli/Cargo.toml`).
 

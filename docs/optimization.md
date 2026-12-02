@@ -20,8 +20,8 @@ No feature is lost. All builds (recovery and main) define `IKAROSU_TRIM`.
 Result (main): flash 60,732 → 58,952 B (6,584 B free); RAM .bss 16,492 → 13,916 B (about 2.6 KiB free).
 Recovery: flash 46,228 → 44,356 B.
 
-**From this build on ikarosu is HHKB Professional HYBRID only** (CAUTION.md): it drops dmk's code for hardware
-the HYBRID doesn't have.
+**From this build on ikarosu is HHKB Professional HYBRID only**: it drops dmk's code for hardware the HYBRID
+doesn't have.
 
 ## Step 2: upstream savings and the size audit (`patches/0014`, `patches/0015`, 2026-12-01)
 
