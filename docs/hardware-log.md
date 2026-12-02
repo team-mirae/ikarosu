@@ -490,3 +490,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   every press one event, no doubles, shortest hold 32 ms (was 2 ms), median 120 ms (was 100: the 20 ms release
   confirmation); three re-presses 12-25 ms after the reported release on fast repeats, real gaps 32-45 ms.
   User: **all keys work**, feels more stable.
+- 2026-12-02: **firmware/ 1.1.0, unbound** (`1.1.0-48e65ab`, main, no unit binding, Bank 2 47,148 B, RAM 13,928 B
+  static) installed on the test keyboard (A8) with `ikarosu flash`; E0 granted without the chord (SW1 bypass); tide
+  paused during the install. Back as A2.00; `ikarosu list` shows PD-KB820WS rev A8 and the same serial, now read from
+  the keyboard's own EEPROM identity block (first install of an unbound image). Pending: every key, PFU tool splash.
