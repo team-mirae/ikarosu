@@ -1,6 +1,8 @@
-//! `ikarosu build`: build one version of ikarosu for one keyboard.
+//! `ikarosu build`: build one version of ikarosu, for one keyboard or (1.1.0 on) for any.
 //!
-//! The keyboard is named by its PFU serial. Its type and revision come from a unit file in `local/` (the same
+//! Without a keyboard the image is not bound: it reports the keyboard's own identity (its factory identity block
+//! in the data EEPROM), and only the clean-room firmware (firmware/, 1.1.0 on) can be built that way; the dmk-based
+//! builds (recovery, main before 1.0.0) are bound-only. A bound build's keyboard is named by its PFU serial. Its type and revision come from a unit file in `local/` (the same
 //! fields as `local/test-keyboard.json`) with that serial, or else from the connected keyboard's 0x02 reply
 //! (read-only). The version is a commit, a tag or a version number (`v<number>` tag); none means the
 //! working tree as it is. Another version is checked out into a temporary git worktree under `build/`, with its
@@ -70,8 +72,9 @@ fn firmware_version(dir: &Path, variant: &str) -> Option<String> {
 }
 
 /// Runs the build script for `variant` in `dir` and returns the `.hfb` it produced. `unit` is the unit file
-/// (absent: `local/test-keyboard.json`, which a temporary worktree carries).
-fn run_build(dir: &Path, variant: &str, unit: Option<&Path>) -> Result<PathBuf> {
+/// (absent: `local/test-keyboard.json`, which a temporary worktree carries). `bound` false: an unbound build
+/// (firmware/ only).
+fn run_build(dir: &Path, variant: &str, unit: Option<&Path>, bound: bool) -> Result<PathBuf> {
     let unit_file = unit.map(Path::to_path_buf).unwrap_or_else(|| dir.join("local/test-keyboard.json"));
     let field = |k: &str| {
         std::fs::read_to_string(&unit_file)
@@ -81,7 +84,13 @@ fn run_build(dir: &Path, variant: &str, unit: Option<&Path>) -> Result<PathBuf> 
             .with_context(|| format!("unit file without {k}"))
     };
     let mut cmd = Command::new("bash");
-    let (script, out) = if firmware_version(dir, variant).is_some() {
+    let (script, out) = if !bound {
+        if firmware_version(dir, variant).is_none() {
+            bail!("only the clean-room firmware (main, firmware/) can be built without a keyboard: give --target");
+        }
+        cmd.env_remove("IKAROSU_UNIT");
+        ("firmware/build.sh", dir.join("firmware/build/ikarosu-fw-main-unbound.hfb"))
+    } else if firmware_version(dir, variant).is_some() {
         cmd.env("IKAROSU_UNIT", &unit_file);
         ("firmware/build.sh", dir.join(format!("firmware/build/ikarosu-fw-main-{}-bound.hfb", field("type_number")?)))
     } else if unit.is_some() {
@@ -122,7 +131,7 @@ impl Drop for Worktree {
     }
 }
 
-fn worktree(root: &Path, sha: &str, unit: &Unit) -> Result<Worktree> {
+fn worktree(root: &Path, sha: &str, unit: Option<&Unit>) -> Result<Worktree> {
     let dir = root.join("build/worktrees").join(&sha[..12]);
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(dir.parent().unwrap())?;
@@ -145,12 +154,14 @@ fn worktree(root: &Path, sha: &str, unit: &Unit) -> Result<Worktree> {
         std::fs::remove_dir_all(&link).ok();
         std::os::unix::fs::symlink(&vendor, &link)?;
     }
-    std::fs::create_dir_all(wt.dir.join("local"))?;
-    let json = serde_json::json!({
-        "note": "Written by `ikarosu build` for this temporary worktree.",
-        "type_number": unit.type_number, "revision": unit.revision, "serial": unit.serial,
-    });
-    std::fs::write(wt.dir.join("local/test-keyboard.json"), serde_json::to_string_pretty(&json)?)?;
+    if let Some(unit) = unit {
+        std::fs::create_dir_all(wt.dir.join("local"))?;
+        let json = serde_json::json!({
+            "note": "Written by `ikarosu build` for this temporary worktree.",
+            "type_number": unit.type_number, "revision": unit.revision, "serial": unit.serial,
+        });
+        std::fs::write(wt.dir.join("local/test-keyboard.json"), serde_json::to_string_pretty(&json)?)?;
+    }
     Ok(wt)
 }
 
@@ -190,19 +201,24 @@ fn nested(repo: &Path, store: &Path, reference: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Builds and returns the path of the checked `.hfb` in `<root>/build/`.
-pub fn build(root: &Path, unit: &Unit, unit_path: Option<&Path>, version: Option<&str>, variant: &str) -> Result<PathBuf> {
-    if !valid_field(&unit.type_number, 20) || !valid_field(&unit.revision, 4) || !valid_field(&unit.serial, 16) {
-        bail!("unit fields must be A-Z, 0-9 and '-' (type ≤ 20, revision ≤ 4, serial ≤ 16)");
+/// Builds and returns the path of the checked `.hfb` in `<root>/build/`. `unit` None: an unbound build.
+pub fn build(root: &Path, unit: Option<&Unit>, unit_path: Option<&Path>, version: Option<&str>, variant: &str) -> Result<PathBuf> {
+    if let Some(unit) = unit {
+        if !valid_field(&unit.type_number, 20) || !valid_field(&unit.revision, 4) || !valid_field(&unit.serial, 16) {
+            bail!("unit fields must be A-Z, 0-9 and '-' (type ≤ 20, revision ≤ 4, serial ≤ 16)");
+        }
     }
+    let bound = unit.is_some();
+    let who = unit.map(|u| u.serial.clone()).unwrap_or_else(|| "any keyboard (not bound)".to_string());
     let (built, label) = match version {
         None => {
             let head = git(root, &["rev-parse", "HEAD"])?;
             let dirty = !git(root, &["status", "--porcelain", "--untracked-files=no"])?.is_empty();
             // build.sh reads the unit from a file: the one found in local/, or one written for this serial.
-            let file = match unit_path {
-                Some(p) => p.to_path_buf(),
-                None => {
+            let file = match (unit, unit_path) {
+                (None, _) => None,
+                (Some(_), Some(p)) => Some(p.to_path_buf()),
+                (Some(unit), None) => {
                     let p = root.join("build/units").join(format!("{}.json", unit.serial));
                     std::fs::create_dir_all(p.parent().unwrap())?;
                     let json = serde_json::json!({
@@ -210,21 +226,22 @@ pub fn build(root: &Path, unit: &Unit, unit_path: Option<&Path>, version: Option
                         "type_number": unit.type_number, "revision": unit.revision, "serial": unit.serial,
                     });
                     std::fs::write(&p, serde_json::to_string_pretty(&json)?)?;
-                    p
+                    Some(p)
                 }
             };
-            println!("building the working tree ({}{}) for {}", &head[..12], if dirty { ", with uncommitted changes" } else { "" }, unit.serial);
-            let out = run_build(root, variant, Some(&file))?;
+            println!("building the working tree ({}{}) for {who}", &head[..12], if dirty { ", with uncommitted changes" } else { "" });
+            let out = run_build(root, variant, file.as_deref(), bound)?;
             let semver = firmware_version(root, variant).map(|v| format!("{v}-")).unwrap_or_default();
             (out, format!("{semver}{}{}", &head[..12], if dirty { "-dirty" } else { "" }))
         }
         Some(v) => {
             let sha = resolve(root, v)?;
-            println!("building {v} ({}) for {}", &sha[..12], unit.serial);
+            println!("building {v} ({}) for {who}", &sha[..12]);
             let wt = worktree(root, &sha, unit)?;
-            let out = run_build(&wt.dir, variant, None)?;
+            let out = run_build(&wt.dir, variant, None, bound)?;
             let semver = firmware_version(&wt.dir, variant).map(|v| format!("{v}-")).unwrap_or_default();
-            let keep = root.join(format!("build/ikarosu-{variant}-{}-{}-jis.hfb.tmp", &sha[..12], unit.serial));
+            let tag = unit.map(|u| format!("-{}", u.serial)).unwrap_or_default();
+            let keep = root.join(format!("build/ikarosu-{variant}-{}{tag}-jis.hfb.tmp", &sha[..12]));
             if out.exists() {
                 std::fs::copy(&out, &keep)?;
             }
@@ -233,18 +250,28 @@ pub fn build(root: &Path, unit: &Unit, unit_path: Option<&Path>, version: Option
         }
     };
     if !built.exists() {
+        if !bound {
+            bail!("no .hfb was produced (vendor/HHKB820_FW_JP_A249.hfb missing, or a version before 1.1.0, which \
+                   packs only bound images: give --target)");
+        }
         bail!("no .hfb was produced (is vendor/HHKB820_FW_JP_A249.hfb in place?)");
     }
 
-    // The image must be bound to this keyboard.
+    // The image must be bound to this keyboard, or (unbound) carry a blank binding.
     let img = std::fs::read(&built)?;
     let official = std::fs::read(root.join("vendor/HHKB820_FW_JP_A249.hfb"))
         .ok()
         .filter(|o| hfb::sha256_hex(o) == hfb::OFFICIAL_A249_SHA256);
     let c = hfb::check(&img, official.as_deref());
-    match &c.kind {
-        hfb::Kind::Ikarosu(m) if m.serial == unit.serial && m.type_number == unit.type_number && m.revision == unit.revision => {}
-        hfb::Kind::Ikarosu(m) => {
+    match (&c.kind, unit) {
+        (hfb::Kind::Ikarosu(m), None) if m.is_unbound() => {}
+        (hfb::Kind::Ikarosu(_), None) => {
+            std::fs::remove_file(&built).ok();
+            bail!("the image is bound to a keyboard, but no --target was given");
+        }
+        (hfb::Kind::Ikarosu(m), Some(unit))
+            if m.serial == unit.serial && m.type_number == unit.type_number && m.revision == unit.revision => {}
+        (hfb::Kind::Ikarosu(m), Some(_)) => {
             std::fs::remove_file(&built).ok();
             bail!("the image is bound to {} rev {} serial {}, not the target", m.type_number, m.revision, m.serial);
         }
@@ -270,7 +297,8 @@ pub fn build(root: &Path, unit: &Unit, unit_path: Option<&Path>, version: Option
     if free < hfb::BANK2_LOW {
         eprintln!("  warning: less than {} bytes of Bank 2 left", hfb::BANK2_LOW);
     }
-    let dest = root.join(format!("build/ikarosu-{variant}-{label}-{}-jis.hfb", unit.serial));
+    let tag = unit.map(|u| format!("-{}", u.serial)).unwrap_or_default();
+    let dest = root.join(format!("build/ikarosu-{variant}-{label}{tag}-jis.hfb"));
     std::fs::rename(&built, &dest)?;
     Ok(dest)
 }

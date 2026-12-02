@@ -46,6 +46,29 @@ pub struct Manifest {
     pub serial: String,
 }
 
+impl Manifest {
+    /// No type, revision or serial: an unbound build (1.1.0 on), which reports the keyboard's own identity.
+    pub fn is_unbound(&self) -> bool {
+        self.type_number.is_empty() && self.revision.is_empty() && self.serial.is_empty()
+    }
+}
+
+/// The version `x.y.z` the clean-room firmware stamps into the image (`IKAROSU|<model>|<x.y.z>-<hash>|END`).
+/// None for dmk-based images and images without a stamp.
+pub fn firmware_semver(h: &[u8]) -> Option<(u32, u32, u32)> {
+    let m = b"IKAROSU|";
+    let i = h.windows(m.len()).position(|w| w == m)? + m.len();
+    let rest = &h[i..h.len().min(i + 64)];
+    let end = rest.windows(4).position(|w| w == b"|END")?;
+    let s = std::str::from_utf8(&rest[..end]).ok()?;
+    let v = s.split('|').nth(1)?.split('-').next()?;
+    let mut it = v.split('.').map(|x| x.parse::<u32>().ok());
+    Some((it.next()??, it.next()??, it.next()??))
+}
+
+/// The first version whose unbound images answer 0x02 with the keyboard's own identity (EEPROM).
+pub const UNBOUND_SINCE: (u32, u32, u32) = (1, 1, 0);
+
 const MANIFEST_MAGIC: &[u8] = b"IKAROSU-MANIFEST";
 const MANIFEST_LEN: usize = 63;
 
@@ -106,6 +129,16 @@ pub struct Checked {
     pub errors: Vec<String>,
     /// Risks the user can accept with --ignore-warnings.
     pub warnings: Vec<String>,
+}
+
+impl Checked {
+    /// The kind for the binding checks: an unbound ikarosu build counts as Unknown (it has no binding to compare).
+    pub fn kind_bound(&self) -> &Kind {
+        match &self.kind {
+            Kind::Ikarosu(m) if m.is_unbound() => &Kind::Unknown,
+            k => k,
+        }
+    }
 }
 
 /// The model ID `AHJX01` followed directly by the version bytes (`0A 02 04 09` = A2.49).
@@ -172,6 +205,15 @@ pub fn check(h: &[u8], official: Option<&[u8]>) -> Checked {
     if !matches!(kind, Kind::OfficialA249) {
         warnings.push("not PFU's official firmware (SHA-256 differs from HHKB820_FW_JP_A249.hfb)".into());
     }
+    if let Kind::Ikarosu(m) = &kind {
+        if m.is_unbound() && !firmware_semver(h).is_some_and(|v| v >= UNBOUND_SINCE) {
+            errors.push(
+                "an unbound image from before 1.1.0: it would answer with a blank identity (build it for the keyboard \
+with --target)"
+                    .into(),
+            );
+        }
+    }
     match &kind {
         Kind::Ikarosu(m) if m.identity_override => warnings.push(format!(
             "this build presents another USB identity ({:04x}:{:04x}, country {}). The official HHKB Keymap Tool \
@@ -227,6 +269,22 @@ mod tests {
         assert!(m.identity_override);
         assert_eq!((m.vid, m.pid, m.country), (0x1209, 0x0001, 15));
         assert_eq!((m.type_number.as_str(), m.revision.as_str(), m.serial.as_str()), ("PD-KB820WS", "A8", "TESTSERIAL"));
+    }
+
+    #[test]
+    fn firmware_semver_and_unbound() {
+        assert_eq!(firmware_semver(b"..IKAROSU|AHJX01|1.1.0-abc1234|END.."), Some((1, 1, 0)));
+        assert_eq!(firmware_semver(b"..IKAROSU|AHJX01|1.0.0-dev|END.."), Some((1, 0, 0)));
+        assert_eq!(firmware_semver(b"..IKAROSU|AHJX01|26.12.01-a7ecbf7|END.."), Some((26, 12, 1)));
+        assert_eq!(firmware_semver(b"..DMKHHKB1|AHJX01|26.11.28-6dbf5e3|END.."), None);
+        assert!(firmware_semver(b"..IKAROSU|AHJX01|1.0.0-abc1234|END..") < Some(UNBOUND_SINCE));
+        let m = |t: &str, r: &str, s: &str| Manifest {
+            identity_override: false, nkro_descriptor: true, vid: 0x04fe, pid: 0x0022, country: 15,
+            type_number: t.into(), revision: r.into(), serial: s.into(),
+        };
+        assert!(m("", "", "").is_unbound());
+        assert!(!m("PD-KB820WS", "A8", "TESTSERIAL").is_unbound());
+        assert!(!m("", "", "TESTSERIAL").is_unbound());
     }
 
     #[test]

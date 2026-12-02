@@ -158,7 +158,8 @@ def main(argv):
     os.replace(tmp, opts["--out"])
     m = manifest(bank2)
     print(f"packed {opts['--out']}: {HFB_SIZE} bytes, Bank 2 {len(bank2)} of 65536 bytes, container version A2.50, "
-          f"bound to {m[0]} rev {m[1]}" + (" (serial set)" if m[2] else " (no serial)"))
+          + (f"bound to {m[0]} rev {m[1]}" + (" (serial set)" if m[2] else " (no serial)") if m[0] or m[2]
+             else "not bound (reports the keyboard's own identity)"))
     return 0
 
 

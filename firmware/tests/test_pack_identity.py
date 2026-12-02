@@ -187,8 +187,36 @@ def test_pack():
         good = pathlib.Path(tmp) / "good.hfb"
         good.write_bytes(h)
         r = subprocess.run([str(exe), "check", str(good), "--official", str(OFFICIAL)], capture_output=True, text=True)
-        check(r.returncode == 0 and "ikarosu build for" in r.stdout and "container version A2.50" in r.stdout,
+        check(r.returncode == 0 and "ikarosu build" in r.stdout and "container version A2.50" in r.stdout,
               "ikarosu check accepts the packed container")
+
+        # Unbound images (1.1.0 on): blank manifest fields; accepted from 1.1.0, refused before (blank 0x02 reply).
+        def unbound_variant(name, version):
+            b2 = bytearray(bank2)
+            mi = b2.find(b"IKAROSU-MANIFEST")
+            b2[mi + 23:mi + 63] = bytes(40)
+            si = b2.find(b"IKAROSU|AHJX01|")
+            end = b2.find(b"|END", si)
+            if mi < 0 or si < 0 or end < 0:
+                return None  # the synthetic image has no version stamp
+            stamp = b"IKAROSU|AHJX01|" + version.encode()
+            if len(stamp) > end - si:
+                return None
+            b2[si:end] = stamp + b"-" * (end - si - len(stamp))  # same length; the hash part doesn't matter here
+            p = pathlib.Path(tmp) / name
+            p.write_bytes(pack_hfb.pack(bytes(b2), official))
+            return p
+        p = unbound_variant("unbound-110.hfb", "1.1.0")
+        if p:
+            r = subprocess.run([str(exe), "check", str(p), "--official", str(OFFICIAL)], capture_output=True, text=True)
+            check(r.returncode == 0 and "not bound to a keyboard" in r.stdout, "ikarosu check accepts an unbound 1.1.0 build")
+            r = subprocess.run([str(exe), "check", str(p), "--official", str(OFFICIAL), "--require-bound"],
+                               capture_output=True, text=True)
+            check(r.returncode != 0, "ikarosu check --require-bound refuses an unbound build")
+        p = unbound_variant("unbound-100.hfb", "1.0.0")
+        if p:
+            r = subprocess.run([str(exe), "check", str(p), "--official", str(OFFICIAL)], capture_output=True, text=True)
+            check(r.returncode != 0 and "before 1.1.0" in r.stderr, "ikarosu check refuses an unbound build from before 1.1.0")
         bound = pack_hfb.manifest(bank2)
         if bound and bound[2]:
             r = subprocess.run([str(exe), "check", str(good), "--official", str(OFFICIAL), "--require-bound"],

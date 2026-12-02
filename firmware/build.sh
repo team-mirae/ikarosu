@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the clean-room firmware (firmware/) in the ikarosu-toolchain Docker image.
 #
-#   firmware/build.sh                                            # main, not bound to a keyboard (warning)
+#   firmware/build.sh                                            # main, not bound: reports the keyboard's own identity
 #   IKAROSU_VARIANT=recovery firmware/build.sh
 #   IKAROSU_UNIT=local/<unit>.json firmware/build.sh            # bound to that unit, packed into a .hfb
 #   IKAROSU_SCAN_WARMUP_USB_US=50 firmware/build.sh             # op-amp warm-up sweep (ec-scan.md question 8)
@@ -20,7 +20,8 @@
 #
 # Output (firmware/build/): ikarosu-fw.elf/.bin/.map, plus
 #   bound:   ikarosu-fw-<variant>-<type>-bound.bin and, with vendor/HHKB820_FW_JP_A249.hfb, ...-bound.hfb
-#   unbound: ikarosu-fw-<variant>-unbound.bin (no .hfb: an unbound image can't be installed with ikarosu flash)
+#   unbound: ikarosu-fw-<variant>-unbound.bin and, with vendor/HHKB820_FW_JP_A249.hfb, ...-unbound.hfb (1.1.0 on:
+#            binding is optional; the PFU 0x02 reply comes from the keyboard's factory identity block in its EEPROM)
 set -euo pipefail
 FW="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$FW/.." && pwd)"
@@ -52,9 +53,8 @@ if [[ -n "$UNIT" ]]; then
     --variant "$VARIANT"
   NAME="$(cat "$FW/build/unit.name")"
 else
-  echo "warning: IKAROSU_UNIT not set: this image is NOT bound to a keyboard (blank PFU 0x02 identity and manifest)." >&2
-  echo "warning: ikarosu flash refuses unbound images; no .hfb is packed. Set IKAROSU_UNIT=local/<unit>.json." >&2
-  echo "# no unit: blank identity" > "$FW/build/unit.cmake"
+  echo "note: IKAROSU_UNIT not set: not bound to a keyboard; the image reports the keyboard's own identity (EEPROM)." >&2
+  echo "# no unit: identity from the keyboard's EEPROM" > "$FW/build/unit.cmake"
   NAME="ikarosu-fw-$VARIANT-unbound"
 fi
 
@@ -79,11 +79,14 @@ docker run --rm -e VERSION="$VERSION" -e VARIANT="$VARIANT" -e WARM_USB="$WARM_U
 cp "$FW/build/ikarosu-fw.bin" "$FW/build/$NAME.bin"
 ls -l "$FW/build/ikarosu-fw.elf" "$FW/build/$NAME.bin"
 
-if [[ -n "$UNIT" ]]; then
-  if [[ -f "$OFFICIAL" ]]; then
+if [[ -f "$OFFICIAL" ]]; then
+  if [[ -n "$UNIT" ]]; then
     python3 "$FW/tools/pack_hfb.py" --bank2 "$FW/build/ikarosu-fw.bin" --official "$OFFICIAL" \
       --out "$FW/build/$NAME.hfb" --require-bound
   else
-    echo "warning: $OFFICIAL not found: no .hfb packed (the nRF section comes from PFU's official file)" >&2
+    python3 "$FW/tools/pack_hfb.py" --bank2 "$FW/build/ikarosu-fw.bin" --official "$OFFICIAL" \
+      --out "$FW/build/$NAME.hfb"
   fi
+else
+  echo "warning: $OFFICIAL not found: no .hfb packed (the nRF section comes from PFU's official file)" >&2
 fi

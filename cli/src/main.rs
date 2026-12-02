@@ -44,9 +44,10 @@ enum Cmd {
     },
     /// Build a version of ikarosu for one keyboard (no version: the working tree as it is)
     Build {
-        /// PFU serial of the keyboard to build for: found in local/*.json, or asked of the connected keyboard (0x02)
+        /// PFU serial of the keyboard to bind the build to: found in local/*.json, or asked of the connected
+        /// keyboard (0x02). Omitted: not bound (1.1.0 on, main only); the image reports the keyboard's own identity
         #[arg(long)]
-        target: String,
+        target: Option<String>,
         /// Commit, tag or version number (v<number> tag). Omitted: the working tree as it is
         #[arg(long)]
         version: Option<String>,
@@ -144,8 +145,15 @@ fn describe(f: &Found) -> String {
     }
 }
 
-fn build_cmd(target: &str, version: Option<&str>, variant: &str) -> Result<()> {
+fn build_cmd(target: Option<&str>, version: Option<&str>, variant: &str) -> Result<()> {
     let root = repo_root().context("run this inside the ikarosu repository")?;
+    let Some(target) = target else {
+        println!("unit: none (not bound: the image reports the keyboard's own identity)");
+        let out = build::build(&root, None, None, version, variant)?;
+        println!("built: {}", out.strip_prefix(&root).unwrap_or(&out).display());
+        println!("install: ikarosu flash {} --target <serial>", out.strip_prefix(&root).unwrap_or(&out).display());
+        return Ok(());
+    };
     let path = build::unit_file(&root, target);
     let unit = match &path {
         Some(p) => {
@@ -170,7 +178,7 @@ fn build_cmd(target: &str, version: Option<&str>, variant: &str) -> Result<()> {
     if !unit.type_number.starts_with("PD-KB820") {
         bail!("{target} is a {:?}, not an HHKB Hybrid Type-S JIS (PD-KB820*)", unit.type_number);
     }
-    let out = build::build(&root, &unit, path.as_deref(), version, variant)?;
+    let out = build::build(&root, Some(&unit), path.as_deref(), version, variant)?;
     println!("built: {}", out.strip_prefix(&root).unwrap_or(&out).display());
     println!("install: ikarosu flash {} --target {target}", out.strip_prefix(&root).unwrap_or(&out).display());
     Ok(())
@@ -189,6 +197,9 @@ fn check_cmd(file: &Path, official: Option<PathBuf>, require_bound: bool) -> Res
     let mut errors = c.errors.clone();
     let label = match &c.kind {
         hfb::Kind::OfficialA249 => "official A2.49".to_string(),
+        hfb::Kind::Ikarosu(m) if m.is_unbound() => {
+            "ikarosu build, not bound to a keyboard (reports the keyboard's own identity)".to_string()
+        }
         hfb::Kind::Ikarosu(m) => format!(
             "ikarosu build for {} rev {} ({})",
             m.type_number,
@@ -226,7 +237,7 @@ fn check_cmd(file: &Path, official: Option<PathBuf>, require_bound: bool) -> Res
 
 fn run(cli: Cli) -> Result<()> {
     if let Cmd::Build { target, version, variant } = &cli.cmd {
-        return build_cmd(target, version.as_deref(), variant);
+        return build_cmd(target.as_deref(), version.as_deref(), variant);
     }
     if let Cmd::Check { file, official, require_bound } = &cli.cmd {
         return check_cmd(file, official.clone(), *require_bound);
@@ -252,6 +263,9 @@ fn run(cli: Cli) -> Result<()> {
             let mut errors = c.errors.clone();
             let label = match &c.kind {
                 hfb::Kind::OfficialA249 => "official A2.49".to_string(),
+                hfb::Kind::Ikarosu(m) if m.is_unbound() => {
+                    "ikarosu build, not bound to a keyboard (reports the keyboard's own identity)".to_string()
+                }
                 hfb::Kind::Ikarosu(m) => format!("ikarosu build for {} rev {} serial {}", m.type_number, m.revision, m.serial),
                 hfb::Kind::Unknown => "unknown firmware".to_string(),
             };
@@ -262,7 +276,8 @@ fn run(cli: Cli) -> Result<()> {
             if !info.type_number.starts_with("PD-KB820") {
                 errors.push(format!("target is a {:?}, not an HHKB Hybrid Type-S JIS (PD-KB820*)", info.type_number));
             }
-            if let hfb::Kind::Ikarosu(m) = &c.kind {
+            // An unbound build (1.1.0 on) fits any Hybrid; hfb::check refuses unbound images from before 1.1.0.
+            if let hfb::Kind::Ikarosu(m) = c.kind_bound() {
                 if m.serial != target {
                     errors.push(format!("this build is bound to serial {:?}, not the target {target:?}", m.serial));
                 }
