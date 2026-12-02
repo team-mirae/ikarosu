@@ -8,6 +8,9 @@
 #include <string.h>
 
 #include "keymap_default.h"
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+#include "vial_translate.h"
+#endif
 
 /* Key index of each matrix position (eeprom.md "Keymap slots" table), -1 = no key. */
 static const int8_t KEY_INDEX[MATRIX_ROW_COUNT][MATRIX_COL_COUNT] = {
@@ -70,9 +73,16 @@ void keymap_set(unsigned layer, unsigned k, uint32_t code)
     }
 }
 
+/* Main's defaults are kept as VIA codes (keymap_default.h) and converted here. */
+static uint32_t default_code(unsigned layer, unsigned k) { return via_to_stored(keymap_default_main_via[layer][k]); }
+
 void keymap_default_image(keymap_image_t *out)
 {
-    memcpy(out->keys, keymap_default_main, sizeof out->keys);
+    for (unsigned l = 0; l < KEYMAP_LAYERS; l++) {
+        for (unsigned k = 0; k < KEY_COUNT; k++) {
+            out->keys[l][k] = default_code(l, k);
+        }
+    }
     memset(out->combos, 0, sizeof out->combos);
     memset(out->macros, 0, sizeof out->macros);
 }
@@ -82,8 +92,9 @@ bool keymap_reset_defaults(void)
     bool changed = false;
     for (unsigned l = 0; l < KEYMAP_LAYERS; l++) {
         for (unsigned k = 0; k < KEY_COUNT; k++) {
-            if (keymap_ram.keys[l][k] != keymap_default_main[l][k]) {
-                keymap_set(l, k, keymap_default_main[l][k]);
+            uint32_t code = default_code(l, k);
+            if (keymap_ram.keys[l][k] != code) {
+                keymap_set(l, k, code);
                 changed = true;
             }
         }
