@@ -80,7 +80,7 @@ Then install it:
 cli/target/release/ikarosu flash build/ikarosu-recovery-<commit>-<serial>-jis.hfb --target <serial>
 ```
 
-The keyboard drops off USB, installs for about a minute, and comes back as `app A2.00` with the same serial. From
+The keyboard drops off USB, installs for about 3 minutes, and comes back as `app A2.00` with the same serial. From
 there, install the official file (way 1), another image, or keep the recovery image. `ikarosu flash` refuses an
 ikarosu image bound to another serial and an image that isn't for the Hybrid Type-S JIS. An image that changes the
 USB identity installs, but afterwards the keyboard is invisible to PFU's tool and to `ikarosu list`; the way back

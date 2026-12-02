@@ -11,3 +11,4 @@ vendor/
 __pycache__/
 local/
 cli/target/
+.vscode/

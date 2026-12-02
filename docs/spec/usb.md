@@ -23,7 +23,7 @@ the PFU vendor channel and the Vial channel; follow USB suspend/resume and wake 
 | `iSerialNumber` | 0 (none) | 3, string `vial:f64c2b3c` |
 | Keyboard input path | always the 8-byte boot report on interface 0 | boot report on interface 0 only while the host selected boot protocol on interface 0; otherwise NKRO report 2 on interface 1 |
 | Multi-Media report 2 item | stock (Input Data,Array) | patched to Input Data,Var (one byte changed) |
-| USB power saving | follows the settings flag (default on, see 8.3) | never on USB power |
+| USB power saving | follows the settings flag (default on, see 10) | never on USB power |
 | Keyboard report queue depth | 16 | 12 |
 | bada-tide on the vendor channel | absent | present (docs/tide.md) |
 | Diagnostic command 0xF0 (7.5; revised 2026-12-01) | answered while DIP SW5 is ON | answered while DIP SW5 is ON |
@@ -195,7 +195,7 @@ The behaviour a host sees (the reference uses TinyUSB 0.18's HID class driver; a
 the same way):
 
 - SET_PROTOCOL / GET_PROTOCOL: accepted on every HID interface; the value is remembered per interface. Protocol
-  after every bus reset / configuration is Report (1). Only interface 0's value has an effect (8.1).
+  after every bus reset / configuration is Report (1). Only interface 0's value has an effect (7.1).
 - SET_IDLE: accepted, value stored, otherwise ignored (no idle-rate repeats are ever sent). GET_IDLE returns the
   stored byte.
 - GET_REPORT, report type Input: answer with the report's current content, at most wLength bytes. Interface 0:
@@ -439,7 +439,7 @@ Compatibility with the old tool: it finds the keyboard by VID 0x04FE, PID 0x0022
 and the serial in the 0x02 reply (bytes 30–45), so it needs the stock USB identity (no identity override); it
 uses sub 0x01 at 0x1000, 0x1100, 0x1200 (256 bytes each, in pieces of at most 58) and 0x1300 (0x40 bytes), sub
 0x02 kinds 0–4 with `start` 0, 29, 58, 87, 116 and `cnt` = min(29, 128 − `start`), and sub 0x03. It treats any
-non-zero status as "diagnostics not in this build". Kinds 5–7 and sub 0x04 need a newer tool.
+non-zero status as "diagnostics not in this build". Kinds 5–11 and subs 0x04–0x06 need a newer tool.
 
 ## 8. Report pipeline (keyboard and consumer)
 
@@ -661,7 +661,7 @@ no earlier than 50 ms after the request, EEPROM words as in 7.4.
 Diagnostic command 0xF0 (7.5, revised 2026-12-01 after the hardware failure); requests shown without the zero
 padding:
 
-- Build without the option: `AA AA F0 02 03 00 00 1D` → `55 55 99 01 00 00 …`.
+- With SW5 OFF: `AA AA F0 02 03 00 00 1D` → `55 55 99 01 00 00 …`.
 - `AA AA F0 01 03 00 10 3A` (0x1000, 58 bytes) → `55 55 F0 00 01 3A` + the 58 bytes at 0x08081000.
 - `AA AA F0 01 03 06 13 3A` (0x1306 + 58 = 0x1340) → accepted; `AA AA F0 01 03 07 13 3A` → `55 55 F0 01 01 00`.
 - `AA AA F0 01 03 00 17 10` (tide pairing keys at 0x1700) → `55 55 F0 01 01 00`, nothing read.
@@ -672,7 +672,7 @@ padding:
 - Ctrl with *T* = 2194 and F1 = 1926 → kind 3 at index 0 = `92 08`, kind 4 = `0C 01` (268), kind 5 = 268.
 - `AA AA F0 03 00` → `55 55 F0 00 03 00`; then kind 1 for a key not sampled since → `FF FF`.
 - `AA AA F0 04 00` → `55 55 F0 00 04 16` + 22 bytes; with the scan at 1 kHz on USB, bytes 2–3 ≥ 400 (100 µs).
-- `AA AA F0 05 00` and `AA AA F0 04 01 00` → status 1 with the sub echoed.
+- `AA AA F0 07 00` and `AA AA F0 04 01 00` → status 1 with the sub echoed.
 - In main with a tide lease active: any 0xF0 request ends the lease and is answered as above.
 
 ## 16. Open questions

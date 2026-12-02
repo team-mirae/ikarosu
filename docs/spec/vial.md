@@ -100,7 +100,7 @@ A combo entry is 4 input keycodes then 1 output keycode, each 16-bit little-endi
 translation). Combos are stored only; the firmware never acts on them (keys.md 2).
 
 Macro buffer: 64 bytes, 16 macros separated by `00`, Vial's macro encoding, stored verbatim; never played
-(keys.md 2: macro keys are compiled out; a macro keycode on a key sends a stray usage, keys.md 6.4).
+(keys.md 2: macro keys are compiled out; a macro keycode on a key does nothing, keys.md 6.4).
 
 ## 5. Keycode translation
 

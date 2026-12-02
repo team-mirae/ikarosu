@@ -49,7 +49,7 @@ Letters, digits, `, . /`, Space, Enter, arrows and modifiers are the same on bot
   (`recovery/keyboard/modules/pfu/ikarosu_ansi.c`). This half can't be edited in Vial. A fifth layer for it
   doesn't fit: dmk keeps four layers of 32-bit keycodes in two EEPROM slots of 1264 B each, and those slots
   must end before the factory sensor data at `0x08081000` (its `_Static_assert`).
-- **LED:** `patches/0009-ikarosu-ansi-led.patch` lets the module drive the orange LED (index 1, PA9) below
+- **LED:** `patches/0009-ikarosu-led-override.patch` lets the module drive the orange LED (index 1, PA9) below
   Hybrid's own status patterns (battery, pairing) and above the configurable default.
 - **Shift+key keycodes** (`LSFT(kc)`, layer 3's `^ @ :`) send the Shift in a report of its own before the key
   (`patches/0010-ikarosu-mk-mods-first.patch`). macOS reads an NKRO report in usage order, so a Shift sent in

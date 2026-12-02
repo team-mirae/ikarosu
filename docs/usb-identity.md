@@ -27,5 +27,5 @@ identity is recorded in `local/identities.json` so `ikarosu list` can still find
   or **SW6** (see [CAUTION.md](../CAUTION.md)).
 - **`tools/kbid.py --check` can't find it either** (it looks for `04fe:0022`). Run the check before installing.
 - **Only use an ID you are entitled to.** Presenting another vendor's VID/PID breaks the USB-IF's rules.
-- Production keyboards refuse identity overrides (`ikarosu build` and `ikarosu flash`, [stable.md](stable.md)).
-- Install it only on a test keyboard ([test-keyboard.md](test-keyboard.md)).
+- `ikarosu flash` warns before installing an identity override. Production keyboards refused them until the
+  test/production rules were dropped on 2026-12-01 ([stable.md](stable.md), [test-keyboard.md](test-keyboard.md)).

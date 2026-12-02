@@ -452,7 +452,7 @@ is below its threshold − 50, and its change count (kind 7) is 0. Read `0xF0 04
 
 On hardware (a second reader, Phase 2 review): a logic analyser on PC8, PB0, PA1-trigger (or ADC start via a
 spare GPIO in a test build) should show discharge ≥ 2 µs, strobe-to-ADSTART ≥ 2 µs, one strobe per populated cell,
-69 strobes per pass, passes every 1.000 ms on USB.
+69 strobes per pass, passes every 1.25 ms on USB.
 
 ## Open questions
 

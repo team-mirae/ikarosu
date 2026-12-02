@@ -65,7 +65,7 @@ Per key position, RAM only, reset at every MCU reset:
 Consequences:
 
 - The first 15 valid samples of every key are decided by the fallback; the 16th and later by the factory rule.
-  At 1 kHz that is the first ~16 ms after the scan starts.
+  At the default 1.25 ms scan period that is the first ~20 ms after the scan starts.
 - A key held down at power-up gets a rest above 700 and stays on the fallback until the next reset. A key held
   only lightly can get an inflated rest ≤ 700 and so a deeper actuation point until the next reset.
 - Every pass counts, including Hybrid wake-probe passes (ec-scan.md).
@@ -182,7 +182,7 @@ LEDs, Grave Escape, Hybrid power and Bluetooth; see eeprom.md, hybrid.md). Littl
 | 318 | 1 | scan rate: bits 0–2 rate index 0–4 (ec-scan.md); bits 3–4 Grave Escape ignore; bit 7 USB power saving |
 | 319 | 1 | tapping term (10 ms units, 5–50) |
 | 320 | 1 | quick-tap term (10 ms units, 0–50) |
-| 321 | 1 | flags: bit 0 permissive hold, bit 1 tap preferred, bit 2 USB oversampling, **bit 3 custom calibration**, bit 4 debug (mirror), bits 6–7 LED 0 mode low bits |
+| 321 | 1 | flags: bit 0 permissive hold, bit 1 tap preferred, bit 2 USB oversampling, **bit 3 custom calibration**, bit 4 debug (mirror), bit 5 output choice (hybrid.md), bits 6–7 LED 0 mode low bits |
 | 322 | 2 | classic release hysteresis |
 | 324 | 6 | actuation-curve bytes (absent feature; kept, see below) |
 | 330 | 2 | LED modes (low nibbles); high nibble of byte 330: Bluetooth sleep-probe Hz; high nibble of 331: Grave Escape overrides |
@@ -252,7 +252,7 @@ written by the scan task.
 - The decision for a cell runs in the scan task, during the following cell's discharge with interrupts enabled
   (ec-scan.md); the last cell of a pass is decided right after the pass. Every decision of a pass is made before
   that pass's rows are published, so the pipelining adds no latency.
-- The factory threshold is fixed from the 16th valid sample of each key (≈ 16 ms after the first pass at 1 kHz,
+- The factory threshold is fixed from the 16th valid sample of each key (≈ 20 ms after the first pass at 1.25 ms,
   ≈ 176 ms on battery at 11 ms).
 - Record writes run in the USB task at priority 2, 500 ms after the last change: per changed word the EEPROM
   programming time (a few ms on the L0) plus a 1 ms sleep; a full 84-word record takes a few hundred ms. The scanner keeps running meanwhile (its timed window runs from SRAM, ec-scan.md).

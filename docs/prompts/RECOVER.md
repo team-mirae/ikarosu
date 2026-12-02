@@ -78,7 +78,7 @@ firmware misbehaves.
 
 ## Step 4: install the recovery image
 
-Tell the user what will happen: the keyboard drops off USB, installs for about a minute and comes back; don't
+Tell the user what will happen: the keyboard drops off USB, installs for about 3 minutes and comes back; don't
 type on it meanwhile. If the keyboard runs a recent ikarosu build, `ikarosu flash` will ask them to hold A S D F
 (nothing else) for 2 seconds on the keyboard to confirm (docs/presence.md); tell them before you start. If the
 keys don't work, use SW6 (step 2) instead. With their OK:

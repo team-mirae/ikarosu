@@ -30,21 +30,23 @@ hardware-verified on ANSI. See [prior-art-dmk.md](prior-art-dmk.md). From dmk we
 2. **PFU vendor protocol on interface 2**, from openhhkb's host-tested core (`AA AA`/`55 55` framing):
    - `02` GetKeyboardInformation: the stock type number, and an application version **below A2.49** (start with
      A2.00).
-   - `05` DIP info, `06` keyboard mode, `09` sleep setting, and `87` GetKeymap (returns the built-in keymap in PFU
-     encoding).
-   - `86` SetKeymap and `04` ConfirmKeymap are acked and discarded (the keymap is fixed).
-3. **`E0` handoff**: ack, then do what dmk's SW6 path does: clear the boot flag `0x08080360`, erase Bank 2's first
-   page, `NVIC_SystemReset()`. Bank 1 starts as the updater, and the tool continues with `E1`–`E3`.
+   - `05` DIP info, `06` keyboard mode, `09` sleep setting, and `87` GetKeymap (returns a notice in PFU encoding,
+     the same for every profile and layer: the version and ikarosu's name, not the keymap).
+   - `86` SetKeymap, `04` ConfirmKeymap, `07` and `08` are refused (status 1): only firmware updates are accepted.
+3. **`E0` handoff**: ack, then do what stock A2.49 does: write EEPROM `0x08080360` = 0, `0x08080370` = 0,
+   `0x08081350` = 1, `NVIC_SystemReset()` (no erase). Bank 1 starts as the updater, and the tool continues with
+   `E1`–`E3`.
 4. **Fixed keymap** in dmk format, generated from `docs/keymap.md`: the JIS base layer with our bottom row and the
    stock Mac Fn layer. DIP switches are ignored except SW6.
 
 Switched off: VIA/Vial, rapid trigger, user calibration, scan-rate and LED options, gamepad/mouse/macros. The only
-EEPROM write left is the boot flag on `E0`/SW6.
+EEPROM writes left are stock's three words on `E0` and dmk's SW6 recovery.
 
 ## How we carry dmk
 
-dmk is a git submodule at `third_party/dmk`, pinned to a commit (`4a83f9d`, 2026-11-24). Our code lives in
-`recovery/` as an out-of-tree dmk module (`-DDMK_MODULES`, `hooks.h`). If the USB identity or keymap needs core
+dmk is a git submodule at `third_party/dmk`, pinned to a commit (team-mirae/dmk `dev` `226c3fc8` since
+2026-12-01, [upstream-sync.md](upstream-sync.md); `4a83f9d` before). Our code lives in `recovery/` as an
+out-of-tree dmk module (`-DDMK_MODULES`, `hooks.h`). If the USB identity or keymap needs core
 changes, they go in `patches/` and are applied at build time. We switch to a private mirror only if `patches/`
 gets unwieldy. dmk's MIT notices stay with any copied code.
 

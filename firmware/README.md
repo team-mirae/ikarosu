@@ -174,8 +174,8 @@ flash code outside the allow-list.
 Implemented: the platform (reset sequence, vector table, clock tree, SW6, reboot, EEPROM byte write, PD2, IRQ
 priorities, FreeRTOS, tasks and queues), scan and calibration, keys, LEDs, presence chord, USB and the PFU channel
 (E0 handoff, tide), Vial, and the hybrid module: power source and the 4/32 MHz clock switch, the radio link
-(SPI1 slave mode 3, reply marker, commands, notifications, 8-byte packets, queue with overflow resync, a true
-500 µs attention pulse), Bluetooth profiles and pairing keys, output selection, battery levels and critical
+(SPI1 slave mode 3, reply marker, commands, notifications, 8-byte packets, queue with overflow resync, a timed
+attention pulse, 1600 µs by default), Bluetooth profiles and pairing keys, output selection, battery levels and critical
 battery, the power button, no automatic sleep, sleep (critical battery, or matrix wake from an old record),
 power-off, USB soft-OFF, STOP with LPTIM1, LED overrides, explicit SPI1/LPTIM1 priorities; the settings-record
 writer (main); unit binding and `.hfb` packing.

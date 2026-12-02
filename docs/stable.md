@@ -10,8 +10,8 @@ A stable build is a firmware-source commit that has run on the test keyboard and
 unchanged for their serial with `ikarosu build --target <serial> --version <commit>` (byte-for-byte the same
 source as tested; only the unit binding differs).
 
-`stable.json` beside this file is the machine-readable list `ikarosu build` and `ikarosu flash` check for
-keyboards marked `"stable_only": true` in `local/`.
+`stable.json` beside this file was the machine-readable list `ikarosu build` and `ikarosu flash` checked for
+keyboards marked `"stable_only": true` in `local/` (the check was dropped with the rules).
 
 | Commit | Variant | Date | What | Evidence |
 |---|---|---|---|---|

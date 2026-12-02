@@ -93,7 +93,7 @@ the reference does → proposed change (why).
   code).
 - hybrid.md 6: key events are dropped while a radio control request is pending → re-send the current state after
   it (no stuck or lost keys).
-- hybrid.md 9: the attention pulse is a 500 µs busy-wait in the scan task → a timer or one-pulse output (scan
+- hybrid.md 9: the attention pulse is a ~1.6 ms busy-wait in the scan task → a timer or one-pulse output (scan
   timing).
 - hybrid.md 10: indicator flags, button actions and deep-sleep minutes come from the settings record → fixed
   constants (nothing in ikarosu writes them).

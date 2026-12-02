@@ -42,21 +42,22 @@ Result: main 57,044 → **45,492 B** (20,044 B free), RAM about 760 B less; reco
 `-Oz` gave a byte-identical image (GCC 14.2.1) and is not used.
 
 **Guard:** `scripts/check_ramfunc.py` runs in every build. It lists the flash functions RAM-resident code reaches
-(veneers and long-call literals) and fails on any outside the set the build had before LTO (16 now): flash stalls
+(veneers and long-call literals) and fails on any outside the set the build had before LTO (18 now): flash stalls
 while the data EEPROM is programmed, and the scanner must not start depending on it.
 
 ## Candidates not done yet
 
 Ranked by the 2026-11-28 review (read-only agents over the ELF and source):
 
-- **dmk's VIA custom-value handler** (`hhkb_via_controls.c`, usevia.app menus that Vial can't show; nothing of
+- **dmk's VIA custom-value handler** (done since: removed from the main build with the presence chord,
+  [presence.md](presence.md)) (`hhkb_via_controls.c`, usevia.app menus that Vial can't show; nothing of
   ikarosu's uses them): ~5.9 KB flash, ~410 B RAM; takes newlib's `snprintf`/`malloc` with it. Makes the
   actuation curve (~5.4 KB with soft-float, 252 B RAM) and dmk's user calibration recording (~1.3 KB, 574 B RAM)
   unreachable.
 - **Vial combos and macros**: shown and saved by vial.rocks but never executed (dmk's combo and macro code is
   compiled out). Removing them changes the EEPROM slot layout (the keymap resets once).
-- **`ikarosu_diag` (0xF0) out of the main build**: ~0.5 KB flash, 467 B RAM; `tools/calib.py` then needs the
-  recovery image.
+- **`ikarosu_diag` (0xF0) out of the main build** (done since: removed from every dmk-based build,
+  [presence.md](presence.md)): ~0.5 KB flash, 467 B RAM; `tools/calib.py` then needs the recovery image.
 - **Stacks** (main 2 KiB, USB task 2 KiB, keyboard task 1.5 KiB): up to ~2 KiB RAM, only after measuring
   high-water marks on the keyboard.
 - **From the 2026-12-01 audit, estimated, not done:** task stacks sized by call graph (worst case: USB task

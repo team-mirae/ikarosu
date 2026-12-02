@@ -80,7 +80,7 @@ included).
    cli/target/release/ikarosu flash build/ikarosu-main-1.0.0-<commit>-<serial>-jis.hfb --target <serial>
    ```
 
-   The keyboard drops off USB, installs for about a minute, and comes back. Don't type on it meanwhile. If the
+   The keyboard drops off USB, installs for about 3 minutes, and comes back. Don't type on it meanwhile. If the
    keyboard already runs a recent ikarosu build, hold A S D F (nothing else) for 2 seconds when `ikarosu flash`
    asks. Then check that every key registers, and edit the keymap (below).
 

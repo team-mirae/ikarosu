@@ -27,7 +27,7 @@ The full-resolution (6000x4000) originals stay in that repo. Use them for readin
 ## Not yet found
 
 - SWD (PA13 = SWDIO, PA14 = SWCLK) test points or pads.
+- Parts on the key board (two ICs, visible in `snapshot-1`).
 
 BOOT0 is found: bridging R6's right pad and the empty R85 footprint's right pad while plugging in starts the STM32's
 ROM USB-DFU bootloader (verified on a PD-KB820WS A8). See [docs/rom-dfu-backup.md](../docs/rom-dfu-backup.md).
-- Parts on the key board (two ICs, visible in `snapshot-1`).

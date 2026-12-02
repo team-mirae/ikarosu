@@ -10,8 +10,8 @@ stock").
 ## Purpose
 
 The HHKB Professional HYBRID has six DIP switches on the back. Stock firmware uses them for keyboard mode, key
-swaps and power saving. ikarosu uses exactly one: **SW6 = go back to PFU's updater**. The others have no effect
-on behaviour; their positions are only reported to the PFU keymap tool.
+swaps and power saving. ikarosu uses three: **SW6 = go back to PFU's updater**, SW1 = presence bypass and SW5 =
+diagnostics (below). SW2–SW4 have no effect on behaviour; their positions are only reported to the PFU keymap tool.
 
 ## Hardware
 
@@ -143,7 +143,7 @@ lives in RAM until the reset that follows it.
 
 - SW6 means recovery only (stock: power saving; dmk: configurable, recovery by default).
 - No SW1 paranoid mode, no SW5+SW6 erase (upstream dmk has both).
-- DIP state goes only to the PFU tool's `0x05` reply.
+- DIP state goes only to the PFU tool's `0x05` reply, the SW1 presence bypass and the SW5 diagnostic gate.
 
 ## Test vectors
 

@@ -2,9 +2,9 @@
 
 Status (2026-12-02): Phases 0-4 done for the main build: the clean-room firmware is **1.0.0** (tag `v1.0.0`), the
 main firmware on the test keyboard and what `ikarosu build` makes for main. The recovery image stays on dmk until
-the new firmware has proven reliable (Phase 5 not started). Started 2026-12-01. The hardware rules in CLAUDE.md and CAUTION.md apply to
-every step: experimental images go to the test keyboard only, one feature (plus hard dependencies) per flash,
-every install logged in docs/hardware-log.md.
+the new firmware has proven reliable (Phase 5 not started). Started 2026-12-01. The hardware rules in CLAUDE.md
+and CAUTION.md apply to every step: one feature (plus hard dependencies) per flash, every install logged in
+docs/hardware-log.md.
 
 ## Goal
 

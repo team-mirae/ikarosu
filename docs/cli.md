@@ -1,7 +1,7 @@
 # ikarosu CLI
 
 Installs firmware on the HHKB Professional HYBRID Type-S JIS without the official HHKB Keymap Tool: ikarosu
-builds, or your own copy of PFU's official `.hfb` to return to stock. Remapping is done through VIA, not here.
+builds, or your own copy of PFU's official `.hfb` to return to stock. Remapping: `ikarosu remap` (below).
 
 ```sh
 cargo build --release --manifest-path cli/Cargo.toml     # -> cli/target/release/ikarosu
@@ -53,8 +53,9 @@ Several keyboards may be connected; only the one reporting that serial is touche
 none or several do. USB itself has no serial on these keyboards (`iSerialNumber` 0), so the `0x02` serial is the
 only per-unit ID.
 
-`list` and target lookup query PFU's vendor interface (VID `04FE`, usage page `0xFF00`/`0x01`) and any VID:PID an
-identity-override build recorded in `local/identities.json`, so a keyboard running such a build is still found.
+`list` and target lookup query PFU's vendor interface (VID `04FE`, usage page `0xFF00`/`0x01`), dmk's `cafe:4014`
+and any VID:PID an identity-override build recorded in `local/identities.json`, so a keyboard running such a build
+is still found.
 
 ## What `flash` checks
 
@@ -75,7 +76,8 @@ without asking, for scripts; without a terminal and without the flag it refuses.
 
 PFU's official file installs without questions.
 
-ikarosu builds carry a manifest in Bank 2 (`ikarosu_manifest` in `pfu_usb.c`: bound type, revision, serial,
+ikarosu builds carry a manifest in Bank 2 (`ikarosu_manifest` in `firmware/usb/usb_descriptors.c`, or
+`pfu_usb.c` in the recovery image: bound type, revision, serial,
 presented VID:PID, country code, override flag), which is what these checks read.
 
 ## Presence (E0)

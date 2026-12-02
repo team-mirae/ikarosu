@@ -111,7 +111,7 @@ read from the settings record at start (eeprom.md). Nothing is written to EEPROM
 
 ## 8. What is ikarosu-specific
 
-- The presence/ANSI override layer between Hybrid status and the configurable mode (patches 0009 in the
+- The presence/ANSI override layer between Hybrid status and the configurable mode (patch 0009 in the
   reference), and the refresh on every loop.
 - Mode 4 meaning "default layer is 2" (upstream dmk's replacement for its removed "system 2" selector).
 - Removed versus dmk: the "mounted: debug LED solid" rule, the activity LED, the heartbeat debug LED driver, LED

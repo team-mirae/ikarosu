@@ -201,7 +201,7 @@ CRC-16: polynomial `0x1021`, initial `0xFFFF`, MSB first, no reflection, no fina
 the 328 bytes at offsets 8–335.
 
 Deep-sleep index → minutes: 0, 1, 3, 5, 10, 20, 30, 40, 50, 60. Long-press action 0–2, short-press action 0–7:
-hybrid.md. Scan-rate index → period: 0 = 10 ms, 1 = 8 ms, 2 = 4 ms, 3 = 2 ms, 4 = 1 ms (ec-scan.md).
+hybrid.md. Scan-rate index → period: 0 = 10 ms, 1 = 8 ms, 2 = 4 ms, 3 = 2 ms, 4 = 1.25 ms (ec-scan.md).
 
 ### Load (boot)
 
@@ -211,7 +211,7 @@ With a valid record, each field is taken only if in range, else its default stay
 
 | Field | Accepted | Default |
 |---|---|---|
-| scan-rate index | ≤ 4 | 4 (1 ms) |
+| scan-rate index | ≤ 4 | 4 (1.25 ms) |
 | power saving | any | on |
 | tapping term | 5–50 | 22 (220 ms) |
 | quick-tap term | ≤ 50 | 15 (150 ms) |

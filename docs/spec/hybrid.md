@@ -33,7 +33,7 @@ Related specs: [usb.md](usb.md), [ec-scan.md](ec-scan.md) (scan timer, sensor po
 | PB4 | AF0 SPI1_MISO, very high speed | MCU -> radio data |
 | PB5 | AF0 SPI1_MOSI | radio -> MCU data |
 | PB6 | output push-pull, idle high | "attention" request to the radio: a low pulse asks it to poll |
-| PD2 | output push-pull | driven **high** as early as possible after reset (before clock setup), driven **low** once the SPI slave and its interrupt are ready (meaning: section 15 Q1) |
+| PD2 | output push-pull | driven **high** as early as possible after reset (before clock setup), driven **low** once the SPI slave and its interrupt are ready (meaning: section 16 Q1) |
 | PA8 / PA9 | LED 0 (blue) / LED 1 (orange) | owned by indicators.md; overridden as in section 10 |
 | PC14, PC7, PC8, PC6, PB0-2, PB10-15 | EC sensor power, OpAmp, discharge, mux, rows | owned by ec-scan.md; this spec only switches them off for OFF/STOP |
 
