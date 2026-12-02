@@ -1,4 +1,5 @@
-> **ARCHIVED CAUTION:** this is an archived snapshot of `docs/` from 2026-12-02 and may not match the current code. Current documentation is in `docs/`.
+> [!CAUTION]
+> ARCHIVED
 
 # Platform: reset, clocks, memory map, vector table, RAM code, resets into Bank 1
 

@@ -63,9 +63,9 @@ tools) continues unless it causes a critical security issue. Details: [stable.md
 ### Archive
 
 [archived-docs/20261202/](../archived-docs/20261202/) holds `docs/` as it was on 2026-12-02, before this rewrite:
-the full clean-room specs (`spec/`), USB identity overrides, the keymap source, calibration notes, the test keyboard
+the full clean-room specs (`spec/`), USB identity overrides, the recovery keymap layout, calibration notes, the test keyboard
 page and the dmk reports. Code comments that cite those pages point there. Each archived text file starts with the
-same `ARCHIVED CAUTION` line; it may not match the current code, and where it disagrees, the code and these pages
+same two-line `ARCHIVED` caution ([archived-docs/README.md](../archived-docs/README.md)); it may not match the current code, and where it disagrees, the code and these pages
 win.
 
 ### Assets
