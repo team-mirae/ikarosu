@@ -12,10 +12,11 @@ remapping support using the [official tool](https://ikarosu.teammirae.com) or an
 every key down until it is physically released. Only supported over USB; 6KRO over Bluetooth.
 
 **US-ANSI compatibility mode** - type using the JIS legends on a US-ANSI host. For example, `Shift + 2` (`"` on JIS,
-`@` on ANSI) actually sends `Shift + '` (`"` on ANSI), so your JIS legends stay faithful to what you type.
+`@` on ANSI) actually sends `Shift + '` (`"` on ANSI), so your JIS legends stay faithful to what you type. Enter by
+pressing `Fn + Right Shift`, exit by `Right Shift` or other language keys. [More info](docs/ansi-mode.md)
 
 **Second factor of authentication** - before a keymap rewrite or critical change, physical presence is confirmed by
-[holding down `A` + `S` + `D` + `F` and nothing else](docs/presence.md) for 2 seconds. Bypass by setting DIP switch 1
+[holding down `A + S + D + F` and nothing else](docs/presence.md) for 2 seconds. Bypass by setting DIP switch 1
 to `ON` (not recommended).
 
 **Bluetooth support** - pairs with up to 4 devices and supports battery power. The output device changes only on
