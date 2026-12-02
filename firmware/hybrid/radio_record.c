@@ -28,7 +28,7 @@ static uint32_t last_rx;   /* tick of the latest byte from the radio, this boot 
 static bool rx_seen;       /* a byte arrived since this boot */
 static uint32_t last_seal; /* tick of the latest seal */
 
-#define SEAL_MIN_MS   10u
+#define SEAL_MIN_MS   250u /* 2026-12-02 (was 10): the 122-byte CRC every 10 ms cost up to ~6% CPU at 4 MHz */
 #define SEAL_EVERY_MS 1000u
 
 __attribute__((weak)) void rrec_hook_refresh(void) {}

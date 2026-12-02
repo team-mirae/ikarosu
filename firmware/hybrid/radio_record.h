@@ -176,7 +176,9 @@ static inline void rrec_mark(void);
  * CRC): cleared, only the reset cause stored. Sealed either way. */
 void rrec_boot(uint32_t csr, uint32_t now);
 
-/* Re-seal from the scan task, every pass: when dirty and >= 10 ms since the last seal, or every 1000 ms. */
+/* Re-seal from the scan task, every pass: when dirty and >= 250 ms since the last seal, or every 1000 ms. Every
+ * reset the firmware makes, and STOP, seal first; only a reset it did not make (power cut, battery pulled) can
+ * lose the last 250 ms of updates. */
 void rrec_service(uint32_t now);
 
 /* Seal now (interrupts masked by the caller or not needed). */

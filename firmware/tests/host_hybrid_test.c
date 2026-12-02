@@ -1377,14 +1377,14 @@ static void test_record(void)
     CHECK(rrec.d.pulses == 0xFFFF && le32(o + 4) == 0xFFFFFFFFu && le16(o + 30) == 0xFFFF,
           "saturating: u16 counter, u32 bytes, ms since the last byte");
 
-    /* Sealing from the task: not before 10 ms after the last seal, every 1000 ms regardless */
+    /* Sealing from the task: not before 250 ms after the last seal, every 1000 ms regardless */
     rrec_seal(T);
     rrec.d.timeouts = 3;
     rrec_mark();
-    rrec_service(T + 5u);
-    CHECK(!rrec_sealed(), "written 5 ms after the last seal: not resealed yet");
-    rrec_service(T + 10u);
-    CHECK(rrec_sealed() && !rrec_dirty, "resealed at 10 ms");
+    rrec_service(T + 249u);
+    CHECK(!rrec_sealed(), "written 249 ms after the last seal: not resealed yet");
+    rrec_service(T + 250u);
+    CHECK(rrec_sealed() && !rrec_dirty, "resealed at 250 ms");
     rrec_rx_byte(T + 10u);
     rrec_seal(T + 10u);
     rrec_service(T + 900u);
@@ -1557,7 +1557,8 @@ static void test_record_task(void)
     CHECK(le32(r + 4) > 0 && le16(r + 8) >= 3 && le16(r + 10) >= 1 && r[25] == 0x03 && r[28] == 0 &&
               (r[29] & (RREC_F_CONNECTED | RREC_F_HELLO)) == (RREC_F_CONNECTED | RREC_F_HELLO) && r[27] == 1 && r[3] == 1,
           "battery: hello, select, connected to 0: bytes, exchanges, pulses, notification, output Bluetooth");
-    CHECK(rrec_sealed(), "sealed by the scan pass");
+    passes(250);
+    CHECK(rrec_sealed(), "sealed by the scan pass (within 250 ms)");
     kb_report_t kr;
     memset(&kr, 0, sizeof kr);
     kr.slots[0] = 0x04;
