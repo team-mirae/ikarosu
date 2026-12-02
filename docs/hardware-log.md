@@ -460,3 +460,10 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - 2026-12-01: same build (no rapid trigger, 1.25 ms scan period, chatter counters), USB: **waking the computer
   after a long idle works**. The Mac slept and the USB bus suspended; a key press woke it (USB remote wakeup), and
   typing resumed normally after the wake.
+- 2026-12-02: chatter counters read before reinstalling (a day of typing on the no-RT, 1.25 ms build): 1,738 state
+  changes over 44 keys, 2 short presses (T, /: released < 20 ms after the press), 1 quick re-press (T: pressed
+  < 30 ms after the release). No key chattered.
+- 2026-12-02: **firmware/ 1.0.0** (`1.0.0-d19c186`, tag `v1.0.0`; versions start here, `firmware/VERSION`), main,
+  bound, Bank 2 47,744 B, installed on the test keyboard; tide paused during the install. Back as A2.00 (PFU's
+  version, unchanged), same serial. GetKeymap read back from the keyboard: the splash shows `1.0.0` on the number
+  row, then ikarosu / .teammirae / .com.
