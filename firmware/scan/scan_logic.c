@@ -35,7 +35,8 @@ void scan_calib_init(void)
 {
     for (unsigned i = 0; i < SCAN_CELLS; i++) {
         scan_scale[i] = scan_scale_for(g_settings.baseline[i], g_settings.peak[i]);
-        scan_keys[i] = (scan_key_t){0};
+        scan_key_val[i] = 0u;
+        scan_key_st[i] = 0u;
     }
     scan_params_snapshot(&scan_params);
 }

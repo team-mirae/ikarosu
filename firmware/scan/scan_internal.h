@@ -93,17 +93,15 @@ extern const uint16_t scan_period_us[SCAN_RATE_COUNT];
 
 /* ---- Per-key decision state (calibration.md) ------------------------------------------------------ */
 
-#define SCAN_KEY_DOWN    0x01u
+#define SCAN_KEY_DOWN    0x20u
 
 /* No rapid trigger (calibration.md "No rapid trigger", 2026-12-01): no latched flag, no extreme. */
-typedef struct {
-    uint16_t rest_sum;    /* sum of the first 16 valid readings */
-    uint16_t threshold;   /* factory threshold T, 0 = none */
-    uint8_t rest_n;       /* valid readings counted, up to 16 */
-    uint8_t flags;        /* SCAN_KEY_DOWN */
-} scan_key_t;
-
-extern scan_key_t scan_keys[SCAN_CELLS];
+#define SCAN_KEY_TSET    0x40u /* scan_key_val holds the factory threshold T */
+#define SCAN_KEY_NMASK   0x1Fu /* valid readings counted, up to 16 */
+/* Per key, packed (2026-12-02; was a 6-byte struct): the sum of the first 16 valid readings, replaced by the
+ * factory threshold T once it is set; and the state byte: count, SCAN_KEY_DOWN, SCAN_KEY_TSET. */
+extern uint16_t scan_key_val[SCAN_CELLS];
+extern uint8_t scan_key_st[SCAN_CELLS];
 extern uint32_t scan_scale[SCAN_CELLS];        /* Q16 permille per count, from the fallback range */
 
 /* Decision parameters for one pass (calibration.md "Per pass"), built by scan_params_snapshot. The fallback is

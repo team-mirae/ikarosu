@@ -74,6 +74,10 @@ static struct {
     uint8_t eeprom[DATA_EEPROM_SIZE];
 } m;
 
+/* The packed per-key state (scan_internal.h): T (0 = none), the rest-sample count. */
+#define KEY_T(i) ((scan_key_st[i] & SCAN_KEY_TSET) ? scan_key_val[i] : 0u)
+#define KEY_N(i) (scan_key_st[i] & SCAN_KEY_NMASK)
+
 void rtos_stack_marks(uint8_t out[PFU_DIAG_STACKS_LEN]) { memset(out, 0, PFU_DIAG_STACKS_LEN); }
 
 void *host_mem(uintptr_t a)
@@ -373,7 +377,8 @@ static void factory_tables(uint16_t valid, int16_t f1)
 
 static void keys_reset(void)
 {
-    memset(scan_keys, 0, sizeof(scan_key_t) * SCAN_CELLS);
+    memset(scan_key_val, 0, sizeof scan_key_val);
+    memset(scan_key_st, 0, sizeof scan_key_st);
 }
 
 /* ---- Tests: tables and pure logic --------------------------------------------------------------------- */
@@ -521,7 +526,10 @@ static void test_factory_rule(void)
     for (int i = 0; i < 16; i++) {
         feed(13, 4, 180);
     }
-    CHECK(scan_keys[SCAN_CELL(13, 4)].threshold == 1847, "T = 1847, got %u", scan_keys[SCAN_CELL(13, 4)].threshold);
+    CHECK(KEY_T(SCAN_CELL(13, 4)) == 1847, "T = 1847, got %u", KEY_T(SCAN_CELL(13, 4)));
+    CHECK(scan_diag_value(5, 13 * 8 + 4) == 180 && scan_diag_value(6, 13 * 8 + 4) == 16 &&
+              scan_diag_value(3, 13 * 8 + 4) == 1847 && scan_diag_value(4, 13 * 8 + 4) == 180,
+          "packed state: kinds 5, 6, 3, 4 = rest 180, 16 samples, T 1847, T - F1 180");
     const uint16_t in[10] = {180, 1846, 1847, 1848, 1900, 1798, 1797, 1796, 1848, 0};
     const bool want[10] = {0, 0, 0, 1, 1, 1, 0, 0, 1, 0};
     for (int i = 0; i < 10; i++) {
@@ -534,26 +542,27 @@ static void test_factory_rule(void)
     for (int i = 0; i < 16; i++) {
         feed(0, 0, (i & 1) ? 185 : 175);
     }
-    CHECK(scan_keys[0].threshold == 180 + 1667, "rest 180");
+    CHECK(KEY_T(0) == 180 + 1667, "rest 180");
     keys_reset();
     for (int i = 0; i < 15; i++) {
         feed(0, 0, 0);
     }
     feed(0, 0, 15);
-    CHECK(scan_keys[0].threshold == 1667, "rest 0");
+    CHECK(KEY_T(0) == 1667, "rest 0");
 
     /* 3. bounds */
     keys_reset();
     for (int i = 0; i < 16; i++) {
         feed(0, 0, 701);
     }
-    CHECK(scan_keys[0].threshold == 0, "rest 701 -> no T");
+    CHECK(KEY_T(0) == 0, "rest 701 -> no T");
+    CHECK(scan_diag_value(5, 0) == 701 && scan_diag_value(3, 0) == 0, "no T: kind 5 is the learned rest (701)");
     factory_tables(0xAAAA, 1900);
     keys_reset();
     for (int i = 0; i < 16; i++) {
         feed(0, 0, 700);
     }
-    CHECK(scan_keys[0].threshold == 2600, "rest 700 + F1 1900 -> 2600");
+    CHECK(KEY_T(0) == 2600, "rest 700 + F1 1900 -> 2600");
     int16_t bad[2] = {799, 2601};
     for (int b = 0; b < 2; b++) {
         factory_tables(0xAAAA, bad[b]);
@@ -561,20 +570,20 @@ static void test_factory_rule(void)
         for (int i = 0; i < 16; i++) {
             feed(0, 0, 100);
         }
-        CHECK(scan_keys[0].threshold == 0, "F1 %d -> no T", bad[b]);
+        CHECK(KEY_T(0) == 0, "F1 %d -> no T", bad[b]);
     }
     factory_tables(0xAAAB, 1667);
     keys_reset();
     for (int i = 0; i < 16; i++) {
         feed(0, 0, 100);
     }
-    CHECK(scan_keys[0].threshold == 0, "validity 0xAAAB -> no T");
+    CHECK(KEY_T(0) == 0, "validity 0xAAAB -> no T");
     factory_tables(0x0000, 1667);
     keys_reset();
     for (int i = 0; i < 40; i++) {
         feed(0, 0, 100);
     }
-    CHECK(scan_keys[0].threshold == 0 && scan_keys[0].rest_n == 16, "no re-learning after the 16th sample");
+    CHECK(KEY_T(0) == 0 && KEY_N(0) == 16, "no re-learning after the 16th sample");
 
     /* 4. invalid samples don't count */
     factory_tables(0xAAAA, 1667);
@@ -583,9 +592,9 @@ static void test_factory_rule(void)
         feed(0, 0, 180);
     }
     scan_decide(0, 0, 0, false);
-    CHECK(scan_keys[0].threshold == 0, "invalid sample not counted");
+    CHECK(KEY_T(0) == 0, "invalid sample not counted");
     feed(0, 0, 180);
-    CHECK(scan_keys[0].threshold == 1847, "T set on the 17th sample");
+    CHECK(KEY_T(0) == 1847, "T set on the 17th sample");
 
     /* 5. before T, the classic fallback with defaults */
     keys_reset();
@@ -608,7 +617,7 @@ static void test_factory_rule(void)
         feed(1, 0, 3000); /* pressed by the fallback; rest will be > 700 -> no T */
     }
     feed(1, 0, 3000);
-    CHECK(scan_keys[SCAN_CELL(1, 0)].threshold == 0, "held at power-up -> no T");
+    CHECK(KEY_T(SCAN_CELL(1, 0)) == 0, "held at power-up -> no T");
 }
 
 static void test_classic_table(void)
@@ -994,9 +1003,9 @@ static void test_pass_decisions(void)
     for (int i = 0; i < 16; i++) {
         scan_pass(mat);
     }
-    CHECK(scan_keys[SCAN_CELL(13, 4)].threshold == 1847 && scan_keys[SCAN_CELL(0, 0)].threshold == 1847,
+    CHECK(KEY_T(SCAN_CELL(13, 4)) == 1847 && KEY_T(SCAN_CELL(0, 0)) == 1847,
           "16 passes: factory thresholds");
-    CHECK(scan_keys[SCAN_CELL(0, 1)].rest_n == 0, "unpopulated cell never sampled");
+    CHECK(KEY_N(SCAN_CELL(0, 1)) == 0, "unpopulated cell never sampled");
     reading[13][4] = 1848;
     reading[13][3] = 2000;
     CHECK(scan_pass(mat) == SCAN_PASS_CHANGED && mat[4] == (1u << 13) && mat[3] == (1u << 13), "¥ and RShift pressed");
@@ -1140,7 +1149,7 @@ static void test_warmup(void)
           warm_min_seen, warm_max_seen);
     CHECK(warm_irq_masked == 0, "interrupts enabled during the warm-up");
     CHECK(warm_strobed == 0, "no cell strobed before the column-0 address write");
-    CHECK(scan_keys[0].threshold == 1847, "Ctrl's rest learned with the same warm-up (T = 1847)");
+    CHECK(KEY_T(0) == 1847, "Ctrl's rest learned with the same warm-up (T = 1847)");
 
     /* the first pass after reset on its own */
     boot();
@@ -1242,7 +1251,7 @@ static void test_diag_record(void)
     for (int k = 0; k < 16; k++) {
         feed(c, r, 180);
     }
-    CHECK(scan_keys[i].threshold == 1847, "T = 1847");
+    CHECK(KEY_T(i) == 1847, "T = 1847");
     scan_diag_init();
     feed(c, r, 100);
     feed(c, r, 1900);
@@ -1256,7 +1265,7 @@ static void test_diag_record(void)
     scan_diag_collect = 0;
     feed(c, r, 3000);
     CHECK(scan_diag_value(2, idx) == 1900 && scan_diag_value(7, idx) == 4 - 2, "SW5 OFF: readings not collected");
-    CHECK(scan_keys[i].flags & SCAN_KEY_DOWN, "SW5 OFF: decisions unaffected");
+    CHECK(scan_key_st[i] & SCAN_KEY_DOWN, "SW5 OFF: decisions unaffected");
     /* diagnostic reset, applied by the next pass (here with SW5 OFF, so no new sample is recorded) */
     set_all_readings(180);
     keys_reset();
@@ -1316,7 +1325,7 @@ static void test_chatter_record(void)
     for (int k = 0; k < 16; k++) {
         feed_at(900u + (uint32_t)k, c, r, 180);
     }
-    CHECK(scan_keys[i].threshold == 1847, "T = 1847");
+    CHECK(KEY_T(i) == 1847, "T = 1847");
     scan_diag_init();
 
     /* T 1847: press > 1847, release <= 1797 */
@@ -1368,7 +1377,7 @@ static void test_chatter_record(void)
     feed_at(2100, 4, 0, 2600);
     feed_at(2105, 4, 0, 2300);
     feed_at(2110, 4, 0, 2600);
-    CHECK(scan_keys[SCAN_CELL(4, 0)].threshold == 0 && scan_diag_value(8, j) == 1 && scan_diag_value(9, j) == 1 &&
+    CHECK(KEY_T(SCAN_CELL(4, 0)) == 0 && scan_diag_value(8, j) == 1 && scan_diag_value(9, j) == 1 &&
               scan_diag_value(10, j) == 2300 && scan_diag_value(11, j) == 2600,
           "fallback key: short 1, quick 1, max up 2300, min down 2600");
 
@@ -1460,7 +1469,7 @@ static void test_f0_vectors(void)
     for (int k = 0; k < 16; k++) {
         feed(0, 0, 268);
     }
-    CHECK(scan_keys[0].threshold == 2194, "Ctrl T = 2194");
+    CHECK(KEY_T(0) == 2194, "Ctrl T = 2194");
     F0(r, 0x02, 0x03, 0x03, 0x00, 0x01);
     CHECK(!memcmp(r, "\x55\x55\xF0\x00\x02\x02\x92\x08", 8) && zero_from(r, 8), "kind 3 index 0 = 92 08");
     F0(r, 0x02, 0x03, 0x04, 0x00, 0x01);

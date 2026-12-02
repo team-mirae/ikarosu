@@ -19,7 +19,8 @@ uint16_t scan_row_mask[SCAN_ROWS] = {0x0001u, 0x0002u, 0x0004u, 0x0400u, 0x0800u
 uint8_t scan_populated[SCAN_COLS] = {0x1Du, 0x1Bu, 0x1Du, 0x1Fu, 0x1Du, 0x1Du, 0x1Fu, 0x1Du,
                                      0x1Fu, 0x1Fu, 0x1Fu, 0x1Fu, 0x1Fu, 0x1Fu, 0x1Fu};
 
-scan_key_t scan_keys[SCAN_CELLS];
+uint16_t scan_key_val[SCAN_CELLS];
+uint8_t scan_key_st[SCAN_CELLS];
 uint32_t scan_scale[SCAN_CELLS];
 scan_params_t scan_params;
 
@@ -52,22 +53,28 @@ static inline uint16_t tim_now(void) { return (uint16_t)TIM2->CNT; }
 
 static inline uint16_t eeprom16(uint32_t addr) { return *PERIPH(const volatile uint16_t, addr); }
 
-/* Rest learner (calibration.md "Rest learner and factory threshold"): the 16th valid sample fixes T. */
-static inline void rest_learn(scan_key_t *k, unsigned col, unsigned row, uint16_t reading)
+/* Rest learner (calibration.md "Rest learner and factory threshold"): the 16th valid sample fixes T, which then
+ * replaces the rest sum in scan_key_val[i] (SCAN_KEY_TSET). Returns the new state byte (the caller stores it). */
+static inline uint8_t rest_learn(unsigned i, uint8_t st, unsigned col, unsigned row, uint16_t reading)
 {
-    if (k->rest_n >= SCAN_REST_SAMPLES) {
-        return;
+    unsigned n = st & SCAN_KEY_NMASK;
+    if (n >= SCAN_REST_SAMPLES) {
+        return st;
     }
-    k->rest_sum = (uint16_t)(k->rest_sum + reading);
-    if (++k->rest_n < SCAN_REST_SAMPLES) {
-        return;
+    uint16_t sum = (uint16_t)(scan_key_val[i] + reading);
+    st++;
+    if (n + 1u == SCAN_REST_SAMPLES) {
+        uint16_t rest = (uint16_t)(sum >> 4);
+        int16_t f1 = (int16_t)eeprom16(SCAN_FACTORY_F1_ADDR + 2u * SCAN_FACTORY_INDEX(col, row));
+        if (eeprom16(SCAN_FACTORY_VALID_ADDR) == SCAN_FACTORY_VALID && rest <= SCAN_REST_MAX && f1 >= SCAN_F1_MIN &&
+            f1 <= SCAN_F1_MAX) {
+            sum = (uint16_t)(rest + (uint16_t)f1);
+            st |= SCAN_KEY_TSET;
+        }
     }
-    uint16_t rest = (uint16_t)(k->rest_sum >> 4); /* / 16, rounded down */
-    int16_t f1 = (int16_t)eeprom16(SCAN_FACTORY_F1_ADDR + 2u * SCAN_FACTORY_INDEX(col, row));
-    if (eeprom16(SCAN_FACTORY_VALID_ADDR) == SCAN_FACTORY_VALID && rest <= SCAN_REST_MAX && f1 >= SCAN_F1_MIN &&
-        f1 <= SCAN_F1_MAX) {
-        k->threshold = (uint16_t)(rest + (uint16_t)f1);
-    }
+    scan_key_val[i] = sum;
+    __asm volatile("" ::: "memory"); /* the value is stored before the state that tells what it is (kind 5) */
+    return st;
 }
 
 static inline __attribute__((always_inline)) void sat_inc16(uint16_t *c)
@@ -98,48 +105,37 @@ static inline __attribute__((always_inline)) void diag_edge(unsigned i, bool pre
 }
 
 /* Always inlined: a separate copy would land in flash (.text), which RAM code must not call. */
-static inline __attribute__((always_inline)) bool decide_valid(scan_key_t *k, unsigned i, unsigned col, unsigned row,
+static inline __attribute__((always_inline)) bool decide_valid(unsigned i, unsigned col, unsigned row,
                                                                uint16_t reading)
 {
-    /* 1. Rest sampling, always first. */
-    rest_learn(k, col, row, reading);
-
-    /* 2. Factory rule. */
-    uint16_t t = k->threshold;
-    if (t != 0u) {
-        bool down = (k->flags & SCAN_KEY_DOWN) != 0u;
-        bool pressed = down ? reading > (uint16_t)(t - SCAN_HYSTERESIS) : reading > t;
-        k->flags = pressed ? SCAN_KEY_DOWN : 0u;
-        return pressed;
-    }
-
-    /* 3. Fallback on the per-key range: always classic (calibration.md "No rapid trigger"). */
-    const scan_params_t *p = &scan_params;
-    uint16_t base = g_settings.baseline[i];
-    uint16_t v = 0u;
-    if (reading > base) {
-        uint32_t tr = ((uint32_t)(reading - base) * scan_scale[i]) >> 16;
-        v = tr > 1000u ? 1000u : (uint16_t)tr; /* travel caps at 1100; 1000 is the bottom for decisions */
-    }
-    if (!(k->flags & SCAN_KEY_DOWN)) {
-        if (v >= p->press_point) {
-            k->flags |= SCAN_KEY_DOWN;
+    uint8_t st = rest_learn(i, scan_key_st[i], col, row, reading);
+    bool down = (st & SCAN_KEY_DOWN) != 0u;
+    bool pressed;
+    if (st & SCAN_KEY_TSET) {
+        uint16_t t = scan_key_val[i];
+        pressed = down ? reading > (uint16_t)(t - SCAN_HYSTERESIS) : reading > t;
+    } else {
+        const scan_params_t *p = &scan_params;
+        uint16_t base = g_settings.baseline[i];
+        uint16_t v = 0u;
+        if (reading > base) {
+            uint32_t tr = ((uint32_t)(reading - base) * scan_scale[i]) >> 16;
+            v = tr > 1000u ? 1000u : (uint16_t)tr;
         }
-    } else if (v <= p->release_point) {
-        k->flags &= (uint8_t)~SCAN_KEY_DOWN;
+        pressed = down ? !(v <= p->release_point) : (v >= p->press_point);
     }
-    return (k->flags & SCAN_KEY_DOWN) != 0u;
+    scan_key_st[i] = (uint8_t)(pressed ? (st | SCAN_KEY_DOWN) : (st & ~SCAN_KEY_DOWN));
+    return pressed;
 }
 
 SCAN_RAMFUNC bool scan_decide(unsigned col, unsigned row, uint16_t reading, bool valid)
 {
     unsigned i = SCAN_CELL(col, row);
-    scan_key_t *k = &scan_keys[i];
-    bool before = (k->flags & SCAN_KEY_DOWN) != 0u;
+    bool before = (scan_key_st[i] & SCAN_KEY_DOWN) != 0u;
     if (!valid) {
         return before; /* invalid sample: nothing changes, the diagnostic record included */
     }
-    bool after = decide_valid(k, i, col, row, reading);
+    bool after = decide_valid(i, col, row, reading);
 
     /* Diagnostic record (calibration.md, revised 2026-12-01): only while SW5 is ON (usb.md 7.5). Per sample: the
      * overall minimum and maximum, plus one side's extreme by the state this reading was decided into (kind 10 while

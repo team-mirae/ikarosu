@@ -55,7 +55,11 @@ uint16_t scan_diag_value(unsigned kind, unsigned index)
         return 0u; /* outside the matrix: 0 for every kind */
     }
     unsigned i = SCAN_CELL(col, row);
-    const scan_key_t *k = &scan_keys[i];
+    uint8_t st = scan_key_st[i]; /* the state first: the value it describes is final once it is stored */
+    __asm volatile("" ::: "memory");
+    uint16_t kv = scan_key_val[i];
+    uint16_t t = (st & SCAN_KEY_TSET) ? kv : 0u;
+    uint16_t f1 = *PERIPH(const volatile uint16_t, SCAN_FACTORY_F1_ADDR + 2u * SCAN_FACTORY_INDEX(col, row));
     switch (kind) {
     case 0:
         return scan_diag_latest[i];
@@ -64,21 +68,16 @@ uint16_t scan_diag_value(unsigned kind, unsigned index)
     case 2:
         return scan_diag_max[i];
     case 3:
-        return k->threshold;
-    case 4: { /* T - F1[i] (the old tool's "rest") */
-        uint16_t t = k->threshold;
-        if (t == 0u) {
+        return t;
+    case 4: /* T - F1[i] (the old tool's "rest") */
+        return t ? (uint16_t)(t - f1) : 0u;
+    case 5: /* learned rest once 16 valid samples were counted: T - F1 = rest when T is set (T = rest + F1) */
+        if ((st & SCAN_KEY_NMASK) < SCAN_REST_SAMPLES) {
             return 0u;
         }
-        uint16_t f1 = *PERIPH(const volatile uint16_t, SCAN_FACTORY_F1_ADDR + 2u * SCAN_FACTORY_INDEX(col, row));
-        return (uint16_t)(t - f1);
-    }
-    case 5: { /* learned rest once 16 valid samples were counted, whether or not T was set */
-        uint8_t n = k->rest_n; /* count first: the sum is final once it reads 16 */
-        return n >= SCAN_REST_SAMPLES ? (uint16_t)(k->rest_sum >> 4) : 0u;
-    }
+        return t ? (uint16_t)(t - f1) : (uint16_t)(kv >> 4);
     case 6:
-        return k->rest_n;
+        return st & SCAN_KEY_NMASK;
     case 7:
         return scan_diag_changes[i];
     case 8:
