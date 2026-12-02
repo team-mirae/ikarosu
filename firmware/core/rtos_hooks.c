@@ -43,9 +43,3 @@ void rtos_stack_marks(uint8_t out[PFU_DIAG_STACKS_LEN])
     }
 }
 
-/* Never called: there is no heap. Counts only. */
-volatile uint32_t rtos_malloc_failed_count;
-void vApplicationMallocFailedHook(void)
-{
-    rtos_malloc_failed_count++;
-}

@@ -65,22 +65,22 @@ __attribute__((noreturn)) void platform_reset_why(uint8_t why); /* platform.h */
 /* Hooks */
 #define configUSE_IDLE_HOOK                     1   /* WFI */
 #define configUSE_TICK_HOOK                     0
-#define configUSE_MALLOC_FAILED_HOOK            1   /* tasks.md: present, counts only; never called (no heap) */
+#define configUSE_MALLOC_FAILED_HOOK            0   /* no heap (static allocation only): never called */
 #define configCHECK_FOR_STACK_OVERFLOW          2   /* pattern check at every switch; hook resets */
 #define configUSE_DAEMON_TASK_STARTUP_HOOK      0
 
 /* Cortex-M0+ port */
 #define configENABLE_MPU                        0
-#define configCHECK_HANDLER_INSTALLATION        1   /* SVC/PendSV are installed directly in our vector table */
+#define configCHECK_HANDLER_INSTALLATION        0   /* SVC/PendSV are installed directly in our vector table: no check needed */
 
 /* API included */
 #define INCLUDE_vTaskPrioritySet                1   /* the scan task changes its own priority */
-#define INCLUDE_uxTaskPriorityGet               1
+#define INCLUDE_uxTaskPriorityGet               0   /* unused */
 #define INCLUDE_vTaskDelete                     0
 #define INCLUDE_vTaskSuspend                    1   /* portMAX_DELAY blocks forever */
 #define INCLUDE_vTaskDelay                      1
-#define INCLUDE_vTaskDelayUntil                 1
-#define INCLUDE_xTaskGetSchedulerState          1
+#define INCLUDE_vTaskDelayUntil                 0   /* unused */
+#define INCLUDE_xTaskGetSchedulerState          1   /* kept: enables queue.c's "no blocking while suspended" asserts */
 #define INCLUDE_xTaskGetCurrentTaskHandle       1
 #define INCLUDE_uxTaskGetStackHighWaterMark     1   /* tasks.md open question 1: measure on hardware */
 #define INCLUDE_xTaskGetIdleTaskHandle          1   /* 0xF0 sub 0x07 */
