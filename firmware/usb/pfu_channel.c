@@ -189,12 +189,8 @@ int ikarosu_pair_load(unsigned slot, uint8_t key[32])
     return any != 0;
 }
 
-/* Deliberate difference from the reference: equal words are skipped, error flags checked, word 0 verified. */
-int ikarosu_pair_store(unsigned slot, const uint8_t key[32])
+static int pair_write(unsigned slot, const uint8_t key[32])
 {
-    if (slot >= TIDE_SLOTS) {
-        return 0;
-    }
     uint32_t base = PAIR_BASE + slot * 36u, any = 0;
     bool ok = eeprom_word_write(base, 0u); /* invalid while the key is written */
     for (unsigned i = 0; i < 8u; i++) {
@@ -213,6 +209,23 @@ int ikarosu_pair_store(unsigned slot, const uint8_t key[32])
         ok &= eeprom_word_read(base + 4u + 4u * i) == w;
     }
     return ok && eeprom_word_read(base) == magic;
+}
+
+/* Deliberate difference from the reference: equal words are skipped, error flags checked, word 0 verified.
+ *
+ * Called only from ikarosu_tide_handle, which pfu_channel_request runs with the scheduler suspended (the key task
+ * must not touch the tide state mid-handshake). The slot writes (up to 9 words, about 3 ms each; unpair-all writes
+ * four slots) run with the scheduler resumed, so the scan task keeps its period meanwhile. The tide state is
+ * consistent at every call: nothing in the handler is half-updated around a store. */
+int ikarosu_pair_store(unsigned slot, const uint8_t key[32])
+{
+    if (slot >= TIDE_SLOTS) {
+        return 0;
+    }
+    KUV_RESUME_ALL();
+    int ok = pair_write(slot, key);
+    KUV_SUSPEND_ALL();
+    return ok;
 }
 
 int ikarosu_tide_presence(int unpair, uint32_t tag)
