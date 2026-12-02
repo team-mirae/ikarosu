@@ -39,7 +39,8 @@ static uint8_t s_rhport;
 static const uint8_t IN_SIZE[ITF_COUNT] = {8u, 32u, 64u, 32u};
 CFG_TUSB_MEM_ALIGN static uint8_t s_out2[HID_EP_BUF];
 CFG_TUSB_MEM_ALIGN static uint8_t s_out3[HID_EP_BUF];
-CFG_TUSB_MEM_ALIGN static uint8_t s_ctrl[HID_EP_BUF];
+CFG_TUSB_MEM_ALIGN hidc_ctrl_t hidc_ctrl;
+_Static_assert(sizeof hidc_ctrl.b == HID_EP_BUF, "control buffer: the largest SET_REPORT");
 
 static uint8_t *out_buf(uint8_t itf) { return itf == ITF_VENDOR ? s_out2 : s_out3; }
 
@@ -145,8 +146,8 @@ static bool hidc_control(uint8_t rhport, uint8_t stage, tusb_control_request_t c
     case HID_REQ_CONTROL_GET_REPORT:
         if (stage == CONTROL_STAGE_SETUP) {
             uint16_t max = req->wLength < HID_EP_BUF ? req->wLength : HID_EP_BUF;
-            uint16_t n = usb_app_get_report(itf, tu_u16_low(req->wValue), tu_u16_high(req->wValue), s_ctrl, max);
-            return n && tud_control_xfer(rhport, req, s_ctrl, n);
+            uint16_t n = usb_app_get_report(itf, tu_u16_low(req->wValue), tu_u16_high(req->wValue), hidc_ctrl.b, max);
+            return n && tud_control_xfer(rhport, req, hidc_ctrl.b, n);
         }
         return true;
     case HID_REQ_CONTROL_SET_REPORT:
@@ -154,11 +155,11 @@ static bool hidc_control(uint8_t rhport, uint8_t stage, tusb_control_request_t c
             if (req->wLength > HID_EP_BUF || usb_app_output_blocked(itf)) {
                 return false;
             }
-            return tud_control_xfer(rhport, req, s_ctrl, req->wLength);
+            return tud_control_xfer(rhport, req, hidc_ctrl.b, req->wLength);
         }
         if (stage == CONTROL_STAGE_ACK) {
             uint8_t id = tu_u16_low(req->wValue), type = tu_u16_high(req->wValue);
-            const uint8_t *b = s_ctrl;
+            const uint8_t *b = hidc_ctrl.b;
             uint16_t n = req->wLength;
             if (id != 0 && n >= 2u && b[0] == id) { /* the report ID byte is stripped */
                 b++;

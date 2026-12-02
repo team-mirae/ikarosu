@@ -26,7 +26,15 @@
 
 /* USB task only. */
 bool hidc_ready(uint8_t itf);                               /* configured and the IN endpoint is free */
-bool hidc_send(uint8_t itf, const void *buf, uint16_t len); /* copy and start an IN transfer */
+bool hidc_send(uint8_t itf, const void *buf, uint16_t len); /* start an IN transfer from `buf` */
+
+/* The control-transfer buffer: HID GET_REPORT / SET_REPORT data, and the string descriptors (usb_task.c). One
+ * control transfer runs at a time (a new SETUP ends the previous one), so the two never overlap. */
+typedef union {
+    uint8_t b[64];
+    uint16_t h[32];
+} hidc_ctrl_t;
+extern hidc_ctrl_t hidc_ctrl;
 uint8_t hidc_protocol(uint8_t itf);                         /* SET_PROTOCOL value; Report after reset */
 void hidc_out_resume(uint8_t itf);                          /* re-arm a held-off OUT endpoint */
 

@@ -115,11 +115,10 @@ uint8_t const *tud_descriptor_configuration_cb(uint8_t index)
     return usb_desc_configuration(&len);
 }
 
-static uint16_t s_string[32];
 uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
 {
     (void)langid;
-    return usb_desc_string(index, s_string) ? s_string : NULL;
+    return usb_desc_string(index, hidc_ctrl.h) ? hidc_ctrl.h : NULL; /* shares the control buffer */
 }
 
 #if !defined(IKAROSU_VARIANT_RECOVERY)
