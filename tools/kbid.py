@@ -9,7 +9,7 @@ Run it right before anything is installed, and keep every other HHKB unplugged a
 The USB descriptors carry no serial (iSerialNumber = 0), so units of the same SKU look identical on USB.
 The PFU serial in the 0x02 reply is the only per-unit ID available over USB. The ID of the designated
 test keyboard lives in local/test-keyboard.json (gitignored); anything that writes to a keyboard must
-match against it first (see docs/test-keyboard.md).
+match against it first (see archived-docs/20261202/test-keyboard.md).
 """
 import json
 import pathlib

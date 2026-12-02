@@ -1,66 +1,75 @@
-# Flash and RAM optimization
+# Flash and RAM budget
 
-Bank 2 is 64 KiB and RAM 20 KiB (2 KiB of it reserved for the main stack). Before this work the main build used
-60,732 B of flash and left **64 B of RAM**. Every build prints its Bank 2 budget (`scripts/build.sh`,
-`ikarosu build`).
+Bank 2 is 64 KiB (65,536 B) and SRAM 20 KiB (20,480 B), of which 2,048 B are kept for the main stack. Check the
+budget lines of every build before adding a feature.
 
-## Step 1: `IKAROSU_TRIM` (`patches/0011-ikarosu-trim.patch`)
-
-No feature is lost. All builds (recovery and main) define `IKAROSU_TRIM`.
-
-| Change | Where | Saved |
+| Build | Budget lines | Enforced by |
 |---|---|---|
-| Ring indices unsigned, so `%` no longer links signed division (`__divsi3`) | `ikarosu_tide.c`, `pfu_usb.c` | ~470 B flash |
-| No FreeRTOS heap: `main()` creates the matrix queue statically; the fallback `xQueueCreate` in dmk's `ec/matrix.c` was the heap's only user, so `ucHeap` (1 KiB), `pvPortMalloc` and `xQueueGenericCreate` are gone | `ec/matrix.c` | 1,024 B RAM, ~500 B flash |
-| `debug_console_printf` is a macro that expands to nothing (ikarosu's function was already empty), so the `[EC]`/`[CAL]` strings and calls are gone | `usb_descriptors.h` | ~600 B flash |
-| Vial storage without `encoder_keymap` (no encoders) and without the flash-page padding (the HHKB keeps keymap slots in EEPROM) | `vial.h`, `vial.c` | 276 B RAM |
-| Keymap saves read the live keymap, combos and macros word by word instead of a 1,248 B snapshot. Before the commit word the payload in EEPROM is hashed again; if Vial changed something meanwhile the slot stays uncommitted and the save starts over. The EEPROM format is unchanged. | `hhkb_keymap_storage.c` | 1,248 B RAM |
-| Sys 1 / Sys 2 keys do nothing and there is no "system 2" layer. ikarosu's layer 2 is the Bluetooth layer; system 2 would have left it on for good (a latent bug). | `indicators_system.c` | ~100 B flash |
+| `firmware/` (official, 1.0.0 on) | `Bank 2:` and `RAM:` from `firmware/tools/fw_size.py` | fails on Bank 2 overflow, main stack under 2,048 B, identity string missing or doubled; warns under 2,048 B of Bank 2 free |
+| recovery image (dmk, `scripts/build.sh`) | `Bank 2:` from the image size, plus `arm-none-eabi-size` | fails on Bank 2 overflow, warns under 2,048 B free; dmk's linker script enforces flash and RAM |
 
-Result (main): flash 60,732 → 58,952 B (6,584 B free); RAM .bss 16,492 → 13,916 B (about 2.6 KiB free).
-Recovery: flash 46,228 → 44,356 B.
+`ikarosu build` checks the Bank 2 size of every image again, for old versions too (`cli/src/build.rs`).
 
-**From this build on ikarosu is HHKB Professional HYBRID only**: it drops dmk's code for hardware the HYBRID
-doesn't have.
+## Current figures
 
-## Step 2: upstream savings and the size audit (`patches/0014`, `patches/0015`, 2026-12-01)
+Last recorded numbers; no image was rebuilt for this page.
 
-`patches/0014` ports six upstream dmk savings (docs/upstream-sync.md). Then an independent audit measured the
-ELF and the map (`nm`, a linker map, a static call graph) and the measured changes went in together:
+| Build | Bank 2 | RAM (static) | Source |
+|---|---|---|---|
+| `firmware/` 1.0.0 main, bound | 47,744 B (17,792 B free) | not recorded for 1.0.0 | [hardware-log.md](hardware-log.md), 2026-12-02 |
+| `firmware/` main, bound, `5e977a9` (last code change before 1.0.0, which only added the version) | 47,712 B | 14,776 B, leaving 5,704 B for the main stack (3,656 B above the reserve) | commit message of `5e977a9` |
+| recovery image (dmk) | 33,304 B (32,232 B free) | not recorded | commit `aa7f271` (size audit, 2026-12-01) |
 
-| Change | Where | Saved (main) |
-|---|---|---|
-| Upstream savings: flash prefetch, scan tables in SRAM, computed mux address, one Vial consumer table, no FreeRTOS mutexes, TinyUSB endpoint table 7 | `patches/0014` | 432 B flash |
-| No actuation curve (`IKAROSU_TRIM`): nothing can switch it on, and its float math was the only user of libgcc's soft-float. The settings bytes still load and save unchanged | `patches/0015`, `ec_curve.c` | 5,404 B flash, 256 B RAM |
-| LTO, with the `.RamFunc` files (`classic_matrix.c`, `rapid_trigger.c`, `dip_switch.c`, `gpio.c`) left out: full LTO inlined flash helpers into the scanner (+848 B RAM) and moved `NVIC_SystemReset` out of line into flash | `scripts/build.sh`, `patches/0015` | ~4,500 B flash |
-| No scan-loop debug feed: nothing reads it, and a flag left in EEPROM only cost scan time | `patches/0015` | 384 B flash, 264 B RAM |
-| ChaCha20 as a quarter-round lane table instead of the unrolled macro (RFC 8439 vector and the tide tests unchanged) | `ikarosu_crypto.c` | 336 B flash |
-| `-nostartfiles`, an empty `__libc_init_array` (crt's only constructor was `frame_dummy`) | `scripts/build.sh`, `pfu_usb.c` | 248 B flash, 24 B RAM |
-| `-mlong-calls` on the scan files: no RAM→flash veneers | `patches/0015` | 152 B flash, 184 B RAM |
+The recovery figure predates the dmk pin bump of 2026-12-01 (`226c3fc8`, patches `0016` and `0017`); its size since
+then has not been recorded. `scripts/build.sh` prints no RAM budget line for the recovery image.
 
-Result: main 57,044 → **45,492 B** (20,044 B free), RAM about 760 B less; recovery 44,420 → 33,304 B.
-`-Oz` gave a byte-identical image (GCC 14.2.1) and is not used.
+## What keeps `firmware/` small
 
-**Guard:** `scripts/check_ramfunc.py` runs in every build. It lists the flash functions RAM-resident code reaches
-(veneers and long-call literals) and fails on any outside the set the build had before LTO (18 now): flash stalls
-while the data EEPROM is programmed, and the scanner must not start depending on it.
+- No heap and no C library: every task, queue and buffer is static (`configSUPPORT_DYNAMIC_ALLOCATION 0`), and
+  `platform/libc_min.c` supplies the five string functions used. Linked with `-nostartfiles -nodefaultlibs` and
+  libgcc only.
+- `-Os`, LTO, `-ffunction-sections -fdata-sections`, `--gc-sections`. Outside LTO: the RAM-resident code
+  (`platform/ramfunc.c`, `scan/scan_ram.c`), `platform/startup.c`, `platform/libc_min.c` and FreeRTOS's
+  `portasm.c`.
+- RAM-resident code is kept to the scan pass and two platform routines, and must not call flash
+  (`firmware/tools/check_ramcode.py`, empty allow-list `firmware/tools/ramcode_allow.txt`).
+- Main-only parts (Vial, keymap slots, settings writer, tide) are left out of the `recovery` variant by
+  `IKAROSU_VARIANT` in the module `module.cmake` files.
 
-## Candidates not done yet
+Static RAM by owner (from `core/app.h`, `core/FreeRTOSConfig.h`): task stacks 2,048 + 1,536 + 1,024 B and the idle
+task's 320 B; report queue 12 × 42 B; matrix queue 48 × 3 B. The 0xF0 chatter counters cost about 742 B
+(`firmware/QUESTIONS.md`, C4).
 
-Ranked by the 2026-11-28 review (read-only agents over the ELF and source):
+## What keeps the recovery image small
 
-- **dmk's VIA custom-value handler** (done since: removed from the main build with the presence chord,
-  [presence.md](presence.md)) (`hhkb_via_controls.c`, usevia.app menus that Vial can't show; nothing of
-  ikarosu's uses them): ~5.9 KB flash, ~410 B RAM; takes newlib's `snprintf`/`malloc` with it. Makes the
-  actuation curve (~5.4 KB with soft-float, 252 B RAM) and dmk's user calibration recording (~1.3 KB, 574 B RAM)
-  unreachable.
-- **Vial combos and macros**: shown and saved by vial.rocks but never executed (dmk's combo and macro code is
-  compiled out). Removing them changes the EEPROM slot layout (the keymap resets once).
-- **`ikarosu_diag` (0xF0) out of the main build** (done since: removed from every dmk-based build,
-  [presence.md](presence.md)): ~0.5 KB flash, 467 B RAM; `tools/calib.py` now needs `firmware/` with DIP SW5 ON.
-- **Stacks** (main 2 KiB, USB task 2 KiB, keyboard task 1.5 KiB): up to ~2 KiB RAM, only after measuring
-  high-water marks on the keyboard.
-- **From the 2026-12-01 audit, estimated, not done:** task stacks sized by call graph (worst case: USB task
-  944 B through tide's HMAC; up to ~2 KiB RAM, measure high-water marks first); dmk's calibration recording
-  (~1.3 KB, 574 B RAM); the Vial keymap as 16-bit codes (~552 B RAM, resets the keymap once); compile-time USB
-  descriptors (~283 B RAM); one shared TinyUSB HID control buffer (~300 B RAM); hook tables (~250 B flash).
+All in `patches/`, applied to the pinned dmk by `scripts/build.sh`; defines `IKAROSU_TRIM` (every dmk-based build).
+
+| Patch or file | What |
+|---|---|
+| `0011-ikarosu-trim.patch` | `debug_console_printf` compiled out (no debug-print strings); for the Vial builds, compact Vial storage and keymap saves without a RAM snapshot |
+| `0014-ikarosu-upstream-savings.patch` | what upstream dmk doesn't have of the savings ported from it: the JIS `populated[]` table in SRAM, TinyUSB endpoint table 7 ([upstream-sync.md](upstream-sync.md)) |
+| `0015-ikarosu-size-audit.patch` | no actuation curve (no soft-float), no scan-loop debug feed, `-mlong-calls` on the scan files, the `.RamFunc` files kept out of LTO |
+| `scripts/build.sh` | LTO and `-nostartfiles` (an empty `__libc_init_array` in `recovery/keyboard/modules/pfu/pfu_usb.c`) |
+
+Guard: `scripts/check_ramfunc.py` runs in every dmk-based build and fails if RAM-resident code reaches a flash
+function outside its allow-list of 18 names (each with its reason).
+
+## What is left
+
+`firmware/`:
+
+- **Task stacks** (4,608 B in all): size them from high-water marks measured on the keyboard under tide pairing,
+  Vial saves, profile switching and power-off. `INCLUDE_uxTaskGetStackHighWaterMark` is on, but nothing reads the
+  marks out yet, so no figure exists. Not needed while 3.6 KiB of RAM remain above the reserve.
+- Nothing else is planned: with about 17.8 KB of Bank 2 free there is no pressure.
+
+Recovery image: nothing planned (about half of Bank 2 is free). By policy it stays dmk-based unless a hardware
+cause, such as a new revision of the HHKB under the same SKU, would push it over the RAM or Bank 2 limit
+([stable.md](stable.md)). If that happens, the 2026-12-01 audit's measured and estimated savings are in
+[archived-docs/20261202/optimization.md](../archived-docs/20261202/optimization.md).
+
+## History
+
+Step-by-step savings on the dmk-based builds (60,732 B → 45,492 B for the old main build) are in
+[archived-docs/20261202/optimization.md](../archived-docs/20261202/optimization.md) and the
+[hardware log](hardware-log.md).

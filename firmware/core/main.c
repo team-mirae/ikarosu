@@ -1,5 +1,5 @@
 /*
- * main: platform init, LEDs, tasks, scheduler (docs/spec/tasks.md, "Startup order").
+ * main: platform init, LEDs, tasks, scheduler (archived-docs/20261202/spec/tasks.md, "Startup order").
  *
  * SPDX-License-Identifier: MIT
  */

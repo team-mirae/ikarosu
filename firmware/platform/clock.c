@@ -1,5 +1,5 @@
 /*
- * The USB-powered clock tree, exactly in docs/spec/platform.md order ("Clock tree", steps 1-17):
+ * The USB-powered clock tree, exactly in archived-docs/20261202/spec/platform.md order ("Clock tree", steps 1-17):
  * HSI16 -> PLL x4 /2 = 32 MHz SYSCLK, VOS range 1, flash latency 1 + prefetch, HSI48 trimmed by CRS from
  * USB SOF. Waits poll their flag without a timeout (platform.md open question 6, settled).
  *

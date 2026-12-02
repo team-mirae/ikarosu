@@ -1,5 +1,5 @@
 /*
- * Task and queue skeleton (docs/spec/tasks.md): static storage, creation order, stub task bodies.
+ * Task and queue skeleton (archived-docs/20261202/spec/tasks.md): static storage, creation order, stub task bodies.
  *
  * SPDX-License-Identifier: MIT
  */

@@ -5,8 +5,8 @@ flags), all 128 KB of flash (PFU's updater in Bank 1 and the application in Bank
 STM32's own ROM bootloader, which doesn't depend on any firmware on the keyboard. It works even when the
 application and the updater are both broken.
 
-Verified on a PD-KB820WS rev A8 (2026-11-27, two backups; [hardware-log.md](hardware-log.md)). Other revisions may
-have a different board.
+Done on a PD-KB820WS rev A8 (two backups, [hardware-log.md](hardware-log.md)). Other revisions may have a
+different board.
 
 > [!CAUTION]
 > This is for **reading only**. `scripts/backup.sh` only uploads from the chip (`dfu-util -U`). Never download to
@@ -71,25 +71,29 @@ dump.
    - The Bank 2 boot flag.
    - The read-protection level: `0xaa` is level 0, no protection. The tested unit is level 0.
 
-   The folder is made read-only afterwards. The ROM bootloader advertises 192 KB of flash, but the chip has
-   128 KB; the script reads only those.
+   The folder is made read-only afterwards. The script reads only the chip's 128 KB of flash.
 7. **Unplug, reassemble, plug in normally.** Without the bridge the keyboard boots its firmware as before. Nothing
    on it has changed.
 
 ## What's in the EEPROM
 
-Offsets in `eeprom-6k.bin` (add `0x08080000` for the chip address), as far as they're known. Stock A2.49 unless
-noted.
+Offsets in `eeprom-6k.bin` (add `0x08080000` for the chip address), as far as they're known. PFU's areas are as
+found with stock A2.49; ikarosu's are the ones its firmware uses (`firmware/keys/keymap_store.h`,
+`firmware/scan/settings_record.h`, `firmware/usb/pfu_channel.c`). The recovery image writes none of ikarosu's
+areas.
 
 | Offset | Contents |
 |---|---|
-| `0x0000 + m·0x100` | stored keymap of profile `m`: standard layer, Fn layer at `+0x80`, one byte per PFU position |
-| `0x0348`, `0x0360`, `0x0370` | update and boot flags: Bank 2 status, Bank 2 valid/boot enabled (`0x01`), CRC tag |
-| `0x0600`–`0x0FFF` | dmk/ikarosu only: two Vial keymap slots (stock leaves this zero) |
-| `0x1000` | factory calibration: per-key rest level (T0) |
-| `0x1100` | factory calibration: actuation point above rest (T1) |
-| `0x1310` | factory-table marker (`0xAAAA` = valid) |
-| `0x1330`, `0x1338` | updater and application version (e.g. B2.26, A2.49) |
-| `0x1500` | dmk/ikarosu only: dmk's settings record |
+| `0x0000 + m·0x100` | PFU: stored keymap of profile `m`: standard layer, Fn layer at `+0x80`, one byte per PFU position |
+| `0x0360` | PFU: Bank 2 boot flag (`0x01` = Bank 1 starts Bank 2); cleared by `E0` and SW6 |
+| `0x0370` | PFU: companion word, cleared by `E0` |
+| `0x0600`, `0x0AF0` | ikarosu: Vial keymap slots 0 and 1 (stock leaves this area zero) |
+| `0x1000`, `0x1100`, `0x1200` | PFU factory calibration: rest level (T0), actuation distance above rest (T1), unknown (T2) |
+| `0x1310` | PFU factory-table marker (`0xAAAA` = valid) |
+| `0x1330`, `0x1338` | PFU: updater and application version (e.g. B2.26, A2.49) |
+| `0x1350` | PFU: update request (`1` = Bank 1 starts in updater mode); set by `E0` |
+| `0x1500` | ikarosu: settings record |
+| `0x1700` | ikarosu: bada-tide pairing slots ([tide.md](tide.md)) |
 
-More on the calibration tables: [calibration.md](calibration.md).
+The full map, with sizes and who writes what: [archived spec eeprom.md](../archived-docs/20261202/spec/eeprom.md).
+The calibration tables: [archived calibration.md](../archived-docs/20261202/calibration.md).

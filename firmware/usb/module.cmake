@@ -21,7 +21,7 @@ if(_len GREATER 16)
   message(FATAL_ERROR "IKAROSU_UNIT_SERIAL is longer than 16 characters")
 endif()
 
-# USB identity override (usb.md 2, docs/usb-identity.md): all six or none. The official tool can't see such a
+# USB identity override (usb.md 2, archived-docs/20261202/usb-identity.md): all six or none. The official tool can't see such a
 # keyboard; the way back is SW6.
 set(IKAROSU_HID_VID "" CACHE STRING "USB identity override: idVendor (e.g. 0x1234); empty = stock")
 set(IKAROSU_HID_PID "" CACHE STRING "USB identity override: idProduct")

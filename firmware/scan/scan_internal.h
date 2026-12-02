@@ -1,7 +1,7 @@
 /*
  * EC scan module internals shared by its RAM-resident pass (scan_ram.c), the flash-resident ADC and timer
  * code (scan_hw.c), the pure logic (scan_logic.c), the task (scan_task.c) and the host tests.
- * docs/spec/ec-scan.md, calibration.md.
+ * archived-docs/20261202/spec/ec-scan.md, calibration.md.
  *
  * SPDX-License-Identifier: MIT
  */

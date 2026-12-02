@@ -1,5 +1,5 @@
 /*
- * The settings-record writer (docs/spec/eeprom.md "Save", main variant only): 500 ms after the last change, check
+ * The settings-record writer (archived-docs/20261202/spec/eeprom.md "Save", main variant only): 500 ms after the last change, check
  * that the stored record may be overwritten, build the image from a snapshot of the live settings, and write its
  * 84 words in order, skipping equal words, at least 1 ms apart, from the USB task (one written word per pass).
  * Any failure relocks (the word writer does) and marks the record changed again (retry 500 ms later).

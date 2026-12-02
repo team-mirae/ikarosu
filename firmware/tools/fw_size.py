@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the Bank 2 and RAM budget lines for a firmware build and fail if a limit is broken.
 
-Limits (docs/spec/platform.md): the image must fit Bank 2 (65,536 B; warning under 2,048 B free); RAM is
+Limits (archived-docs/20261202/spec/platform.md): the image must fit Bank 2 (65,536 B; warning under 2,048 B free); RAM is
 20 KiB and at least 2,048 B must remain above the end of .bss and .noinit for the main stack.
 """
 import os

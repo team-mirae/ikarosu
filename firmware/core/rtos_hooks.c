@@ -1,5 +1,5 @@
 /*
- * FreeRTOS application hooks (docs/spec/tasks.md, RTOS configuration).
+ * FreeRTOS application hooks (archived-docs/20261202/spec/tasks.md, RTOS configuration).
  *
  * SPDX-License-Identifier: MIT
  */

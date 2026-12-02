@@ -1,5 +1,5 @@
 /*
- * Hybrid state machines without hardware (docs/spec/hybrid.md 6, 8.4, 9.3, 10, 12). See hybrid_logic.h.
+ * Hybrid state machines without hardware (archived-docs/20261202/spec/hybrid.md 6, 8.4, 9.3, 10, 12). See hybrid_logic.h.
  *
  * SPDX-License-Identifier: MIT
  */

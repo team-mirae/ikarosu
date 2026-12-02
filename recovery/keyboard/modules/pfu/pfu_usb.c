@@ -130,7 +130,7 @@ static const char *const s_strings[] = {NULL, STR_MANUFACTURER, STR_PRODUCT, STR
 static uint16_t s_desc_str[32];
 
 /* Descriptors as served: stock, plus the build's additions.
- *   IKAROSU_HID_OVERRIDE (docs/usb-identity.md): other device IDs, keyboard country code and strings. The
+ *   IKAROSU_HID_OVERRIDE (archived-docs/20261202/usb-identity.md): other device IDs, keyboard country code and strings. The
  *     official tool can't see a keyboard with these IDs: the way back is SW6.
  *   VIAL (main build): a fourth HID interface for Vial/VIA (raw HID 0xFF60/0x61, 32 bytes, EP 0x85 IN /
  *     0x06 OUT) and the serial string "vial:f64c2b3c" Vial uses to find keyboards. The PFU IDs and the vendor

@@ -1,5 +1,5 @@
 /*
- * Vector table and reset sequence (docs/spec/platform.md, "Reset sequence" and "Vector table").
+ * Vector table and reset sequence (archived-docs/20261202/spec/platform.md, "Reset sequence" and "Vector table").
  * Compiled without LTO (the vector table, the weak handler aliases and the copy loops stay as written).
  *
  * SPDX-License-Identifier: MIT

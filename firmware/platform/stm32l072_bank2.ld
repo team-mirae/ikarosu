@@ -1,5 +1,5 @@
 /*
- * ikarosu firmware in Bank 2 of the STM32L072 (docs/spec/platform.md, "Memory map and section placement").
+ * ikarosu firmware in Bank 2 of the STM32L072 (archived-docs/20261202/spec/platform.md, "Memory map and section placement").
  * Bank 1 (0x08000000-0x0800FFFF) is PFU's updater and is never part of this image. Nothing goes into the
  * data EEPROM. No heap: every object is static.
  *

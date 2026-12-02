@@ -7,7 +7,7 @@ cache values into build/generated/ikarosu_unit.h (IKAROSU_UNIT_TYPE/REVISION/SER
 identity override when the unit file has one). The serial is never printed and never written outside the build
 directory.
 
-Optional USB identity override in the unit file (docs/usb-identity.md; all six fields or none):
+Optional USB identity override in the unit file (archived-docs/20261202/usb-identity.md; all six fields or none):
 
     "usb_identity_override": {"vid": "0x1209", "pid": "0x0001", "bcd": "0x0001", "country": 15,
                               "manufacturer": "...", "product": "..."}

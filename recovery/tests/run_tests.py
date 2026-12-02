@@ -160,7 +160,7 @@ def test_fixed_keymap(core, std):
 
 
 def test_keymap(std, fn):
-    print("[5] keymap against the keyboard and docs/keymap.md")
+    print("[5] keymap against the keyboard and archived-docs/20261202/keymap.md")
     ev = dict(captures())["20261117-015018-passthrough.jsonl"]
     real = {}
     for req, reps in pairs(ev):

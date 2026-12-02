@@ -1,5 +1,5 @@
 /*
- * Tasks, queues and the contracts between them (docs/spec/tasks.md). This is the interface the USB, key and
+ * Tasks, queues and the contracts between them (archived-docs/20261202/spec/tasks.md). This is the interface the USB, key and
  * scan modules build on: each module provides its task body (a strong definition replaces the weak stub in
  * core/tasks.c) and uses the queues and handles declared here.
  *

@@ -73,7 +73,7 @@ if [[ "$VARIANT" == main ]]; then
   echo "variant: main (NKRO, Vial, USB wake, Bluetooth keys, bada-tide)"
 fi
 
-# Non-default: present another USB identity (docs/usb-identity.md). Unset = stock PFU identity.
+# Non-default: present another USB identity (archived-docs/20261202/usb-identity.md). Unset = stock PFU identity.
 SUFFIX=""
 if [[ -n "${IKAROSU_UNIT:-}" ]]; then
   SUFFIX="-$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["serial"])' "$UNIT")"

@@ -1,7 +1,7 @@
 /*
  * Pure logic of the EC scan, compiled for the target (flash) and the host tests: fallback ranges, the
  * per-pass settings snapshot, scan rate and timer math, oversampling choice, publishing.
- * docs/spec/ec-scan.md, calibration.md.
+ * archived-docs/20261202/spec/ec-scan.md, calibration.md.
  *
  * SPDX-License-Identifier: MIT
  */

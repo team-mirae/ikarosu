@@ -1,6 +1,6 @@
 /*
  * USB descriptors (usb.md 4): stock PFU HHKB-Hybrid identity, plus the main build's Vial interface, serial string
- * and NKRO report item. Build option USB identity override (usb.md 2, docs/usb-identity.md): define
+ * and NKRO report item. Build option USB identity override (usb.md 2, archived-docs/20261202/usb-identity.md): define
  * IKAROSU_HID_OVERRIDE with IKAROSU_HID_VID, _PID, _BCD, _COUNTRY, _MANUFACTURER, _PRODUCT.
  *
  * SPDX-License-Identifier: MIT

@@ -1,5 +1,5 @@
 /*
- * Platform init in docs/spec/platform.md order, the pre-scheduler delay, and the flash-resident reset.
+ * Platform init in archived-docs/20261202/spec/platform.md order, the pre-scheduler delay, and the flash-resident reset.
  *
  * SPDX-License-Identifier: MIT
  */

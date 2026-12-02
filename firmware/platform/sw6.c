@@ -1,5 +1,5 @@
 /*
- * SW6 at boot (docs/spec/dip.md "SW6: recovery", platform.md "Platform init" step 2).
+ * SW6 at boot (archived-docs/20261202/spec/dip.md "SW6: recovery", platform.md "Platform init" step 2).
  *
  * The debounce is timed with SysTick counting the processor clock, whose frequency is read from the RCC
  * registers Bank 1 left (timing.c: hclk_from_rcc). That satisfies dip.md's requirement of a delay timed

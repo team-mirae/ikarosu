@@ -1,5 +1,5 @@
 /*
- * Hybrid hardware (docs/spec/hybrid.md 2, 3, 5.6, 9): pins, the SPI1 slave link and its interrupt, the attention
+ * Hybrid hardware (archived-docs/20261202/spec/hybrid.md 2, 3, 5.6, 9): pins, the SPI1 slave link and its interrupt, the attention
  * pulse, the power-source clock switch, the PC5/PC13 wake interrupts, and STOP mode with LPTIM1. Target only.
  *
  * SPDX-License-Identifier: MIT

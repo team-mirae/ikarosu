@@ -1,5 +1,5 @@
 /*
- * Factory actuation points (docs/calibration.md), read-only.
+ * Factory actuation points (archived-docs/20261202/calibration.md), read-only.
  *
  * Stock A2.49 decides a key with: pressed when reading > T, released when reading <= T - 50, where T comes
  * from the factory tables in EEPROM. On dmk's ADC scale we use T = rest + F1[k]:

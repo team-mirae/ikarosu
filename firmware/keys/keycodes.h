@@ -1,5 +1,5 @@
 /*
- * The stored 32-bit keycode form (docs/spec/keys.md section 4). In the main build this is also the EEPROM
+ * The stored 32-bit keycode form (archived-docs/20261202/spec/keys.md section 4). In the main build this is also the EEPROM
  * keymap-slot format (eeprom.md, "Keymap slots"), so these values are an external interface.
  *
  * SPDX-License-Identifier: MIT

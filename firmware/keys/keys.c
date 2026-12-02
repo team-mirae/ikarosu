@@ -1,5 +1,5 @@
 /*
- * Key processing (docs/spec/keys.md). Section numbers below are keys.md's.
+ * Key processing (archived-docs/20261202/spec/keys.md). Section numbers below are keys.md's.
  *
  * SPDX-License-Identifier: MIT
  */

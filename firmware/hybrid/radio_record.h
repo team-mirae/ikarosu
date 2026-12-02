@@ -1,5 +1,5 @@
 /*
- * The radio record (docs/spec/usb.md 7.5 sub 0x05, added 2026-12-01 after the first battery test): counters, the
+ * The radio record (archived-docs/20261202/spec/usb.md 7.5 sub 0x05, added 2026-12-01 after the first battery test): counters, the
  * link state at the latest event and the last 8 events of the radio link, kept in RAM that the startup code does
  * not clear (.noinit), so they survive a reset (not a power loss). A magic word and a CRC-16/CCITT-FALSE protect
  * it; a bad one at boot clears it. Written in both variants whatever DIP SW5 says; read out (sub 0x05) only with

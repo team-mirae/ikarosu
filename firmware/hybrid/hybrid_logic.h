@@ -1,5 +1,5 @@
 /*
- * Hybrid state machines that need no hardware (docs/spec/hybrid.md 6, 8, 10, 12): battery level and its 3-sample
+ * Hybrid state machines that need no hardware (archived-docs/20261202/spec/hybrid.md 6, 8, 10, 12): battery level and its 3-sample
  * report rule, the power button in the ON state, the button in OFF (soft-OFF in ms, STOP in LPTIM ticks), and the
  * LED overrides with their refresh period. Compiled on the host for the tests.
  *

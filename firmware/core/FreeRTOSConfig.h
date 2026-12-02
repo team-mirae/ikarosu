@@ -1,5 +1,5 @@
 /*
- * FreeRTOS configuration for ikarosu (docs/spec/tasks.md, "RTOS configuration"). Option names are
+ * FreeRTOS configuration for ikarosu (archived-docs/20261202/spec/tasks.md, "RTOS configuration"). Option names are
  * FreeRTOS's own interface. Port: FreeRTOS-Kernel portable/GCC/ARM_CM0 (upstream, unmodified).
  *
  * SPDX-License-Identifier: MIT

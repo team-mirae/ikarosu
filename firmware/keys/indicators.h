@@ -1,5 +1,5 @@
 /*
- * The two LEDs (docs/spec/indicators.md): the output rule as a pure function (host-tested), plus the refresh
+ * The two LEDs (archived-docs/20261202/spec/indicators.md): the output rule as a pure function (host-tested), plus the refresh
  * glue (keys/key_task.c) that gathers the inputs and drives PA8/PA9.
  *
  * SPDX-License-Identifier: MIT

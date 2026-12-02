@@ -3,7 +3,7 @@
  * -DPLATFORM_HOST_MODEL, once per variant.
  *
  *  - The radio link at the wire level against a simulated SPI master with the STM32 slave's transmit buffer and
- *    shift register (docs/spec/hybrid.md 15 vectors 1-19): framing, the reply marker, polls, follow-ups,
+ *    shift register (archived-docs/20261202/spec/hybrid.md 15 vectors 1-19): framing, the reply marker, polls, follow-ups,
  *    notifications, the queue and its overflow resync, discarded events, consumer map, attention back-off.
  *  - The pure state machines: battery levels and the 3-sample rule, the power button (ON), the OFF button in ms
  *    and LPTIM ticks (vectors 22-23), LED overrides and the refresh period (10).

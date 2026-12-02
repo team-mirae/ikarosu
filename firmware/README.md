@@ -70,7 +70,7 @@ cli/target/release/ikarosu check firmware/build/ikarosu-fw-main-PD-KB820WS-bound
 
 `IKAROSU_UNIT` names a unit file (relative to the repository root, gitignored `local/`): `type_number`,
 `revision`, `serial`, and optionally `usb_identity_override` (`vid`, `pid`, `bcd`, `country`, `manufacturer`,
-`product`, all or none; docs/usb-identity.md). `tools/unit_identity.py` reads it on the host and writes a CMake
+`product`, all or none; archived-docs/20261202/usb-identity.md). `tools/unit_identity.py` reads it on the host and writes a CMake
 initial cache into `firmware/build/`; `usb/module.cmake` turns that into `build/generated/ikarosu_unit.h` (PFU
 `0x02` reply and the manifest). The serial stays in `firmware/build/` (gitignored): it is never printed and never
 part of a file name. Other fields of the unit file (`stable_only`, the scan's `usb` block) are ignored.
@@ -227,7 +227,7 @@ Manual for the core registers and the BL encoding, and the FreeRTOS-Kernel V11.3
 handler names and weak functions). No ST or CMSIS header or SVD file was used; the register header is
 hand-written. FreeRTOS and TinyUSB are credited in CREDITS.md.
 
-Hybrid module: written from docs/spec/hybrid.md (with eeprom.md, ec-scan.md, platform.md, tasks.md, keys.md,
+Hybrid module: written from archived-docs/20261202/spec/hybrid.md (with eeprom.md, ec-scan.md, platform.md, tasks.md, keys.md,
 indicators.md), this tree's own code, `cli/src/hfb.rs` and docs/cli.md, stable.md, CAUTION.md and the hardware log
 for the container, RM0376 and the ARMv6-M ARM. The radio-link protocol was worked out by l3tnun (hhkb_hybrid, MIT)
 and adapted by dmk; both are credited in CREDITS.md. The packer was written from the CLI's container checks, not

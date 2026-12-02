@@ -4,7 +4,7 @@
 1. C tests on the host compiler with a register model (tests/host_platform_test.c): SW6 debounce timing and
    vectors, HCLK from RCC, the clock-tree register sequence, the SW6 recovery path and page erase.
 2. Checks on the built image (run firmware/build.sh first): vector table layout, the packer's acceptance
-   rule, the identity string, section placement against docs/spec/platform.md's memory map, the RAM-code rule.
+   rule, the identity string, section placement against archived-docs/20261202/spec/platform.md's memory map, the RAM-code rule.
 3. Hybrid host tests (tests/host_hybrid_test.c, both variants) and hybrid image checks.
    The RTOS tick across core-clock changes (tests/host_tick_test.c): the real FreeRTOSConfig.h and the FreeRTOS
    port's tick code against a SysTick/RCC model, through hyb_clock_switch and hyb_stop.

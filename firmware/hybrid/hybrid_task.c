@@ -1,5 +1,5 @@
 /*
- * The hybrid module's task side (docs/spec/hybrid.md 3-12): the scan-task hooks (power service, clock switch,
+ * The hybrid module's task side (archived-docs/20261202/spec/hybrid.md 3-12): the scan-task hooks (power service, clock switch,
  * button, critical battery, sleep, power-off, soft-OFF, STOP), the link service, output selection and the
  * Bluetooth keys (keys/output.h), the LED overrides, and the settings-record save (main variant).
  *

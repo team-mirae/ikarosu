@@ -1,6 +1,6 @@
 /*
  * The scan task, its TIM2 scan clock and the publishing of row changes to the key task.
- * docs/spec/ec-scan.md ("Scheduling", "Publishing", "USB power saving", "ADC states"), tasks.md "Scan task
+ * archived-docs/20261202/spec/ec-scan.md ("Scheduling", "Publishing", "USB power saving", "ADC states"), tasks.md "Scan task
  * loop". FreeRTOS-dependent: not part of the host tests (the logic it uses is, in scan_logic.c).
  *
  * SPDX-License-Identifier: MIT

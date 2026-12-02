@@ -172,7 +172,7 @@
 #define LED_PINS { A8, A9 }
 // HHKB module owns both LED outputs.
 
-/* ikarosu recovery: fixed keymap, generated from docs/keymap.md. */
+/* ikarosu recovery: fixed keymap, generated from archived-docs/20261202/keymap.md. */
 #include "keymap_generated.h"
 
 #endif // CONFIG_H

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RAM-code rule (docs/spec/platform.md, "RAM-resident code"): code copied to SRAM may call flash code only
+"""RAM-code rule (archived-docs/20261202/spec/platform.md, "RAM-resident code"): code copied to SRAM may call flash code only
 through an allow-list (tools/ramcode_allow.txt; empty today).
 
 Checks every function placed in SRAM (FUNC symbols inside .data): each Thumb BL must land in RAM code, and

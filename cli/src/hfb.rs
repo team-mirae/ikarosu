@@ -175,7 +175,7 @@ pub fn check(h: &[u8], official: Option<&[u8]>) -> Checked {
     match &kind {
         Kind::Ikarosu(m) if m.identity_override => warnings.push(format!(
             "this build presents another USB identity ({:04x}:{:04x}, country {}). The official HHKB Keymap Tool \
-won't see the keyboard; the way back is SW6 (docs/usb-identity.md)",
+won't see the keyboard; the way back is SW6 (archived-docs/20261202/usb-identity.md)",
             m.vid, m.pid, m.country
         )),
         _ => {}

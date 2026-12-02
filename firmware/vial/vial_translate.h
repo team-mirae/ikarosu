@@ -1,5 +1,5 @@
 /*
- * VIA keycode <-> stored keycode translation (docs/spec/vial.md 5). Part of the EEPROM format: checked against
+ * VIA keycode <-> stored keycode translation (archived-docs/20261202/spec/vial.md 5). Part of the EEPROM format: checked against
  * vial.md 5.4's whole-table SHA-256 hashes by firmware/tests.
  *
  * SPDX-License-Identifier: MIT

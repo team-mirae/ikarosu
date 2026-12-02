@@ -2,7 +2,7 @@
 """Read calibration data from a keyboard running an ikarosu build with diagnostics (command 0xF0). Read-only.
 
 Needs DIP SW5 ON: with SW5 OFF the clean-room firmware (firmware/) answers 0xF0 like stock (unknown command), and
-this tool reports "no reply" (docs/spec/usb.md 7.5, dip.md). It never prints a keyboard's serial: name the keyboard
+this tool reports "no reply" (archived-docs/20261202/spec/usb.md 7.5, dip.md). It never prints a keyboard's serial: name the keyboard
 with --unit <unit file> (the serial is read from the file, e.g. local/test-keyboard.json) or --target <serial>.
 
     uv run --no-project --with 'hidapi==0.14.0.post4' python tools/calib.py --unit local/test-keyboard.json eeprom
@@ -11,7 +11,7 @@ with --unit <unit file> (the serial is read from the file, e.g. local/test-keybo
 `eeprom` prints the factory tables at 0x08081000 / 0x08081100 / 0x08081200 (128 s16 each, index col*8+row)
 and the words at 0x08081300-0x0808133F. `thresholds` prints each key's power-up rest level and factory actuation point in use.
 `readings` prints dmk's last/min/max reading per key since boot
-(or since --reset). Keys are labelled with the JIS legend (docs/dmk-jis-report.md).
+(or since --reset). Keys are labelled with the JIS legend (archived-docs/20261202/dmk-jis-report.md).
 Newer firmware (firmware/, 2026-12-01) also answers: `learned` (kinds 5, 6, 3, 7: learned rest, rest samples
 counted, threshold, logical-state changes) and `timing` (sub 0x04: op-amp warm-up, pass duration, op-amp off time
 in 4 MHz ticks, error counts, passes).

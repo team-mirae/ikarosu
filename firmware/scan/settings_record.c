@@ -1,5 +1,5 @@
 /*
- * Settings record: CRC, load rules, defaults, image builder (docs/spec/eeprom.md, calibration.md).
+ * Settings record: CRC, load rules, defaults, image builder (archived-docs/20261202/spec/eeprom.md, calibration.md).
  * Pure logic plus one EEPROM read; compiled for the target and for the host tests.
  *
  * SPDX-License-Identifier: MIT

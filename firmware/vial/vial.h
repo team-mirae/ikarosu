@@ -1,5 +1,5 @@
 /*
- * Vial/VIA channel (main build; docs/spec/vial.md): the unlock gate and every command.
+ * Vial/VIA channel (main build; archived-docs/20261202/spec/vial.md): the unlock gate and every command.
  *
  * SPDX-License-Identifier: MIT
  */

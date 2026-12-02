@@ -1,5 +1,5 @@
 /*
- * ikarosu platform layer: what runs before the scheduler (docs/spec/platform.md) and the platform services
+ * ikarosu platform layer: what runs before the scheduler (archived-docs/20261202/spec/platform.md) and the platform services
  * other modules call (resets, NVIC priorities, EEPROM byte write, core-clock value).
  *
  * SPDX-License-Identifier: MIT

@@ -1,5 +1,5 @@
 /*
- * The radio link at the wire level (docs/spec/hybrid.md 5): the SPI byte protocol with the nRF52832 module (the
+ * The radio link at the wire level (archived-docs/20261202/spec/hybrid.md 5): the SPI byte protocol with the nRF52832 module (the
  * radio is the SPI master), the 8-byte input packets and their queue, notifications, control requests, the
  * battery report and the attention back-off. Pure logic, compiled on the host for the tests (HYBRID_HOST); the
  * SPI1 interrupt glue is in hybrid_hw.c.

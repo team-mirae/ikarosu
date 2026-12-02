@@ -1,5 +1,5 @@
 # hybrid/: power source and clock switch, the radio link (SPI1 slave), Bluetooth profiles and output selection,
-# battery, power button, sleep/OFF/STOP, LED overrides (docs/spec/hybrid.md); the settings-record writer (main,
+# battery, power button, sleep/OFF/STOP, LED overrides (archived-docs/20261202/spec/hybrid.md); the settings-record writer (main,
 # eeprom.md "Save"); the radio record (usb.md 7.5 sub 0x05). Included by firmware/CMakeLists.txt.
 set(_H ${CMAKE_CURRENT_LIST_DIR})
 list(APPEND MODULE_SRC

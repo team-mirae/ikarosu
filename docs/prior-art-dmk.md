@@ -1,37 +1,42 @@
 # Prior art: aroum/dmk
 
-<https://github.com/aroum/dmk> (MIT, Hybrid protocol module MIT © l3tnun). It is FreeRTOS keyboard firmware that
-already runs on the **stock STM32L072 of HHKB Classic and Hybrid**, in Bank 2, keeping PFU's Bank 1 updater.
-The ANSI Hybrid is hardware-verified. **The JIS Hybrid (our PD-KB820WS) builds (`HHKB_JIS`) but is untested on
-hardware.** Read 2026-11-26. Its HHKB docs are in `keyboards/hhkb/docs/en/`.
+[dmk](https://github.com/aroum/dmk) (MIT; its Hybrid protocol code MIT © l3tnun) is FreeRTOS keyboard firmware
+that runs on the stock STM32L072 of the HHKB Classic and Hybrid, in Bank 2, next to PFU's updater in Bank 1. It
+showed that custom firmware on this keyboard was possible, and it is still the base of ikarosu's recovery image
+([recovery-image.md](recovery-image.md)). The official firmware from 1.0.0 on (`firmware/`) is clean-room code,
+written from behaviour specs ([archived-docs/20261202/spec/](../archived-docs/20261202/spec/README.md)), not from
+dmk's source. Credits: [CREDITS_RECOVERY.md](../CREDITS_RECOVERY.md).
 
-## What it settles for us
+## What dmk established that ikarosu relies on
 
-| Our open question | dmk's answer (theirs, mostly from ANSI hardware) |
+Both firmwares and the CLI depend on these. All but the nRF rejection (dmk's finding, not tried here) have been
+confirmed on the test keyboard, a JIS Hybrid (PD-KB820WS rev A8; [hardware-log.md](hardware-log.md)).
+
+| Fact | Where ikarosu uses it |
 |---|---|
-| Who receives `E1`–`E3` | **Bank 1** (the PFU updater, `0x08000000`–`0x0800FFFF`). On Hybrid it also forwards the nRF section to the nRF52832 over SPI. |
-| What Bank 1 checks | The nRF checks its section (header, CRC16, MD5). If the nRF rejects it, **Bank 1 also refuses** to mark Bank 2 bootable. So an installable Hybrid `.hfb` must carry the **genuine nRF section** from the official update; dmk patches only the STM32 part locally. |
-| Bank 2 boot flag | EEPROM byte `0x08080360` = `0x01` means Bank 2 is valid/bootable (Hybrid). Classic uses `0x08080348` and `0x08080370`. |
-| Returning to stock | "SW6 recovery": the app, started with DIP SW6 ON, erases Bank 2's first 128-byte page (the vector table) and resets. Bank 1 then can't boot Bank 2, stays in updater mode, and the official Keymap Tool installs the stock `.hfb`. Verified on hardware. |
-| EEPROM layout | `0x08080000`–`0x080817FF`. Factory EC thresholds at `0x08081000`–`0x080813FF` (board-specific, never copy between boards). dmk's own data from `0x08081500`. |
-| ROM DFU | Short the right-hand pads of **R6 and R85** while plugging in USB, which pulls BOOT0 high and gives `0483:df11`. Dump commands are in their `backup-restore.md`. |
-| SWD | 5 pads by "CN3" (`GND NRST VCC` / `SWCLK SWDIO`) on the Classic. Not yet located on our board. Our CN3 is the FPC connector, so check whether the pads are there. |
-| Key scanning | EC matrix driver (`keyboards/hhkb/modules/ec/`), with factory thresholds read from EEPROM. |
+| PFU's updater in Bank 1 (`0x08000000`–`0x0800FFFF`) receives `E1`–`E3`; the application only hands over on `E0` | `E0` handlers (`recovery/keyboard/modules/pfu/`, `firmware/usb/`), `cli/src/device.rs` |
+| A Hybrid `.hfb` must carry PFU's genuine nRF section: if the radio rejects its part, Bank 1 won't mark Bank 2 bootable | the recovery image is packed over the official A2.49 file with dmk's `tools/hhkb/patch_hybrid_hfb.py`; `firmware/tools/pack_hfb.py` does the same for the main firmware. The official file stays in `vendor/`, never in git |
+| EEPROM `0x08080360` is the Hybrid's Bank 2 boot flag | SW6 and `E0` in both firmwares |
+| SW6 recovery: with DIP SW6 ON at power-up the application erases Bank 2's vector page and resets, so Bank 1 stays in the updater | dmk's `dip_switch` module in the recovery image; `firmware/platform/sw6.c` |
+| Factory EC calibration tables in EEPROM from `0x08081000`; they are per unit and must never be copied between boards | read-only, `recovery/keyboard/modules/pfu/ikarosu_calib.c` and `firmware/scan/` |
+| ROM DFU by pulling BOOT0 high through R6/R85 at power-up (`0483:df11`) | [rom-dfu-backup.md](rom-dfu-backup.md), `scripts/backup.sh` |
+| The EC matrix scanner and the JIS matrix layout | recovery image (dmk's `ec` module, `recovery/keyboard/config.h`); the clean-room scanner was specified from the reference build |
 
 ## Where our board differs from dmk's docs
 
-- MCU: dmk says **STM32L072CZY6** (192 KB). Ours reads **STM32L072RBT6** (LQFP64, 128 KB), so there is no "Bank 3".
-- Radio: dmk says Taiyo Yuden EYSHCNZWZ. Ours is a **Kaga FEI EC2832**. Both are nRF52832.
-- JIS Hybrid matrix and EEPROM threshold layout are unverified in dmk. Our photos and hardware could close that gap
-  (they ask for exactly this in `models.md`).
+- **MCU:** dmk's docs say STM32L072CZY6 (192 KB flash). Ours is marked STM32L072RBT6 (LQFP64, 128 KB), so there is
+  no Bank 3. `scripts/backup.sh` reads 128 KB; dmk's and our linker scripts give Bank 2 64 KiB.
+- **Radio module:** dmk's docs say Taiyo Yuden; ours is a Kaga FEI EC2832. Both are nRF52832.
+- **USB identity:** dmk's own builds enumerate as `cafe:4014`, which the official HHKB Keymap Tool can't see.
+  ikarosu's builds keep PFU's `04fe:0022` and vendor channel, so the official tool and `ikarosu flash` can install
+  over them; `ikarosu list` and `flash` also find a dmk Hybrid image at `cafe:4014` that keeps the PFU channel
+  (team-mirae/dmk's `HHKB_PFU_CHANNEL`).
 
-## Consequences for goal 1 (recovery image)
+The board markings come from photos of the test keyboard
+([archived dmk-jis-report.md](../archived-docs/20261202/dmk-jis-report.md)), not from code.
 
-- Our approach still holds: the image keeps the PFU USB identity and protocol, so the official tool sees it, reads
-  an old version and accepts the official `.hfb` the user loads by hand. dmk's image instead changes the USB identity, which is why the tool can't see it.
-- On `E0`, the simplest correct handoff is dmk's verified SW6 mechanism: invalidate Bank 2 and reset into Bank 1.
-  Whether the stock app does the same, or hands off without erasing, is the narrowed Q2.
-- Installing our image through the tool needs a `.hfb` = official A2.49 nRF section + our STM32 section (dmk's
-  `patch_hybrid_hfb.py` / HTML patcher show the layout). The official file stays in `vendor/`, never in git.
-- The keymap module and EC driver are references for the typing part. Taking code is fine under MIT if the
-  copyright notices are kept. If we vendor anything, keep it in a separate directory with its LICENSE.
+## History
+
+The first reading of dmk (2026-11-26) and the questions it settled are in
+[archived-docs/20261202/prior-art-dmk.md](../archived-docs/20261202/prior-art-dmk.md); the report we prepared for
+dmk's JIS support is [archived-docs/20261202/dmk-jis-report.md](../archived-docs/20261202/dmk-jis-report.md).

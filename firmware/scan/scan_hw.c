@@ -1,7 +1,7 @@
 /*
  * Flash-resident hardware side of the EC scan: pins, ADC initialisation and states, the start and end of a
  * pass, the bounded ADC waits and their recovery, and the power-source switch hooks for the hybrid module.
- * docs/spec/ec-scan.md ("Initialisation", "Start of pass", "End of pass", "ADC states").
+ * archived-docs/20261202/spec/ec-scan.md ("Initialisation", "Start of pass", "End of pass", "ADC states").
  *
  * Runs in the scan task (and once before the scheduler from platform_matrix_hw_init). Compiled for the host
  * tests too, against the register model.

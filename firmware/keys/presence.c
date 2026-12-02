@@ -27,7 +27,7 @@ __attribute__((weak)) int presence_grant_hook(presence_kind_t kind, uint32_t now
     return 0;
 }
 
-/* DIP SW1 ON (docs/spec/dip.md "SW1-SW5", docs/presence.md "Bypass switch"): read at each request; 1 = ON. The
+/* DIP SW1 ON (archived-docs/20261202/spec/dip.md "SW1-SW5", docs/presence.md "Bypass switch"): read at each request; 1 = ON. The
  * target glue (keys/key_task.c) reads PA3; weak default 0 (no switch: the chord as before). */
 __attribute__((weak)) int presence_bypass_switch(void) {
     return 0;

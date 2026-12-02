@@ -1,5 +1,5 @@
 /*
- * The EEPROM settings record at 0x08081500 (docs/spec/eeprom.md "Settings record", calibration.md "Settings
+ * The EEPROM settings record at 0x08081500 (archived-docs/20261202/spec/eeprom.md "Settings record", calibration.md "Settings
  * record"): layout, CRC-16/CCITT-FALSE, the load rules with their defaults, and the pure pieces of the save
  * (writable check, building the 336-byte image). Shared by the scan, keys and hybrid modules.
  *

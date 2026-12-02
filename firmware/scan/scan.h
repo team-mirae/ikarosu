@@ -1,6 +1,6 @@
 /*
  * EC scan module: public interface for the other modules (hybrid, USB, keys).
- * docs/spec/ec-scan.md, calibration.md, tasks.md "Scan task loop"; hybrid.md for the power hooks.
+ * archived-docs/20261202/spec/ec-scan.md, calibration.md, tasks.md "Scan task loop"; hybrid.md for the power hooks.
  *
  * The module provides scan_task (core/app.h), platform_matrix_hw_init (platform.h), TIM2_IRQHandler, and
  * loads the settings record (settings_record.h) at boot.

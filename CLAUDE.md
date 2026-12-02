@@ -27,7 +27,7 @@ stock and the pitfalls already hit on real hardware. Tested on macOS only.
 
 | Path | What |
 |---|---|
-| `firmware/` | the main firmware (clean room; [firmware/README.md](firmware/README.md)), specs in `docs/spec/`; `firmware/build.sh`, `firmware/tests/run_tests.py` |
+| `firmware/` | the main firmware (clean room; [firmware/README.md](firmware/README.md)), overview in [docs/spec/README.md](docs/spec/README.md), detailed specs archived in `archived-docs/20261202/spec/`; `firmware/build.sh`, `firmware/tests/run_tests.py` |
 | `third_party/dmk` | dmk submodule (pinned; recovery image only); never edited in place |
 | `patches/` | our changes to dmk, applied at build time (`0007` = no automatic sleep, `0011` = size trim, etc.) |
 | `recovery/keyboard/` | our modules: PFU vendor channel, calibration, presence chord, tide v2 (crypto), ANSI mode, Vial gate, USB identity |
@@ -37,7 +37,8 @@ stock and the pitfalls already hit on real hardware. Tested on macOS only.
 | `cli/` | `ikarosu` CLI: `list`, `build` (main from `firmware/`, recovery from dmk), `flash`, `remap`, `reset-keymap` ([docs/cli.md](docs/cli.md)) |
 | `tools/` | Python helpers (`kbid.py`, `tide.py` for tide v2, …) |
 | `tide/ikarosu.json` | bada-tide translator for this firmware ([docs/tide.md](docs/tide.md)) |
-| `docs/` | design notes, hardware log, calibration, USB identity, ANSI mode, stable builds |
+| `docs/` | current docs only (those linked from root files) plus the hardware log; older docs are in `archived-docs/` |
+| `archived-docs/20261202/` | snapshot of `docs/` on 2026-12-02, each text file under a fixed `ARCHIVED CAUTION` header line |
 | `docs/optimization.md` | flash/RAM savings done and the ranked candidates left |
 | `docs/upstream-sync.md` | upstream dmk fixes we ported or departed from (read before bumping the dmk pin) |
 
@@ -50,6 +51,11 @@ IKAROSU_UNIT=local/<unit>.json firmware/build.sh               # main firmware, 
 ```
 
 Releases: bump `firmware/VERSION`, commit, tag `v<version>`; the PFU keymap tool's splash shows the version.
+
+Build policy (2026-12-02, [docs/stable.md](docs/stable.md)): official builds, 1.0.0 on, are the clean-room `firmware/` only;
+the dmk-based feature build is not official. The recovery image stays dmk-based unless a hardware cause (e.g. a new
+revision of the HHKB under the same SKU) would push it over the RAM or ROM limit. Host-side support for dmk-based
+builds (remap app, CLI, tools) continues unless it causes a critical security issue.
 
 Bank 2 is 64 KiB and RAM 20 KiB (2 KiB stack reserve): check the `Bank 2:` budget line of every build and
 [docs/optimization.md](docs/optimization.md) before adding features. ikarosu is HHKB Professional HYBRID only.

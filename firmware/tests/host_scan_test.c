@@ -4,7 +4,7 @@
  * BSRR/BRR into ODR, a 4 MHz TIM2 counter (one tick per step), and an ADC (enable, disable, calibration,
  * conversions that return a per-cell reading chosen by the test, fault injection).
  *
- * Covers the test vectors of docs/spec/ec-scan.md (tables, scan order, multiplexer writes, timer compare,
+ * Covers the test vectors of archived-docs/20261202/spec/ec-scan.md (tables, scan order, multiplexer writes, timer compare,
  * divider, publishing, invalid samples, oversampling, timing minimums, interrupt masking, ADC timeouts and
  * the 3-strike rule), calibration.md (factory rule, rest learning, classic fallback, no rapid trigger) and
  * eeprom.md (record CRC, load rules, the built records, writable check).

@@ -1,5 +1,5 @@
 /*
- * RAM-resident part of the EC scan (docs/spec/ec-scan.md "One scan pass", "State and lifetime";
+ * RAM-resident part of the EC scan (archived-docs/20261202/spec/ec-scan.md "One scan pass", "State and lifetime";
  * calibration.md "Decision order"). Placed in .RamFunc and compiled without LTO, so the scan keeps its timing
  * while flash fetches stall during data-EEPROM programming. Nothing here calls flash code: no library calls,
  * no division, only register and RAM accesses (tools/check_ramcode.py checks it). Since 2026-12-01 the op-amp

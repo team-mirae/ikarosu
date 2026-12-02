@@ -14,7 +14,7 @@ version bytes and the two CRCs differ. The version is stamped A2.50 ("0A 02 05 0
 dmk-based packer did (docs/hardware-log.md 2026-11-27): a version above A2.49 lets PFU's own tool install the file
 on a stock keyboard. `ikarosu flash` doesn't look at it.
 
-Bank 2 is padded to 64 KiB with 0xFF. The image must pass the packer acceptance rule (docs/spec/platform.md "The
+Bank 2 is padded to 64 KiB with 0xFF. The image must pass the packer acceptance rule (archived-docs/20261202/spec/platform.md "The
 boot chain"): initial SP in (0x20000000, 0x20005000] and 8-aligned; reset vector Thumb, inside the image, at or
 above 0x08010008.
 

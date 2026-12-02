@@ -1,5 +1,5 @@
 /*
- * Hybrid hardware (docs/spec/hybrid.md 2, 3, 5, 9). See hybrid_hw.h. Registers from RM0376.
+ * Hybrid hardware (archived-docs/20261202/spec/hybrid.md 2, 3, 5, 9). See hybrid_hw.h. Registers from RM0376.
  *
  * SPDX-License-Identifier: MIT
  */

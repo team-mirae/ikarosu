@@ -1,5 +1,5 @@
 /*
- * The radio link (docs/spec/hybrid.md 5). See hybrid_link.h. The protocol was worked out by l3tnun (hhkb_hybrid,
+ * The radio link (archived-docs/20261202/spec/hybrid.md 5). See hybrid_link.h. The protocol was worked out by l3tnun (hhkb_hybrid,
  * MIT) and adapted by dmk (credited in CREDITS.md); this file is written from the behaviour spec only.
  *
  * SPDX-License-Identifier: MIT

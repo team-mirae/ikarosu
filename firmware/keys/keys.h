@@ -1,5 +1,5 @@
 /*
- * Key processing (docs/spec/keys.md): row events -> key edges -> layers, keycodes, keyboard state, consumer
+ * Key processing (archived-docs/20261202/spec/keys.md): row events -> key edges -> layers, keycodes, keyboard state, consumer
  * usages and actions. Pure logic, run by the key task (keys/key_task.c) and compiled on the host for the tests.
  *
  * SPDX-License-Identifier: MIT

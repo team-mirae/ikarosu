@@ -1,6 +1,6 @@
 # Hardware log (test keyboard only)
 
-Unit: see [test-keyboard.md](test-keyboard.md). USB only, batteries out, DIP SW1+SW5 ON, SW6 OFF.
+Unit: see [test-keyboard.md](../archived-docs/20261202/test-keyboard.md). USB only, batteries out, DIP SW1+SW5 ON, SW6 OFF.
 
 ## 2026-11-27: first install of the recovery image
 
