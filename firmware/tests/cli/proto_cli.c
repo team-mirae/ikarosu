@@ -13,7 +13,7 @@ int main(void) {
     const char *t = getenv("IKAROSU_TYPE"), *r = getenv("IKAROSU_REV"), *s = getenv("IKAROSU_SERIAL");
     const pfu_identity_t id = {
         .type_number = t ? t : "PD-KB820BS", .revision = r ? r : "A7", .serial = s ? s : "",
-        .app_version = {0x0A, 0x02, 0x00, 0x00}, .boot_version = {0x0B, 0x02, 0x02, 0x06},
+        .version = "1.0.0-abc1234", .app_version = {0x0A, 0x02, 0x00, 0x00}, .boot_version = {0x0B, 0x02, 0x02, 0x06},
         .keyboard_mode = 0x01, .sleep_setting = 0x3C,
     };
     char line[512];

@@ -293,7 +293,7 @@ def test_pfu(tmp):
     u = lambda t: [0x00 if c == "_" else 0x63 if c == "." else 0x62 if c == "0" else
                    0x59 + int(c) - 1 if c.isdigit() else 0x04 + ord(c) - 97 for c in t]
     want = bytearray(128)
-    for first, text in ((68, "a2.00"), (53, "ikarosu"), (39, ".teammirae"), (19, ".com")):
+    for first, text in ((68, "1.0.0"), (53, "ikarosu"), (39, ".teammirae"), (19, ".com")):
         for i, v in enumerate(u(text)):
             want[first - i] = v
     _, reps = core.req("aaaa8700020100")

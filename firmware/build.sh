@@ -28,11 +28,14 @@ VARIANT="${IKAROSU_VARIANT:-main}"
 UNIT="${IKAROSU_UNIT:-}"
 OFFICIAL="$ROOT/vendor/HHKB820_FW_JP_A249.hfb"
 
-# Identity version (platform.md, Image identity): commit date and short hash, or yy.mm.dd-dev.
-if VERSION="$(git -C "$FW" log -1 --format=%cd --date=format:%y.%m.%d 2>/dev/null)-$(git -C "$FW" rev-parse --short=7 HEAD 2>/dev/null)"; then
-  :
+# Version (platform.md, Image identity): firmware/VERSION (semantic version, bumped by hand per release), then the
+# commit: 1.0.0-abc1234, or 1.0.0-dev outside git. The PFU keymap tool's splash shows the part before the '-'.
+SEMVER="$(tr -d ' \n' < "$FW/VERSION")"
+[[ "$SEMVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "firmware/VERSION must be x.y.z, not '$SEMVER'" >&2; exit 1; }
+if HASH="$(git -C "$FW" rev-parse --short=7 HEAD 2>/dev/null)"; then
+  VERSION="$SEMVER-$HASH"
 else
-  VERSION="$(date +%y.%m.%d)-dev"
+  VERSION="$SEMVER-dev"
 fi
 VERSION="${IKAROSU_VERSION:-$VERSION}"
 

@@ -72,7 +72,7 @@ pub fn find_manifest(stm32: &[u8]) -> Option<Manifest> {
     })
 }
 
-/// The ikarosu commit (short hash) stamped into the image: `IKAROSU|<model>|<yy.mm.dd>-<hash>|END` (firmware/),
+/// The ikarosu commit (short hash) stamped into the image: `IKAROSU|<model>|<x.y.z>-<hash>|END` (firmware/),
 /// or `DMKHHKB1|…` in dmk-based images (older images). None when the stamp has no hash
 /// (a tag, or `<date>-dev`).
 #[allow(dead_code)] // kept for reading build stamps; no caller since the stable-build check was dropped

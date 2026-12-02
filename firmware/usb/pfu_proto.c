@@ -36,16 +36,15 @@ static void put_row(uint8_t km[128], int first, const char *s) {
 
 /* What GetKeymap reports for every profile and layer: a notice, not a keymap (keymaps are edited with ikarosu's
  * remap tool or Vial).
- *   number row from 1:   the version, e.g. "a2.00"
+ *   number row from 1:   ikarosu's version up to the first '-' (at most 13 keys), e.g. "1.0.0"
  *   Q row from Q:        "ikarosu"
  *   A row from A:        ".teammirae"
  *   , . / ろ:            ".com"
  * PFU positions (69 = Esc ... 1 = Right): 1 = 68, Q = 53, A = 39, ろ = 16. Digits and '.' are keypad keys; the
  * '_' and every other key are 0x00 (blank). */
-void pfu_banner(const uint8_t app_version[4], uint8_t km[128]) {
-    static const char hex[] = "0123456789abcdef";
-    char ver[6] = {hex[app_version[0] & 15], hex[app_version[1] & 15], '.', hex[app_version[2] & 15],
-                   hex[app_version[3] & 15], 0};
+void pfu_banner(const char *version, uint8_t km[128]) {
+    char ver[14] = {0};
+    for (int i = 0; version && version[i] && version[i] != '-' && i < 13; i++) ver[i] = version[i];
     memset(km, 0, 128);
     put_row(km, 68, ver);
     put_row(km, 53, "ikarosu");
@@ -100,7 +99,7 @@ int pfu_handle_report(const pfu_identity_t *id, uint8_t dipsw, const uint8_t *re
 
     case 0x87: { /* GetKeymap: AA AA 87 00 02 <mode> <fn> -> 3 chunks of 58 + 58 + 12 bytes; the banner for all */
         uint8_t km[128];
-        pfu_banner(id->app_version, km);
+        pfu_banner(id->version, km);
         static const struct { uint8_t marker, off, len; } parts[3] = {{0x41, 0, 58}, {0x82, 58, 58}, {0xC3, 116, 12}};
         for (int i = 0; i < 3; i++)
             memcpy(reply(replies, i, cmd, 0, parts[i].marker, parts[i].len), km + parts[i].off, parts[i].len);

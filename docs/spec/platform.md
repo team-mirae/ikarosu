@@ -252,8 +252,9 @@ A NUL-terminated ASCII string in read-only data, kept even though no firmware co
 `IKAROSU|AHJX01|<version>|END` (decided 2026-12-01). Deliberate difference from the reference, which holds
 `DMKHHKB1|AHJX01|26.11.30-dev|END` *(ELF)*; the CLI accepts both prefixes, because production keyboards run
 reference-era images. The string must occur exactly once in the image. `<version>` is
-`yy.mm.dd-<7+ hex commit>` (commit date and short hash of the ikarosu checkout), a tag name, or `yy.mm.dd-dev`
-when no commit is known. The ikarosu CLI (`cli/src/hfb.rs`) finds `IKAROSU|` or `DMKHHKB1|`, reads up to `|END`, and takes the
+`x.y.z-<7 hex commit>`: the semantic version in `firmware/VERSION` (bumped by hand per release; 1.0.0 from
+2026-12-02) and the short hash of the ikarosu checkout, or `x.y.z-dev` when no commit is known. The PFU keymap
+tool's splash (GetKeymap) shows the `x.y.z` part on the number row; the PFU app version stays A2.00. The ikarosu CLI (`cli/src/hfb.rs`) finds `IKAROSU|` or `DMKHHKB1|`, reads up to `|END`, and takes the
 part after the last `-` of the second field as the build commit when it is ≥ 7 hex digits. `AHJX01` is the
 HHKB Professional HYBRID JIS model ID. The 63-byte `IKAROSU-MANIFEST` record (ours) is specified with the USB
 identity (usb.md).

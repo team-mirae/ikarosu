@@ -1,6 +1,6 @@
 /*
  * Image identity (docs/spec/platform.md, "Image identity"): read by the ikarosu CLI from the .hfb.
- * IKAROSU_VERSION comes from the build (yy.mm.dd-<commit>, a tag name, or yy.mm.dd-dev).
+ * IKAROSU_VERSION comes from the build: firmware/VERSION and the commit, e.g. 1.0.0-abc1234 (build.sh).
  *
  * SPDX-License-Identifier: MIT
  */

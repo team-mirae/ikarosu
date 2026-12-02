@@ -19,7 +19,8 @@ typedef struct {
     const char *type_number;   /* 20 bytes on the wire, e.g. "PD-KB820BS" */
     const char *revision;      /* 4 bytes, e.g. "A7" */
     const char *serial;        /* 16 bytes */
-    uint8_t app_version[4];    /* printed "%X%x.%x%x": 0A 02 00 00 = "A2.00" */
+    const char *version;       /* ikarosu's version, e.g. "1.0.0-abc1234": the splash shows it up to the first '-' */
+    uint8_t app_version[4];    /* printed "%X%x.%x%x": 0A 02 00 00 = "A2.00" (PFU's version; the updater compares it) */
     uint8_t boot_version[4];   /* 0B 02 02 06 = "B2.26" */
     uint8_t keyboard_mode;     /* 0x06 GetKeyboardMode: active keymap profile (1 = Mac) */
     uint8_t sleep_setting;     /* 0x09 */
@@ -44,6 +45,6 @@ int pfu_e0_allowed(void);
 #define PFU_STATUS_PRESENCE 0x02
 
 /* The 128-byte keymap GetKeymap reports: version, "ikarosu", ".teammirae", ".com" (see pfu_proto.c). */
-void pfu_banner(const uint8_t app_version[4], uint8_t km[128]);
+void pfu_banner(const char *version, uint8_t km[128]);
 
 #endif

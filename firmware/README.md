@@ -99,7 +99,8 @@ set `IKAROSU_VERSION` too. Read the radio record (`tools/calib.py ... radio`, DI
 `firmware/`. Flags: `-mcpu=cortex-m0plus -mthumb -Os -ffunction-sections -fdata-sections -flto`, linked with
 `-nostartfiles -nodefaultlibs --gc-sections` and libgcc. Outside LTO: `platform/ramfunc.c` (`.RamFunc`),
 `platform/startup.c`, `platform/libc_min.c` and FreeRTOS's `portasm.c` (QUESTIONS.md 11). The version in the
-identity string is the ikarosu checkout's commit date and short hash (`IKAROSU_VERSION` overrides it).
+identity string is `firmware/VERSION` plus the checkout's short hash, e.g. `1.0.0-abc1234` (`IKAROSU_VERSION`
+overrides it); PFU's keymap tool shows `1.0.0` on its splash. Bump `firmware/VERSION` for each release.
 
 Output: `firmware/build/ikarosu-fw.elf`, `.bin`, `.map`. Every build prints:
 
