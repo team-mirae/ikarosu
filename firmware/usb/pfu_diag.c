@@ -73,6 +73,10 @@ void pfu_diag_reply(const uint8_t *req, uint16_t len, uint8_t out[64])
         hyb_diag_request_log(data);
         n = PFU_DIAG_REQLOG_LEN;
         ok = true;
+    } else if (sub == 0x07u && plen == 0u) {
+        rtos_stack_marks(data);
+        n = PFU_DIAG_STACKS_LEN;
+        ok = true;
     }
     out[3] = ok ? 0u : 1u;
     out[5] = (uint8_t)n;

@@ -84,7 +84,7 @@ fetches stall while the data EEPROM is programmed; `tools/check_ramcode.py` enfo
 | USB identity (stock PFU HHKB-Hybrid plus the Vial interface and serial in main), suspend and remote wakeup | `usb/usb_descriptors.c`, `usb/usb_task.c`, `usb/hid_class.c` | |
 | PFU keymap-tool protocol, E0 handoff to Bank 1 (gated by the chord) | `usb/pfu_proto.c`, `usb/pfu_channel.c` | [cli.md](../cli.md) |
 | bada-tide v2 (pairing, HMAC-SHA-256 sessions, ChaCha20 events) | `usb/ikarosu_tide.c`, `usb/ikarosu_crypto.c` | [tide.md](../tide.md) |
-| 0xF0 diagnostic (raw readings, timing, chatter counters, radio record, request log), answered only with DIP SW5 ON | `usb/pfu_diag.c`, `scan/scan_diag.c`, `hybrid/radio_record.c`; host side `tools/calib.py` | |
+| 0xF0 diagnostic (raw readings, timing, chatter counters, radio record, request log, stack high-water marks: sub 0x07, 2026-12-02), answered only with DIP SW5 ON | `usb/pfu_diag.c`, `scan/scan_diag.c`, `hybrid/radio_record.c`; host side `tools/calib.py` | |
 | Vial commands, translation, unlock = presence chord | `vial/vial.c`, `vial/vial_translate.c`, `vial/vial_gate.c` | |
 | Bluetooth profiles and pairing keys, output selection (changes only on the user's keys, stored), battery levels, power button, no automatic sleep, STOP | `hybrid/hybrid_task.c`, `hybrid/hybrid_link.c`, `hybrid/hybrid_logic.c`, `hybrid/hybrid_hw.c` | |
 | Radio attention pulse, 1600 µs by default | `hybrid/hybrid_hw.c` (`HYB_ATTN_PULSE_US`) | |

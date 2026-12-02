@@ -74,6 +74,8 @@ static struct {
     uint8_t eeprom[DATA_EEPROM_SIZE];
 } m;
 
+void rtos_stack_marks(uint8_t out[PFU_DIAG_STACKS_LEN]) { memset(out, 0, PFU_DIAG_STACKS_LEN); }
+
 void *host_mem(uintptr_t a)
 {
     struct { uintptr_t base; void *p; size_t size; } map[] = {
@@ -1535,7 +1537,11 @@ static void test_f0_vectors(void)
     F0(r, 0x06, 0x01, 0x00);
     CHECK(!memcmp(r, "\x55\x55\xF0\x01\x06\x00", 6), "sub 6 with len 1: status 1, sub echoed");
     F0(r, 0x07, 0x00);
-    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x07\x00", 6), "sub 7: status 1, sub echoed");
+    CHECK(!memcmp(r, "\x55\x55\xF0\x00\x07\x0A", 6), "sub 7: the 10 stack bytes");
+    F0(r, 0x07, 0x01, 0x00);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x07\x00", 6), "sub 7 with len 1: status 1, sub echoed");
+    F0(r, 0x08, 0x00);
+    CHECK(!memcmp(r, "\x55\x55\xF0\x01\x08\x00", 6), "sub 8: status 1, sub echoed");
     F0(r, 0x04, 0x01, 0x00);
     CHECK(!memcmp(r, "\x55\x55\xF0\x01\x04\x00", 6), "sub 4 with len 1: status 1, sub echoed");
     uint8_t shortq[6] = {0xAA, 0xAA, 0xF0, 0x01, 0x03, 0x00};

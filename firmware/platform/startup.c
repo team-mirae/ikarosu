@@ -12,6 +12,7 @@
 extern uint32_t _estack;   /* top of RAM, 0x20005000 */
 extern uint32_t _sidata;   /* .data image in flash */
 extern uint32_t _sdata, _edata, _sbss, _ebss;
+extern uint32_t _enoinit;  /* end of .noinit: the main stack's lowest address */
 
 int main(void);
 void Reset_Handler(void);
@@ -103,6 +104,17 @@ __attribute__((naked, noreturn)) void Reset_Handler(void)
         ".ltorg             \n");
 }
 
+#define MAIN_STACK_FILL 0xA5A5A5A5u
+
+uint32_t platform_main_stack_free(void)
+{
+    const volatile uint32_t *p = &_enoinit;
+    while (p < &_estack && *p == MAIN_STACK_FILL) {
+        p++;
+    }
+    return (uint32_t)((uintptr_t)p - (uintptr_t)&_enoinit);
+}
+
 __attribute__((used, noreturn)) void reset_c_entry(void)
 {
     reset_c();
@@ -127,6 +139,13 @@ static void reset_c(void)
     }
     /* .noinit (after .bss, linker script) is deliberately left as found: the radio record survives a reset there
      * (usb.md 7.5 sub 0x05) and checks itself with a magic word and a CRC. */
+
+    /* Paint the main stack below this frame (64 B margin) so its use can be measured (0xF0 sub 0x07). */
+    uint32_t here;
+    uint32_t *top = (uint32_t *)(((uintptr_t)&here - 64u) & ~(uintptr_t)3u);
+    for (uint32_t *p = &_enoinit; p < top;) {
+        *p++ = MAIN_STACK_FILL;
+    }
 
     /* 4. No constructors. 5. main never returns. */
     (void)main();

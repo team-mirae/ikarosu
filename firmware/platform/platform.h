@@ -44,11 +44,17 @@ __attribute__((noreturn)) void platform_reset(void);
 
 /* Why this firmware reset the MCU (the radio record's reset cause, high nibble; usb.md 7.5 sub 0x05). */
 #define PLATFORM_RESET_FAULT    1u /* HardFault, NMI or an unexpected interrupt (Default_Handler) */
-#define PLATFORM_RESET_OTHER    2u /* platform_reset(): RTOS assert, stack overflow, scheduler, E0 handoff */
+#define PLATFORM_RESET_OTHER    2u /* platform_reset(): scheduler start failed, E0 handoff */
 #define PLATFORM_RESET_RADIO    3u /* the radio stayed unresponsive at wake (hybrid.md 8.5) */
 #define PLATFORM_RESET_USB_OFF  4u /* USB power while OFF from battery (hybrid.md 8.4, 9.2) */
 #define PLATFORM_RESET_ADC      5u /* three passes in a row ended in an ADC timeout (ec-scan.md) */
 #define PLATFORM_RESET_REBOOT   6u /* reboot: reset keycode, VIA bootloader jump */
+#define PLATFORM_RESET_STACK    7u /* RTOS stack overflow check (configCHECK_FOR_STACK_OVERFLOW 2) */
+#define PLATFORM_RESET_ASSERT   8u /* RTOS assert (configASSERT) */
+
+/* Main stack (MSP: reset, then interrupts) bytes never used since boot: startup paints it below the entry frame;
+ * counted from the end of .noinit up to the first changed word. */
+uint32_t platform_main_stack_free(void);
 __attribute__((noreturn)) void platform_reset_why(uint8_t why);
 
 /* Called with the reason before every reset this firmware makes (weak no-op; the hybrid module seals its radio

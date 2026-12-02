@@ -40,6 +40,12 @@ void hyb_diag_request_log(uint8_t out[PFU_DIAG_REQLOG_LEN]);
 /* Sub 0x03 clears the radio record (and its request log) too. */
 void hyb_diag_radio_clear(void);
 
+/* ---- Provided by core/rtos_hooks.c (fake in the host harnesses) ------------------------------------------ */
+
+#define PFU_DIAG_STACKS_LEN 10u
+/* Sub 0x07: unused bytes of the usb, key, scan, idle and main stacks since boot, u16 LE each. */
+void rtos_stack_marks(uint8_t out[PFU_DIAG_STACKS_LEN]);
+
 /* One 0xF0 request (`len` bytes received, at least 5) -> exactly one 64-byte reply in `out`. */
 void pfu_diag_reply(const uint8_t *req, uint16_t len, uint8_t out[64]);
 

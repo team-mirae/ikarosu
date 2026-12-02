@@ -246,6 +246,12 @@ void hyb_diag_radio_record(uint8_t out[56])
     }
 }
 void hyb_diag_radio_clear(void) { g_radio_clears++; }
+void rtos_stack_marks(uint8_t out[10])
+{
+    for (unsigned i = 0; i < 10u; i++) {
+        out[i] = (uint8_t)(0x70u + i);
+    }
+}
 void hyb_diag_request_log(uint8_t out[58])
 {
     for (unsigned i = 0; i < 58; i++) {

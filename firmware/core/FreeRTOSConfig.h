@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 extern volatile uint32_t platform_core_clock_hz;
-__attribute__((noreturn)) void platform_reset(void);
+__attribute__((noreturn)) void platform_reset_why(uint8_t why); /* platform.h */
 
 /* Scheduling */
 #define configUSE_PREEMPTION                    1
@@ -83,13 +83,13 @@ __attribute__((noreturn)) void platform_reset(void);
 #define INCLUDE_xTaskGetSchedulerState          1
 #define INCLUDE_xTaskGetCurrentTaskHandle       1
 #define INCLUDE_uxTaskGetStackHighWaterMark     1   /* tasks.md open question 1: measure on hardware */
-#define INCLUDE_xTaskGetIdleTaskHandle          0
+#define INCLUDE_xTaskGetIdleTaskHandle          1   /* 0xF0 sub 0x07 */
 #define INCLUDE_eTaskGetState                   0
 #define INCLUDE_xTaskAbortDelay                 0
 #define INCLUDE_xTaskGetHandle                  0
 #define INCLUDE_xTaskResumeFromISR              0
 
 /* RTOS assert: system reset (deliberate difference from the reference, which hung). */
-#define configASSERT(x) do { if (!(x)) { platform_reset(); } } while (0)
+#define configASSERT(x) do { if (!(x)) { platform_reset_why(8u /* PLATFORM_RESET_ASSERT */); } } while (0)
 
 #endif /* FREERTOS_CONFIG_H */

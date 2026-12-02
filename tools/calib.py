@@ -26,6 +26,8 @@ whose readings come close to, or cross, its press or release point. Counted sinc
 `requests` (2026-12-01) prints the request log (sub 0x06, usb.md 7.5), kept and cleared with the radio record: the
 last 18 Bluetooth/power key presses, control requests (queued, refused and why, polled, completed, replaced,
 dropped or pending over 10 s), notifications, pairing, output and power-source changes, oldest first.
+`stacks` (2026-12-02) prints each stack's high-water mark (sub 0x07): bytes never used since boot by the usb, key,
+scan and idle tasks and the main stack (interrupts). Plugging USB in while OFF resets the keyboard and loses them.
 """
 import argparse
 import struct
@@ -89,8 +91,19 @@ RADIO_COMMANDS = {0x01: "hello", 0x02: "poll", 0x03: "pair/idle follow-up", 0x05
 RADIO_LINK = {0: "no hello yet", 1: "idle", 2: "request pending", 3: "request polled", 4: "reply in progress"}
 RESET_HW = {0: "no reset flag", 1: "low-power reset", 2: "window watchdog", 3: "independent watchdog",
             4: "software reset", 5: "power-on/brown-out", 6: "NRST pin", 7: "option-byte load", 8: "firewall"}
-RESET_FW = {0: "", 1: "fault or unexpected interrupt", 2: "RTOS assert/stack overflow/other", 3: "radio unresponsive at wake",
-            4: "USB power while OFF from battery", 5: "ADC timeouts", 6: "reboot (reset key or VIA)"}
+RESET_FW = {0: "", 1: "fault or unexpected interrupt", 2: "other (before 2026-12-02 also RTOS assert/stack overflow)",
+            3: "radio unresponsive at wake", 4: "USB power while OFF from battery", 5: "ADC timeouts",
+            6: "reboot (reset key or VIA)", 7: "RTOS stack overflow", 8: "RTOS assert"}
+STACKS = [("usb task", 2048), ("key task", 1536), ("scan task", 1024), ("idle task", 320), ("main stack", None)]
+
+
+def stack_lines(data):
+    """The 10 bytes of sub 0x07 -> printable lines (unused bytes since boot per stack)."""
+    out = []
+    for (name, size), free in zip(STACKS, struct.unpack("<5H", data)):
+        used = f", {size - free} of {size} B used" if size else ""
+        out.append(f"{name:<11} {free:5} B never used{used}")
+    return out
 
 
 def notification_name(v):
@@ -241,7 +254,7 @@ def main():
     who.add_argument("--target", help="the keyboard's PFU serial")
     who.add_argument("--unit", help="a unit file (JSON with 'serial'); the serial is not printed")
     ap.add_argument("what", choices=["eeprom", "readings", "thresholds", "learned", "timing", "radio", "requests",
-                                    "chatter"])
+                                    "chatter", "stacks"])
     ap.add_argument("--reset", action="store_true")
     a = ap.parse_args()
     if a.unit:
@@ -290,6 +303,12 @@ def main():
             sys.exit(f"request log: {r[5]} bytes, expected 58")
         print("request log (sub 0x06)")
         print("\n".join(request_log(r[6:6 + 58])))
+    elif a.what == "stacks":
+        r = xfer(h, 0xF0, 7, b"")
+        if r[3] != 0 or r[5] != 10:
+            sys.exit("stacks: no reply (firmware before 2026-12-02, or SW5 OFF)")
+        print("stack high-water marks (sub 0x07)")
+        print("\n".join(stack_lines(r[6:16])))
     elif a.what == "timing":
         r = xfer(h, 0xF0, 4, b"")
         v = struct.unpack("<8HIBB", r[6:6 + 22])
