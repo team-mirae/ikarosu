@@ -1,5 +1,5 @@
 > [!CAUTION]
-> ARCHIVED
+> **ARCHIVED** - snapshot of `docs/` from 2026-12-02; it may not match the current code. Current documentation is in `docs/`.
 
 # Report: recovery image on the HHKB Hybrid Type-S JIS, and dmk JIS verification
 

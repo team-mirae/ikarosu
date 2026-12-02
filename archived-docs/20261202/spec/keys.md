@@ -1,5 +1,5 @@
 > [!CAUTION]
-> ARCHIVED
+> **ARCHIVED** - snapshot of `docs/` from 2026-12-02; it may not match the current code. Current documentation is in `docs/`.
 
 # Spec: key processing (layers, keycodes, report state, custom keys, default keymaps)
 

@@ -1,5 +1,5 @@
 > [!CAUTION]
-> ARCHIVED
+> **ARCHIVED** - snapshot of `docs/` from 2026-12-02; it may not match the current code. Current documentation is in `docs/`.
 
 key       idx   0x1000  0x1100  0x1200   (signed 16-bit)
       Esc [  4]    301    1819       0

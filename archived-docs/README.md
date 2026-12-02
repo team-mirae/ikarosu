@@ -30,7 +30,7 @@ Every archived Markdown, text and patch file starts with the same three lines:
 
 ```markdown
 > [!CAUTION]
-> ARCHIVED
+> **ARCHIVED** - snapshot of `docs/` from 2026-12-02; it may not match the current code. Current documentation is in `docs/`.
 
 ```
 

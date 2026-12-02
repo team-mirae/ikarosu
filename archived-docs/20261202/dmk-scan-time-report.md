@@ -1,5 +1,5 @@
 > [!CAUTION]
-> ARCHIVED
+> **ARCHIVED** - snapshot of `docs/` from 2026-12-02; it may not match the current code. Current documentation is in `docs/`.
 
 **JIS scan time: where it goes and what could be cut** (`dev` @ 40e28db2)
 

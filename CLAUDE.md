@@ -38,7 +38,7 @@ stock and the pitfalls already hit on real hardware. Tested on macOS only.
 | `tools/` | Python helpers (`kbid.py`, `tide.py` for tide v2, …) |
 | `tide/ikarosu.json` | bada-tide translator for this firmware ([docs/tide.md](docs/tide.md)) |
 | `docs/` | current docs only (those linked from root files) plus the hardware log; older docs are in `archived-docs/` |
-| `archived-docs/20261202/` | snapshot of `docs/` on 2026-12-02, each text file under a fixed `> [!CAUTION]` / `> ARCHIVED` header ([archived-docs/README.md](archived-docs/README.md)) |
+| `archived-docs/20261202/` | snapshot of `docs/` on 2026-12-02, each text file under a fixed `> [!CAUTION]` / `> **ARCHIVED** - …` header ([archived-docs/README.md](archived-docs/README.md)) |
 | `docs/optimization.md` | flash/RAM savings done and the ranked candidates left |
 | `docs/upstream-sync.md` | upstream dmk fixes we ported or departed from (read before bumping the dmk pin) |
 
