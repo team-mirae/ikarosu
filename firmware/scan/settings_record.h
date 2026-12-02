@@ -25,6 +25,7 @@
 #define SETTINGS_RECORD_MAGIC   0x484B4A45u /* bytes 45 4A 4B 48: JIS record */
 #define SETTINGS_RECORD_VERSION 2u
 #define SETTINGS_CELLS          75u         /* 15 columns x 5 rows, index col * 5 + row */
+#define SETTINGS_RECORD_CRC_WORD 1u        /* word 1 holds the version, actuation % and the CRC (bytes 4-7) */
 
 typedef struct {
     /* Fallback ranges, per cell (col * 5 + row), as loaded (or the defaults 800 / 3170). */

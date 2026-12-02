@@ -1,7 +1,8 @@
 /*
  * The settings-record writer (archived-docs/20261202/spec/eeprom.md "Save", main variant only): 500 ms after the last change, check
  * that the stored record may be overwritten, build the image from a snapshot of the live settings, and write its
- * 84 words in order, skipping equal words, at least 1 ms apart, from the USB task (one written word per pass).
+ * 84 words (word 0, words 2-83, then word 1 with the CRC last), skipping equal words, at least 1 ms apart, from
+ * the USB task (one written word per pass; the task waits 1 ms between passes while a save is being written).
  * Any failure relocks (the word writer does) and marks the record changed again (retry 500 ms later).
  *
  * Pure: EEPROM access and the snapshot come through settings_writer_io_t, so the host tests can inject failures.

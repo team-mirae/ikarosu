@@ -10,6 +10,16 @@
 
 static settings_t s_snap;
 
+/* The order the words are written in: word 0 (magic), then the body, and the CRC word last, so the stored record
+ * fails its CRC check only between the first and the last written word. A save is still not atomic. */
+static unsigned write_order(unsigned k)
+{
+    if (k == 0u) {
+        return 0u;
+    }
+    return k == SETTINGS_RECORD_WORDS - 1u ? SETTINGS_RECORD_CRC_WORD : k + 1u;
+}
+
 void settings_writer_mark(settings_writer_t *w, uint32_t now)
 {
     w->dirty = true;
@@ -55,8 +65,9 @@ bool settings_writer_service(settings_writer_t *w, const settings_writer_io_t *i
         }
     }
     while (w->word < SETTINGS_RECORD_WORDS) {
-        uint32_t addr = SETTINGS_RECORD_ADDR + 4u * w->word;
-        const uint8_t *p = &w->image[4u * w->word];
+        unsigned idx = write_order(w->word);
+        uint32_t addr = SETTINGS_RECORD_ADDR + 4u * idx;
+        const uint8_t *p = &w->image[4u * idx];
         uint32_t v = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
         if (io->read_word(addr) == v) {
             w->word++; /* equal: skipped, no delay */

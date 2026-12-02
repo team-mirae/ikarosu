@@ -377,6 +377,7 @@ bool report_consumer(uint16_t u)
 static uint8_t ee[SETTINGS_RECORD_SIZE];
 static int ee_writes, ee_fail_at = -1;
 static uint32_t ee_times[200];
+static uint32_t ee_addrs[200];
 
 uint32_t eeprom_word_read(uint32_t addr)
 {
@@ -398,6 +399,7 @@ bool eeprom_word_write(uint32_t addr, uint32_t v)
     }
     if (ee_writes < 200) {
         ee_times[ee_writes] = T;
+        ee_addrs[ee_writes] = o;
     }
     if (ee_writes++ == ee_fail_at) {
         return false; /* error flags set, nothing stored */
@@ -802,6 +804,8 @@ static void test_writer(void)
     }
     CHECK(gaps_ok, ">= 1 ms between written words");
     CHECK(ee_writes == 84, "a blank area: every non-zero word written (%d)", ee_writes);
+    CHECK(ee_addrs[0] == 0u && ee_addrs[83] == 4u * SETTINGS_RECORD_CRC_WORD,
+          "magic first, CRC word last (%u, %u)", (unsigned)ee_addrs[0], (unsigned)ee_addrs[83]);
 
     /* Profile 0: only the differing words */
     settings_record_set_last_profile(0);
@@ -814,6 +818,8 @@ static void test_writer(void)
     CHECK(memcmp(ee, want, sizeof want) == 0 && want[335] == 0x86 && ee[6] == 0x37 && ee[7] == 0x31,
           "profile 0 record, CRC 0x3137");
     CHECK(ee_writes == 2, "equal words skipped (%d writes)", ee_writes);
+    CHECK(ee_addrs[0] == 332u && ee_addrs[1] == 4u * SETTINGS_RECORD_CRC_WORD,
+          "profile change: data word, then the CRC word (%u, %u)", (unsigned)ee_addrs[0], (unsigned)ee_addrs[1]);
 
     /* Injected failure: relock, changed again, retry 500 ms later */
     settings_record_set_last_profile(2);
