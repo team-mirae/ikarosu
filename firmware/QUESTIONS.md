@@ -364,9 +364,9 @@ R1. **Reset-cause codes.** usb.md byte 2 refers to "platform.md reset-cause code
     table. Chosen (radio_record.h, platform.h): low nibble from the RCC_CSR reset flags, 0 none, 1 low-power,
     2 window watchdog, 3 independent watchdog, 4 software, 5 power-on/brown-out, 6 NRST pin, 7 option-byte load,
     8 firewall; high nibble the reason this firmware gave before resetting the MCU itself, 0 none, 1 fault or
-    unexpected interrupt (Default_Handler), 2 `platform_reset()` (RTOS assert, stack overflow, scheduler, E0
-    handoff), 3 radio unresponsive at wake (8.5), 4 USB power while OFF from battery, 5 ADC timeouts, 6 reboot
-    (reset keycode, VIA). The firmware never clears the CSR flags (RMVF), so Bank 1 sees them as before; the cause
+    unexpected interrupt (Default_Handler), 2 `platform_reset()` (scheduler, E0 handoff; before 2026-12-02 also
+    RTOS assert and stack overflow), 3 radio unresponsive at wake (8.5), 4 USB power while OFF from battery, 5 ADC
+    timeouts, 6 reboot (reset keycode, VIA), 7 RTOS stack overflow, 8 RTOS assert (both 2026-12-02). The firmware never clears the CSR flags (RMVF), so Bank 1 sees them as before; the cause
     is a flag that is new since the previous boot (kept in the record), else the highest-priority flag (LPWR, WWDG,
     IWDG, SFT, POR, OBL, FW, PIN: PIN comes with every internal reset). Question: put a table in platform.md;
     should the firmware clear the flags after reading them?

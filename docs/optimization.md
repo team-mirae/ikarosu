@@ -12,11 +12,12 @@ budget lines of every build before adding a feature.
 
 ## Current figures
 
-Last recorded numbers; no image was rebuilt for this page.
+Last recorded numbers.
 
 | Build | Bank 2 | RAM (static) | Source |
 |---|---|---|---|
-| `firmware/` 1.0.0 main, bound | 47,744 B (17,792 B free) | not recorded for 1.0.0 | [hardware-log.md](hardware-log.md), 2026-12-02 |
+| `firmware/` main, bound, after the 2026-12-02 audit (below) | 47,068 B (18,468 B free) | 13,800 B, leaving 6,680 B for the main stack | `firmware/build.sh`, 2026-12-02 |
+| `firmware/` 1.0.0 main, bound | 47,744 B (17,792 B free) | 14,776 B, leaving 5,704 B for the main stack | [hardware-log.md](hardware-log.md), 2026-12-02 |
 | `firmware/` main, bound, `5e977a9` (last code change before 1.0.0, which only added the version) | 47,712 B | 14,776 B, leaving 5,704 B for the main stack (3,656 B above the reserve) | commit message of `5e977a9` |
 | recovery image (dmk) | 33,304 B (32,232 B free) | not recorded | commit `aa7f271` (size audit, 2026-12-01) |
 
@@ -54,14 +55,44 @@ All in `patches/`, applied to the pinned dmk by `scripts/build.sh`; defines `IKA
 Guard: `scripts/check_ramfunc.py` runs in every dmk-based build and fails if RAM-resident code reaches a flash
 function outside its allow-list of 18 names (each with its reason).
 
+## The 2026-12-02 audit
+
+Same behaviour, fewer bytes (each its own commit; Bank 2 and RAM from the bound main build):
+
+| Change | Bank 2 | RAM |
+|---|---|---|
+| Settings writer builds the image from `g_settings` (no 344-byte `s_snap`) | | -344 |
+| Per-key scan state packed: `uint16_t` value + `uint8_t` state (was a 6-byte struct) | | -240 |
+| Diagnostic reset (sub 0x03) applied from flash, not RAM code | -128 | -112 |
+| One shared ADC wait function (was 5 inlined copies) | -64 | |
+| PFU replies built in the send queue (no 192-byte local) | -244 | usb stack -192 |
+| HID IN reports sent from the caller's buffer (FSDEV copies the packet at once) | -44 | -136 |
+| Chatter-counter edge times in 16 bits, aged every 16 s | +84 | -136 |
+| Main's default keymap as 16-bit VIA codes, converted at load | -508 | |
+| Radio link replies written in place in the SPI interrupt | -112 | |
+| FreeRTOS: no handler-installation check, unused APIs out, no malloc-failed hook | -32 | -4 |
+| String descriptors built in the HID control buffer | +16 | -64 |
+| Vial definition with tuned LZMA parameters (708 B) | -32 | |
+
+The fixes made in the same audit cost some of it back: settings saved on battery, the CRC word written last,
+stale replies dropped on mount/unmount, an ADC that stops mid-pass recovered, tide slots written with the scheduler
+running, and the stack readout (0xF0 sub 0x07, main stack painted at startup).
+
+Looked at and not done: Vial endpoints renumbered to allow 6 endpoint slots (-32 B RAM, departs from usb.md 5);
+`s_press_code` as the layer instead of the code (-207 B RAM, but a key remapped while held could stick);
+`g_settings.peak[]` dropped (-150 B RAM, exact only while the stored record is the one loaded at boot); one table
+for the language keys in the report pipeline and tide (+4 B with LTO); `configMAX_PRIORITIES 3` and task names of
+length 1 (save RAM, cost more flash).
+
 ## What is left
 
 `firmware/`:
 
-- **Task stacks** (4,608 B in all): size them from high-water marks measured on the keyboard under tide pairing,
-  Vial saves, profile switching and power-off. `INCLUDE_uxTaskGetStackHighWaterMark` is on, but nothing reads the
-  marks out yet, so no figure exists. Not needed while 3.6 KiB of RAM remain above the reserve.
-- Nothing else is planned: with about 17.8 KB of Bank 2 free there is no pressure.
+- **Task stacks** (usb 2,048, key 1,536, scan 1,024, idle 320 B): `tools/calib.py stacks` reads the high-water
+  marks (0xF0 sub 0x07). Measure them on the keyboard under tide pairing, Vial saves, profile switching, STOP and
+  power-off, then size the stacks with a margin. Estimates from the call graph: usb about 1.05 KB deepest (before
+  the PFU change above), key about 470 B, scan about 300 B.
+- Nothing else is planned: with about 18 KB of Bank 2 free there is no pressure.
 
 Recovery image: nothing planned (about half of Bank 2 is free). By policy it stays dmk-based unless a hardware
 cause, such as a new revision of the HHKB under the same SKU, would push it over the RAM or Bank 2 limit
