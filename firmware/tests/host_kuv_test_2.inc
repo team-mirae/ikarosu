@@ -87,10 +87,11 @@ static void test_vial_vectors(void)
     vial("14 00 00 00", "14 00 00 00 00 01");
     vial("20 01 02 03", "FF 01 02 03");
     vial("FE 00", "06 00 00 00 F6 8A 27 05 97 A8 E1 05");
-    vial("FE 01", "E2 02 00 00");
-    vial("FE 02 00 00", "5D 00 00 80 00 FF FF FF FF FF FF FF FF 00 3D 88 89 C6 54 36 C3 17 4F E4 E0 0A 87 67 59 DE 47 52");
-    vial("FE 02 17 00", "A2 EB 30*FF");
-    vial("FE 02 18 00", "32*FF");
+    /* the definition: 708 bytes since 2026-12-02 (LZMA 9e lc0 lp0 pb0, 4 KiB dictionary; vial.md 8 had 738) */
+    vial("FE 01", "C4 02 00 00");
+    vial("FE 02 00 00", "00 00 10 00 00 FF FF FF FF FF FF FF FF 00 3D 88 CD A5 AA E5 A8 76 F6 43 31 66 1D 34 33 93 1F 05");
+    vial("FE 02 16 00", "F2 D1 B6 9E 28*FF");
+    vial("FE 02 17 00", "32*FF");
     vial("FE 03 00 00", "00 01 00 01");
     vial("FE 09", "32*FF");
     vial("FE 0D 00", "00 08 00 00");

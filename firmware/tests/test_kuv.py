@@ -18,6 +18,7 @@ Usage: python3 firmware/tests/test_kuv.py [build-dir-with-ikarosu-fw.elf]
 import hashlib
 import hmac
 import json
+import lzma
 import os
 import pathlib
 import struct
@@ -178,8 +179,11 @@ def test_vial_tables(d):
     body = hdr[hdr.index("VIAL_DEFINITION[VIAL_DEFINITION_SIZE] = {"):]
     body = body[body.index("{") + 1:body.index("}")]
     blob = bytes(int(x, 16) for x in body.replace(",", " ").split())
-    check(len(blob) == 738 and sha(blob) == "c0fc63a50ee8ebd822d3be1605c9bb4642f04f99ce1ee497654e1d6938586873",
-          "definition: 738 bytes, vial.md 8 hash")
+    check(len(blob) == 708 and sha(blob) == "fcdcef154221f3d18af32f825f932cf7f6cf6aeaea8ef6c9f07f009d1d809097",
+          "definition: 708 bytes (LZMA 9e lc0 lp0 pb0, 2026-12-02; vial.md 8 had 738 with the defaults)")
+    check(lzma.decompress(blob) == json.dumps(json.loads((ROOT / "recovery/keyboard/vial.json").read_text()),
+                                              separators=(",", ":"), ensure_ascii=False).encode(),
+          "definition decompresses to the compact JSON")
     compact = json.dumps(json.loads((ROOT / "recovery/keyboard/vial.json").read_text()), separators=(",", ":"),
                          ensure_ascii=False).encode()
     check(sha(compact) == "fd3da1485057b59ed4cbe11c048f1b0e170121ab3110a83da6b9e8e1d98b6b60",
