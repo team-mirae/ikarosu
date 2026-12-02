@@ -452,6 +452,15 @@ def test_tide(tmp):
     ev = bytes.fromhex(ev)
     dec = chacha20(kenc, b"E\0\0\0" + ev[6:10] + bytes(4), ev[10:18])
     check(ev[:6] == bytes.fromhex("5555f100100c") and dec[:3] == bytes([0x88, 1, 2]), "key event decrypts")
+    # unpair one (bada's Forget): a fresh hello, then the tag for slot 0; no chord. The slot must be free after.
+    nh = bytes([0x77]) * 16
+    r = hello(90, nh)
+    _, u = t(91, "aaaaf12211" + "00" + H(K, b"tide-unpair", r[11:27], nh)[:16].hex())
+    check(u[3] == 0 and cmd("n 91")[0] == "0", f"unpair one: ok and slot 0 freed (status {u[3]}, slots {cmd('n 91')[0]})")
+    cmd("p 92 1")
+    _, r = t(92, pair(K))
+    check(r[3] == 0 and r[6] == 0 and cmd("n 92")[0] == "1", "pair again after unpair one: slot 0")
+    a, kmac, kenc = auth(95, K)
     cmd("o 100")
     check(state(101, 5, 0, 0, 0, 8)[3] == 2, "backstop: another vendor command ends the session")
     check(hello(102, bytes(16))[3] == 4, "and blocks hello for 10 s")

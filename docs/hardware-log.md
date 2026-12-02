@@ -495,3 +495,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   paused during the install. Back as A2.00; `ikarosu list` shows PD-KB820WS rev A8 and the same serial, now read from
   the keyboard's own EEPROM identity block (first install of an unbound image). User: **everything
   works**; the PFU keymap tool's splash shows 1.1.0. Tagged `v1.1.0` (`48e65ab`, the installed image).
+- 2026-12-02: tide on 1.1.0 (A8): bada 0.4.2's Forget left a slot in use. Cause: the HHKB Keymap Tool was still
+  open, so bada had paused its link ("HHKB Keymap Tool is running"); Forget then gives up after 5 s, drops its key and
+  leaves the slot, and the note saying so is discarded outside `--tide-probe`. With the tool closed, through
+  `Bada --tide-probe` (bada's link paused): erase all (chord) → pair (chord) → **slot 0** → Forget → "slot 0 freed
+  on the keyboard" → pair (chord) → **slot 0**. Unpair one works on 1.1.0; bada left paired (slot 0).
