@@ -54,7 +54,7 @@ void pfu_banner(const char *version, uint8_t km[128]) {
 
 static void put_str(uint8_t *dst, const char *s, size_t n) {
     size_t i = 0;
-    for (; s && s[i] && i < n; i++) dst[i] = (uint8_t)s[i];
+    for (; s && i < n && s[i]; i++) dst[i] = (uint8_t)s[i];
 }
 
 int pfu_handle_report(const pfu_identity_t *id, uint8_t dipsw, const uint8_t *req, size_t req_len,

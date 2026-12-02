@@ -951,6 +951,43 @@ static void test_f0_gate(void)
 #endif
 }
 
+/* 0x02 identity (1.1.0 on): a bound image answers with its unit; an unbound one with the keyboard's factory
+ * identity block in the data EEPROM (type 0x310, revision 0x324, serial 0x328, valid when 0x350 = 0xAAAA). */
+static void ee_put_str(uint32_t addr, const char *s, unsigned n)
+{
+    uint8_t *p = (uint8_t *)g_ee + (addr - DATA_EEPROM_BASE);
+    memset(p, 0, n);
+    memcpy(p, s, strlen(s) < n ? strlen(s) : n);
+    memcpy(g_ee_shadow, g_ee, sizeof g_ee);
+}
+
+static void test_identity(void)
+{
+    setup_e0();
+    ee_put_str(0x08080310, "PD-KB820WS", 20);
+    ee_put_str(0x08080324, "A8", 4);
+    ee_put_str(0x08080328, "EEPROMSERIAL0123", 16); /* all 16 bytes used: no terminator */
+    ee_poke(0x08080350, 0x0000AAAAu);
+    pfu("AA AA 02 00 00");
+    const uint8_t *r = pfu_reply(0);
+    CHECK(g_last_reply_n == 1 && r[2] == 0x02 && r[3] == 0, "0x02 answered");
+    if (IKAROSU_UNIT_TYPE[0]) {
+        CHECK(!memcmp(r + 6, IKAROSU_UNIT_TYPE, strlen(IKAROSU_UNIT_TYPE)) &&
+                  !memcmp(r + 26, IKAROSU_UNIT_REVISION, strlen(IKAROSU_UNIT_REVISION)),
+              "bound: the unit's type and revision, not the EEPROM's");
+        return;
+    }
+    static const uint8_t type[20] = "PD-KB820WS";
+    CHECK(!memcmp(r + 6, type, 20) && !memcmp(r + 26, "A8\0\0", 4) && !memcmp(r + 30, "EEPROMSERIAL0123", 16) &&
+              !memcmp(r + 46, "\x0A\x02\x00\x00", 4),
+          "unbound: type, revision and serial from the EEPROM identity block (16-byte serial, no overrun)");
+    ee_poke(0x08080350, 0x00000000u);
+    pfu("AA AA 02 00 00");
+    r = pfu_reply(0);
+    static const uint8_t blank[40];
+    CHECK(r[3] == 0 && !memcmp(r + 6, blank, 40), "unbound, identity block not valid: blank type, revision, serial");
+}
+
 #if MAIN
 #define TESTS_2                                                                                             \
     {"vial.md 11 request/response vectors", test_vial_vectors},                                              \
@@ -963,11 +1000,13 @@ static void test_f0_gate(void)
         {"usb.md 7.4 PFU channel and the E0 handoff", test_e0},                                              \
         {"bada-tide on the channel (ANSI refusal, key announcements)", test_tide_reports},                   \
         {"dip.md SW1 presence bypass (E0, Vial critical write, tide pairing, flips)", test_sw1_bypass},      \
-        {"usb.md 7.5 0xF0 routing and the SW5 gate", test_f0_gate},
+        {"usb.md 7.5 0xF0 routing and the SW5 gate", test_f0_gate},                                         \
+        {"usb.md 7.4 0x02 identity (bound unit or the EEPROM's)", test_identity},
 #else
 #define TESTS_2                                                                                             \
     {"indicators.md 9 vectors", test_indicators},                                                            \
         {"usb.md 7.4 PFU channel and the E0 handoff", test_e0},                                              \
         {"dip.md SW1 presence bypass (E0, flips)", test_sw1_bypass},                                         \
-        {"usb.md 7.5 0xF0 routing and the SW5 gate", test_f0_gate},
+        {"usb.md 7.5 0xF0 routing and the SW5 gate", test_f0_gate},                                         \
+        {"usb.md 7.4 0x02 identity (bound unit or the EEPROM's)", test_identity},
 #endif

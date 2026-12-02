@@ -50,12 +50,16 @@ MAIN_ONLY = ["keys/ansi.c", "keys/keymap_store.c", "vial/vial.c", "vial/vial_gat
              "usb/ikarosu_tide.c", "usb/ikarosu_crypto.c"]
 
 
-def build_harness(tmp, variant):
-    gen = pathlib.Path(tmp) / "gen"
+def build_harness(tmp, variant, unbound=False):
+    gen = pathlib.Path(tmp) / ("gen-unbound" if unbound else "gen")
     gen.mkdir(exist_ok=True)
-    (gen / "ikarosu_unit.h").write_text('#define IKAROSU_UNIT_TYPE "PD-KB820BS"\n#define IKAROSU_UNIT_REVISION "A7"\n'
-                                        '#define IKAROSU_UNIT_SERIAL ""\n')
-    exe = pathlib.Path(tmp) / f"kuv_{variant}"
+    if unbound:  # 1.1.0 on: no unit, the 0x02 identity comes from the EEPROM
+        (gen / "ikarosu_unit.h").write_text('#define IKAROSU_UNIT_TYPE ""\n#define IKAROSU_UNIT_REVISION ""\n'
+                                            '#define IKAROSU_UNIT_SERIAL ""\n')
+    else:
+        (gen / "ikarosu_unit.h").write_text('#define IKAROSU_UNIT_TYPE "PD-KB820BS"\n#define IKAROSU_UNIT_REVISION "A7"\n'
+                                            '#define IKAROSU_UNIT_SERIAL ""\n')
+    exe = pathlib.Path(tmp) / f"kuv_{variant}{'_unbound' if unbound else ''}"
     srcs = ["tests/host_kuv_test.c", *KEYS, *USB] + (MAIN_ONLY if variant == "main" else [])
     define = "-DIKAROSU_VARIANT_MAIN=1" if variant == "main" else "-DIKAROSU_VARIANT_RECOVERY=1"
     cmd = [CC, *CFLAGS, "-DKUV_HOST", "-DPLATFORM_HOST_MODEL", define, "-Ikeys", "-Iusb", "-Ivial", "-Iplatform",
@@ -500,6 +504,9 @@ def main():
             subprocess.run([str(exe), "dump", str(d)], check=True)
             dumps[variant] = d
             test_descriptors(d, variant)
+        exe = build_harness(tmp, "main", unbound=True)
+        if exe:
+            test_harness(exe, "main, unbound")
         if "main" in dumps:
             test_vial_tables(dumps["main"])
         if len(dumps) == 2:

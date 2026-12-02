@@ -26,6 +26,7 @@
 #include "kuv_os.h"
 #include "output.h"
 #include "pfu_channel.h"
+#include "ikarosu_unit.h"
 #include "pfu_proto.h"
 #include "platform.h"
 #include "presence.h"
