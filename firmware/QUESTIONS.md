@@ -566,8 +566,9 @@ C3. **Kinds 8-11.** Bookkeeping is in `scan_decide` (RAM), where the state chang
     usb.md 7.5 still says "accepted only if `kind` <= 7" and its byte vectors say "kind 8 -> status 1"; implemented
     <= 11 (kind 12 -> status 1), since the kinds table adds 8-11.
 
-C4. **Cost.** RAM +704 B (4 x 150 B counters, 300 B edge times, 4 B clock, minus the 150 B extremes). Bank 2 -40 B
-    (unbound 47,688 B). `scan_decide` 548 -> 468 B; its common path (T set, no change, SW5 ON) is about 64 Thumb
-    instructions against about 65 before (static count from the disassembly). The host model's pass duration is
+C4. **Cost.** RAM +742 B counted from the source (4 x 150 B counters, 300 B edge times, 4 B clock, minus the 150 B
+    extremes and 12 B of rapid-trigger parameters; first recorded as +704 B, which those parts don't add up to). Bank
+    2 -40 B (unbound 47,688 B). `scan_decide` 548 -> 468 B; its common path (T set, no change, SW5 ON) is about 64
+    Thumb instructions against about 65 before (static count from the disassembly). The host model's pass duration is
     unchanged (2,074 ticks, 518.5 µs), as it advances time only at register accesses.
 

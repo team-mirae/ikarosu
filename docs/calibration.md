@@ -1,4 +1,4 @@
-# Factory calibration (in progress)
+# Factory calibration
 
 Goal: read the Hybrid's per-key factory calibration the way stock A2.49 does, **read-only**, so actuation matches
 stock on every key. Motivation: with dmk's defaults (baseline 800, travel 2370, actuation 75 %) the ¥ key
@@ -40,10 +40,12 @@ Data: `data/2026-11-27-factory-tables.txt`, `data/2026-11-27-dmk-readings-bottom
 - Stock's rule on these numbers puts actuation around **63–73 %** of each key's range (¥: T1 = 1667, or
   rest + T1 ≈ 1804, against 2645).
 
-## Plan (one step per flash, see the workflow in hardware-log.md)
+## Plan (one step per flash, see the workflow in hardware-log.md); both steps done 2026-11-27
 
 1. **Diagnostic build, no behaviour change:** our vendor channel gets a read-only command that returns the
    EEPROM tables (`0x08081000`–`0x0808133F`) and dmk's live raw reading per key. Flash, read the tables and the
-   rest/bottom-out readings for a few keys, including ¥.
+   rest/bottom-out readings for a few keys, including ¥. Done 2026-11-27 (hardware-log.md).
 2. **Factory thresholds:** compute each key's threshold from the factory tables on dmk's scale, read-only, with
-   range checks and dmk's defaults as fallback. Flash, check every key and actuation depth.
+   range checks and dmk's defaults as fallback. Flash, check every key and actuation depth. Done 2026-11-27:
+   every key registers and feels like stock (hardware-log.md). The clean-room firmware implements the same rule
+   (spec/calibration.md).

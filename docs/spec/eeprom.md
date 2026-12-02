@@ -223,7 +223,7 @@ With a valid record, each field is taken only if in range, else its default stay
 | actuation, press, release | 25–1125 ‰ each | 750, 25, 25 |
 | reset zone | ≤ 150 ‰ | 50 |
 | (after the above) if actuation ≤ reset zone | actuation := reset zone + 25 | |
-| rapid trigger enabled | any | off |
+| rapid trigger enabled | any | off (kept as stored; never used, calibration.md) |
 | bottom dead zone | ≤ 10, only if byte 332 bit 6 | 5 |
 | classic release | 25–1125 ‰ | 100 |
 | response curve | per field (calibration.md) | 0, 15, 50, 80, 40, 10 |

@@ -57,7 +57,7 @@ Ranked by the 2026-11-28 review (read-only agents over the ELF and source):
 - **Vial combos and macros**: shown and saved by vial.rocks but never executed (dmk's combo and macro code is
   compiled out). Removing them changes the EEPROM slot layout (the keymap resets once).
 - **`ikarosu_diag` (0xF0) out of the main build** (done since: removed from every dmk-based build,
-  [presence.md](presence.md)): ~0.5 KB flash, 467 B RAM; `tools/calib.py` then needs the recovery image.
+  [presence.md](presence.md)): ~0.5 KB flash, 467 B RAM; `tools/calib.py` now needs `firmware/` with DIP SW5 ON.
 - **Stacks** (main 2 KiB, USB task 2 KiB, keyboard task 1.5 KiB): up to ~2 KiB RAM, only after measuring
   high-water marks on the keyboard.
 - **From the 2026-12-01 audit, estimated, not done:** task stacks sized by call graph (worst case: USB task

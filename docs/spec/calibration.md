@@ -9,8 +9,7 @@ reference image. Background and measurements: [../calibration.md](../calibration
 Turn each 12-bit reading of a populated key (ec-scan.md) into a logical pressed/released state, the way stock
 firmware A2.49 does: a per-key actuation threshold built from the factory calibration in EEPROM and a rest level
 measured at power-up, with a fixed 50-count release hysteresis. Where that isn't possible for a key, a fallback
-decides: a fixed actuation point on a per-key calibrated range ("classic"; rapid trigger was removed 2026-12-01). Formerly: or rapid trigger if a stored setting
-asks for it.
+decides: a fixed actuation point on a per-key calibrated range ("classic"; rapid trigger was removed 2026-12-01).
 
 ## Inputs and outputs
 
@@ -32,8 +31,8 @@ changes.
    - if the key is currently up: pressed ⇔ reading > *T*.
 
    That is, it presses strictly above *T* and releases at or below *T* − 50. Afterwards the key's fallback state is
-   overwritten: logical state = the result, "latched" = the result, extreme = 0 (so the fallback would resume
-   cleanly, though in practice a key never loses *T* once it has one).
+   overwritten: logical state = the result (so the fallback would resume cleanly, though in practice a key never
+   loses *T* once it has one).
 3. **Fallback** otherwise (no *T* yet, or none possible for this boot): classic, below (no rapid trigger).
 
 "Currently down" is the key's logical state from its previous decision, whichever rule made it.
@@ -107,7 +106,7 @@ Ranges at boot:
 Nothing in ikarosu measures new ranges (dmk's interactive calibration can't be started: see Absent). Stored ranges
 can only come from a record an earlier firmware wrote, or from ikarosu re-saving what it loaded.
 
-All keys start up, not latched, extreme 0.
+All keys start up.
 
 ## Fallback parameters
 
@@ -119,22 +118,16 @@ the same values)*:
 | rapid trigger enabled | off | byte at offset 308 | kept as stored; never used (no rapid trigger, below) |
 | bottom dead zone (steps of 25 permille) | 5 | byte 309, only if debug-flags bit 6 is set | ≤ 10 |
 | actuation point (permille) | 750 | u16 at 310 | 25…1125 |
-| RT press distance | 25 | u16 at 312 | 25…1125 |
-| RT release distance | 25 | u16 at 314 | 25…1125 |
+| RT press distance (unused) | 25 | u16 at 312 | 25…1125 |
+| RT release distance (unused) | 25 | u16 at 314 | 25…1125 |
 | reset zone (top dead zone) | 50 | u16 at 316 | ≤ 150 |
 | classic release hysteresis | 100 | u16 at 322 | 25…1125 |
 
 Out-of-range stored values keep the default. After loading: if actuation ≤ reset zone, actuation = reset zone + 25.
 
-Deliberate difference from the reference: the reference copies byte 308 into a C boolean without normalising it,
-so stored values other than 0 and 1 give undefined results. The requirement is 0 = off, any other value = on. No
-firmware writes values other than 0 and 1 there.
-
 Per pass, the snapshot used for every key of the pass:
 
-- in classic mode, the "release" parameter is the classic hysteresis (not the RT release distance);
-- (no longer applies: rapid trigger is removed) in rapid-trigger mode with the custom-calibration flag clear, RT press and release distances are raised to at
-  least 100;
+- the "release" parameter is the classic hysteresis (not the RT release distance);
 - actuation, press and release are capped at 1000 (the bottom of travel; no curve, see Absent).
 
 ## Fallback: classic mode
@@ -160,10 +153,6 @@ Removed 2026-12-01 (user decision): ikarosu never uses rapid trigger. The fallba
 the settings record's rapid-trigger byte (offset 308) says; the byte is kept as stored and written back unchanged.
 Deliberate difference from the reference, which used rapid trigger for fallback keys when a stored record enabled
 it (only keys without a factory threshold *T*, and every key during its first 15 samples after power-up).
-
-The extreme is only read while the key is latched, and steps 1 and 2 overwrite it before it can be read again. So
-its value while not latched is unobservable. (The reference stores 0 instead of *v* in step 1 once its per-key raw
-thresholds are built, a few dozen passes after boot; this changes no output.)
 
 ## Settings record (EEPROM 0x08081500, 336 bytes)
 
@@ -230,7 +219,7 @@ gives the same behaviour as having none.
 |---|---|---|
 | rest sum, rest count, factory threshold *T* per key position (75) | RAM | reset |
 | baseline, peak, scale per key; fallback parameters | RAM, loaded from the record | reset; never changed at run time |
-| per-key decision state: down, latched, extreme | RAM | reset; cleared to up at load |
+| per-key decision state: down | RAM | reset; cleared to up at load |
 | settings record | EEPROM 0x08081500 | permanent; main variant rewrites it as above |
 | factory tables | EEPROM 0x08081000–0x0808133F | permanent; read-only |
 | diagnostic record per key position (75): latest valid reading, minimum, maximum, logical-change count (revised 2026-12-01; only in builds with the diagnostic command) | RAM | reset; minimum, maximum and change count also cleared by the diagnostic reset (usb.md 7.5) |
@@ -330,16 +319,6 @@ Classic fallback (defaults *A* 750, *H* 100, *Z* 50):
 | 20 | 4095 | 16082 | 3077 | 2672 |
 | 2000 | 4095 | 31282 | 3572 | 3363 |
 
-Rapid trigger (range 800/3170, *A* 750, *p* = *r* = 25, *Z* 50, dead zone 5 → E = 875). Input travel sequence and
-expected (down, extreme) after each:
-
-| travel | 0 | 500 | 749 | 750 | 900 | 1000 | 860 | 851 | 850 | 849 | 824 | 850 | 874 | 875 | 600 | 60 | 50 | 700 | 750 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| down | 0 | 0 | 0 | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
-| extreme | 0 | 500 | 749 | 750 | 875 | 875 | 875 | 875 | 850 | 849 | 824 | 850 | 874 | 875 | 600 | 60 | 50 | 700 | 750 |
-
-(Readings for a given travel: the smallest reading with that travel, e.g. 750 → 2578, 1000 → 3171.)
-
 Settings record (CRC-16/CCITT-FALSE): the records ikarosu's main variant writes on a keyboard that started without
 one. With last profile 0: header `45 4a 4b 48 02 4b 37 31` (CRC 0x3137), body = `20 03` × 75, `62 0c` × 75, then
 bytes 308–335 = `00 05 ee 02 19 00 19 00 32 00 84 16 0f 89 64 00 00 0f 32 50 28 0a 12 03 c0 9f 3e 86`. Same with
@@ -357,9 +336,8 @@ ignores.)
 2. **Fallback for keys without *T*:** the fallback's defaults (actuation at reading 2578) are much deeper than
    stock's uncalibrated rule (fixed 1375, release 1175, ../calibration.md). Keep dmk's for equivalence, or switch
    to stock's fixed threshold as the fallback?
-3. **Rapid trigger and the settings record:** nothing in ikarosu can turn rapid trigger on or measure ranges. Drop
-   the RT and stored-range paths (read the record only to preserve it), or keep them for equivalence with a record
-   left by older firmware?
+3. **Rapid trigger and the settings record:** answered 2026-12-01: rapid trigger is dropped (No rapid trigger,
+   above); its bytes are kept as stored. Stored ranges are still read for the classic fallback.
 4. **Writing the whole record for a Bluetooth profile change** rewrites calibration ranges and settings too. Should
    the new firmware keep the profile byte elsewhere (eeprom.md) and leave this record read-only?
 5. **T0 and T2:** unused. If T0 turns out to be the factory rest level, *T* could be T0 + F1 on the factory scale

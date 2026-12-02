@@ -45,8 +45,8 @@ ignore SW1.
 
 ## What was removed with it (no state reporting beyond normal use)
 
-- **`0xF0` diagnostics** (per-key raw sensor readings, the full 6 KB EEPROM): gone from every build.
-  `tools/calib.py` went with it.
+- **`0xF0` diagnostics** (per-key raw sensor readings, the full 6 KB EEPROM): gone from every dmk-based build, and
+  `tools/calib.py` with it. Both are back in `firmware/`, answered only while DIP SW5 is ON (spec/usb.md 7.5).
 - **Vial's switch-matrix query** (which keys are down right now; Vial's matrix tester): refused.
 - **dmk's VIA custom-value handler** (usevia.app menus: tuning, calibration UI, debug readouts, key/raw/travel
   strings, Bluetooth pairing over raw HID): not in the main build. Vial never showed these menus. Bluetooth
