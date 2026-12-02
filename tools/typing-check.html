@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ikarosu typing check</title>
+<!--
+  One key press = one event. Type a known passage (or free text); the page records every keydown/keyup
+  with timestamps and reports:
+    - doubles: a key released and pressed again within the chatter window (default 30 ms), or held for less
+      than the short-press limit (default 20 ms): the same limits as the firmware's chatter counters (0xF0);
+    - stuck/missed releases: a second keydown (not OS auto-repeat) without a keyup in between, keyups with no
+      keydown, keys still down at the end;
+    - against the passage: extra characters (a doubled letter = likely chatter), missing characters (possible
+      dropped press) and plain typos (substitutions).
+  Open it in a browser (file://), turn the input method to 英数 / ABC, click the box and type.
+  Nothing leaves the page; "Save log" downloads the raw events as JSON.
+-->
+<style>
+  :root { color-scheme: light dark; --bad: #d33; --warn: #c80; --ok: #2a2; --mut: #888; }
+  body { font: 15px/1.45 -apple-system, system-ui, sans-serif; max-width: 980px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .mut { color: var(--mut); }
+  textarea { width: 100%; box-sizing: border-box; font: 16px/1.5 ui-monospace, Menlo, monospace; padding: 10px; }
+  #target { height: 90px; }
+  #typing { height: 180px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+  label { white-space: nowrap; }
+  input[type=number] { width: 60px; }
+  button { font: inherit; padding: 4px 12px; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; font-size: 14px; }
+  th, td { text-align: left; padding: 3px 8px; border-bottom: 1px solid #8884; vertical-align: top; }
+  .bad { color: var(--bad); font-weight: 600; } .warn { color: var(--warn); font-weight: 600; } .ok { color: var(--ok); font-weight: 600; }
+  .sum { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 12px 0; }
+  .sum div { border: 1px solid #8885; border-radius: 6px; padding: 8px 10px; }
+  .sum b { display: block; font-size: 22px; }
+  code { font: 13px ui-monospace, Menlo, monospace; }
+  #live { font: 13px ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<h1>Typing check: one press, one event</h1>
+<p class="mut">Type the passage below into the box (or clear it to type anything). Don't fix typos if you can help it:
+backspace is recorded, but uncorrected text gives the cleanest comparison. Input method: 英数 / ABC.</p>
+
+<div class="row">
+  <select id="preset">
+    <option value="en">English pangrams</option>
+    <option value="dbl">Double letters (hardest for chatter)</option>
+    <option value="sym">Numbers and JIS symbols</option>
+    <option value="none">No passage (timing checks only)</option>
+  </select>
+  <label>chatter window <input type="number" id="win" value="30" min="1"> ms</label>
+  <label>short press under <input type="number" id="short" value="20" min="1"> ms</label>
+</div>
+<textarea id="target" spellcheck="false"></textarea>
+
+<p><b>Type here</b> <span class="mut" id="live">0 presses</span></p>
+<textarea id="typing" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+
+<div class="row">
+  <button id="analyze">Analyze</button>
+  <button id="reset">Reset</button>
+  <button id="save">Save log</button>
+  <span class="mut">Analysis also updates every time you pause for 1.5 s.</span>
+</div>
+
+<div id="out"></div>
+
+<script>
+const PRESETS = {
+  en: "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. " +
+      "How vexingly quick daft zebras jump! Sphinx of black quartz, judge my vow. " +
+      "Waltz, bad nymph, for quick jigs vex. The five boxing wizards jump quickly.",
+  dbl: "Tomorrow the committee will assess all the successful applications. Bookkeeping needs " +
+       "careful attention: three little kittens kept running across the hallway, and the balloon popped. " +
+       "Mississippi, Tennessee, coffee, toffee, apple, pepper, moon, sleep, all, happy, goodbye.",
+  sym: "1234567890 0987654321 -^\\ @[ ;:] ,./\\ !\"#$%&'() =~| `{ +*} <>?_ 1+1=2, 3*4=12; [a] {b} (c) \"d\" 'e'.",
+  none: ""
+};
+const $ = id => document.getElementById(id);
+let ev = [];           // {t, type:'d'|'u', code, key, rep}
+const t0 = () => ev.length ? ev[0].t : 0;
+
+$('preset').onchange = () => { $('target').value = PRESETS[$('preset').value]; };
+$('target').value = PRESETS.en;
+
+const box = $('typing');
+box.addEventListener('keydown', e => {
+  ev.push({ t: e.timeStamp, type: 'd', code: e.code, key: e.key, rep: e.repeat });
+  live();
+});
+box.addEventListener('keyup', e => {
+  ev.push({ t: e.timeStamp, type: 'u', code: e.code, key: e.key, rep: false });
+});
+box.addEventListener('paste', e => e.preventDefault());
+let idle;
+box.addEventListener('keyup', () => { clearTimeout(idle); idle = setTimeout(analyze, 1500); });
+window.addEventListener('blur', () => ev.push({ t: performance.now(), type: 'blur' }));
+
+function live() {
+  const n = ev.filter(x => x.type === 'd' && !x.rep).length;
+  $('live').textContent = `${n} presses`;
+}
+$('analyze').onclick = analyze;
+$('reset').onclick = () => { ev = []; box.value = ''; $('out').innerHTML = ''; live(); box.focus(); };
+$('save').onclick = () => {
+  const blob = new Blob([JSON.stringify({ target: $('target').value, typed: box.value,
+    ua: navigator.userAgent, events: ev }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `typing-check-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  a.click();
+};
+
+const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const vis = c => c === ' ' ? '␣' : c === '\n' ? '⏎' : c;
+const ms = x => `${Math.round(x)} ms`;
+
+function analyze() {
+  const WIN = +$('win').value || 30, SHORT = +$('short').value || 20;
+  const down = new Map();      // code -> keydown event (current press)
+  const lastUp = new Map();    // code -> time of last release
+  const presses = [];          // {code,key,t,dur,gap}
+  const flags = [];            // {sev, t, code, key, what}
+  let repeats = 0;
+
+  for (const e of ev) {
+    if (e.type === 'blur') { // releases are lost when the window loses focus
+      down.clear(); continue;
+    }
+    if (e.type === 'd') {
+      if (e.rep) { repeats++; continue; }
+      if (down.has(e.code)) {
+        flags.push({ sev: 'bad', t: e.t, code: e.code, key: e.key,
+          what: `second press without a release (${ms(e.t - down.get(e.code).t)} after the first): missed release or double` });
+      }
+      const p = { code: e.code, key: e.key, t: e.t, dur: null, gap: lastUp.has(e.code) ? e.t - lastUp.get(e.code) : null };
+      if (p.gap !== null && p.gap < WIN) {
+        flags.push({ sev: 'bad', t: e.t, code: e.code, key: e.key,
+          what: `pressed again ${ms(p.gap)} after its release: likely chatter (double)` });
+      }
+      down.set(e.code, p); presses.push(p);
+    } else {
+      const p = down.get(e.code);
+      if (!p) {
+        // Modifier+key combos on macOS can drop keyups of the non-modifier key; only flag non-Meta cases.
+        flags.push({ sev: 'warn', t: e.t, code: e.code, key: e.key, what: 'release with no press seen' });
+        continue;
+      }
+      p.dur = e.t - p.t;
+      if (p.dur < SHORT) {
+        flags.push({ sev: 'warn', t: e.t, code: e.code, key: e.key,
+          what: `held only ${ms(p.dur)}: short press (a chatter half, or a very light tap)` });
+      }
+      down.delete(e.code); lastUp.set(e.code, e.t);
+    }
+  }
+  for (const [code, p] of down) {
+    flags.push({ sev: 'warn', t: p.t, code, key: p.key, what: 'still down at the end (no release seen)' });
+  }
+
+  // Text comparison: the characters produced (box.value) against the passage.
+  const target = $('target').value, typed = box.value;
+  let cmp = null;
+  if (target) cmp = compare(target.slice(0, Math.max(0, typed.length + 20)), typed);
+
+  // Per-key stats
+  const per = new Map();
+  for (const p of presses) {
+    const s = per.get(p.code) || { code: p.code, key: p.key, n: 0, minDur: Infinity, minGap: Infinity };
+    s.n++; if (p.dur !== null) s.minDur = Math.min(s.minDur, p.dur);
+    if (p.gap !== null) s.minGap = Math.min(s.minGap, p.gap);
+    per.set(p.code, s);
+  }
+
+  const bad = flags.filter(f => f.sev === 'bad').length, warn = flags.length - bad;
+  const durs = presses.filter(p => p.dur !== null).map(p => p.dur).sort((a, b) => a - b);
+  const med = durs.length ? durs[durs.length >> 1] : 0;
+  const verdict = (bad || (cmp && (cmp.dbl.length || cmp.miss.length)))
+    ? '<span class="bad">problems found</span>' : warn ? '<span class="warn">check the warnings</span>' : '<span class="ok">one press, one event</span>';
+
+  let h = `<h2>${verdict}</h2><div class="sum">
+    <div>Presses<b>${presses.length}</b><span class="mut">${repeats} OS auto-repeats ignored</span></div>
+    <div>Doubles / missed releases<b class="${bad ? 'bad' : 'ok'}">${bad}</b><span class="mut">timing, all keys</span></div>
+    <div>Warnings<b class="${warn ? 'warn' : 'ok'}">${warn}</b><span class="mut">short presses, lone releases</span></div>
+    <div>Median hold<b>${ms(med)}</b><span class="mut">shortest ${durs.length ? ms(durs[0]) : '–'}</span></div>`;
+  if (cmp) h += `
+    <div>Extra characters<b class="${cmp.dbl.length ? 'bad' : 'ok'}">${cmp.dbl.length}</b><span class="mut">doubled letters (+${cmp.ext.length} other)</span></div>
+    <div>Missing characters<b class="${cmp.miss.length ? 'bad' : 'ok'}">${cmp.miss.length}</b><span class="mut">possible drops</span></div>
+    <div>Typos<b>${cmp.sub.length}</b><span class="mut">substitutions (probably you)</span></div>
+    <div>Accuracy<b>${cmp.acc}%</b><span class="mut">${typed.length} chars typed</span></div>`;
+  h += `</div>`;
+
+  if (flags.length) {
+    h += `<h3>Timing flags</h3><table><tr><th>at</th><th>key</th><th>what</th></tr>` +
+      flags.sort((a, b) => a.t - b.t).map(f =>
+        `<tr><td>${((f.t - t0()) / 1000).toFixed(2)} s</td><td><code>${esc(f.code)}</code> ${esc(vis(f.key || ''))}</td><td class="${f.sev}">${esc(f.what)}</td></tr>`).join('') + `</table>`;
+  }
+  if (cmp && (cmp.dbl.length || cmp.ext.length || cmp.miss.length || cmp.sub.length)) {
+    const row = (cls, kind, x) => `<tr><td>${x.pos}</td><td class="${cls}">${kind}</td><td><code>${esc(x.ctx)}</code></td></tr>`;
+    h += `<h3>Text differences</h3><table><tr><th>char #</th><th>kind</th><th>context (expected → typed)</th></tr>` +
+      cmp.dbl.map(x => row('bad', `doubled “${esc(vis(x.c))}”`, x)).join('') +
+      cmp.miss.map(x => row('bad', `missing “${esc(vis(x.c))}”`, x)).join('') +
+      cmp.ext.map(x => row('warn', `extra “${esc(vis(x.c))}”`, x)).join('') +
+      cmp.sub.map(x => row('', `typo “${esc(vis(x.c))}”`, x)).join('') + `</table>`;
+    h += `<p class="mut">A doubled letter together with a timing flag on the same key is chatter. A missing
+      letter with no timing flag is a press the keyboard never sent (or one you didn't make — retype the spot to see).
+      Backspaces and corrections show up as typos/extras here.</p>`;
+  }
+  h += `<h3>Per key</h3><table><tr><th>key</th><th>presses</th><th>shortest hold</th><th>shortest re-press gap</th></tr>` +
+    [...per.values()].sort((a, b) => a.code.localeCompare(b.code)).map(s =>
+      `<tr><td><code>${esc(s.code)}</code> ${esc(vis(s.key))}</td><td>${s.n}</td>` +
+      `<td class="${s.minDur < SHORT ? 'warn' : ''}">${isFinite(s.minDur) ? ms(s.minDur) : '–'}</td>` +
+      `<td class="${s.minGap < WIN ? 'bad' : ''}">${isFinite(s.minGap) ? ms(s.minGap) : '–'}</td></tr>`).join('') + `</table>`;
+  $('out').innerHTML = h;
+}
+
+// Levenshtein alignment of expected vs typed; classifies insertions of a repeated character as doubles.
+function compare(a, b) {
+  const n = a.length, m = b.length, W = m + 1;
+  const d = new Uint32Array((n + 1) * W);
+  for (let i = 0; i <= n; i++) d[i * W] = i;
+  for (let j = 0; j <= m; j++) d[j] = j;
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) {
+    const c = a[i - 1] === b[j - 1] ? 0 : 1;
+    d[i * W + j] = Math.min(d[(i - 1) * W + j - 1] + c, d[(i - 1) * W + j] + 1, d[i * W + j - 1] + 1);
+  }
+  // Typed text may stop mid-passage: end at the best i for the full typed length.
+  let i = 0; for (let k = 0; k <= n; k++) if (d[k * W + m] < d[i * W + m]) i = k;
+  let j = m; const ops = [];
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && d[i * W + j] === d[(i - 1) * W + j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)) {
+      ops.push(a[i - 1] === b[j - 1] ? ['=', i - 1, j - 1] : ['s', i - 1, j - 1]); i--; j--;
+    } else if (j > 0 && d[i * W + j] === d[i * W + j - 1] + 1) { ops.push(['+', i, j - 1]); j--; }
+    else { ops.push(['-', i - 1, j]); i--; }
+  }
+  ops.reverse();
+  const ctx = (ai, bj) => `${a.slice(Math.max(0, ai - 8), ai + 8)} → ${b.slice(Math.max(0, bj - 8), bj + 8)}`.replace(/\n/g, '⏎');
+  const dbl = [], ext = [], miss = [], sub = []; let same = 0;
+  for (const [k, ai, bj] of ops) {
+    if (k === '=') same++;
+    else if (k === 's') sub.push({ c: b[bj], pos: bj + 1, ctx: ctx(ai, bj) });
+    else if (k === '+') {
+      const c = b[bj];
+      (b[bj - 1] === c || b[bj + 1] === c ? dbl : ext).push({ c, pos: bj + 1, ctx: ctx(ai, bj) });
+    } else miss.push({ c: a[ai], pos: bj + 1, ctx: ctx(ai, bj) });
+  }
+  return { dbl, ext, miss, sub, acc: (100 * same / Math.max(1, ops.length)).toFixed(1) };
+}
+</script>
+</body>
+</html>
