@@ -484,3 +484,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   release on two readings a scan apart (about 20 ms in emulation, not checked on hardware); same thresholds
   (press >= T1 + 2, release <= T1 - 49). Next: edge confirmation in `firmware/` (press on 2 readings, release
   after 20 ms under the line).
+- 2026-12-02: **firmware/ edge confirmation** (`1.0.0-ea82e61`, main, bound, Bank 2 47,124 B, RAM 13,928 B static)
+  installed on the test keyboard (A8); E0 granted without the chord (SW1 bypass); tide paused during the install.
+  Back as A2.00, same serial. Pending: typing check (`tools/typing-check.html`) and fast repeats of one key.
