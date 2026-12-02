@@ -493,4 +493,5 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - 2026-12-02: **firmware/ 1.1.0, unbound** (`1.1.0-48e65ab`, main, no unit binding, Bank 2 47,148 B, RAM 13,928 B
   static) installed on the test keyboard (A8) with `ikarosu flash`; E0 granted without the chord (SW1 bypass); tide
   paused during the install. Back as A2.00; `ikarosu list` shows PD-KB820WS rev A8 and the same serial, now read from
-  the keyboard's own EEPROM identity block (first install of an unbound image). Pending: every key, PFU tool splash.
+  the keyboard's own EEPROM identity block (first install of an unbound image). User: **everything
+  works**; the PFU keymap tool's splash shows 1.1.0. Tagged `v1.1.0` (`48e65ab`, the installed image).
