@@ -52,8 +52,8 @@ Then check the repository itself:
 
 - The main firmware's submodules are checked out: `firmware/third_party/FreeRTOS-Kernel` and
   `firmware/third_party/tinyusb`. For the recovery image only: `third_party/dmk`, and inside it
-  `platforms/raspberrypi/pico-sdk` and `platforms/raspberrypi/pico-sdk/lib/tinyusb` (see the README's "How to build
-  and install" for the exact commands).
+  `platforms/raspberrypi/pico-sdk` and `platforms/raspberrypi/pico-sdk/lib/tinyusb` (see "By hand" in
+  [INSTALLATION.md](../../INSTALLATION.md) for the exact commands).
 - `vendor/HHKB820_FW_JP_A249.hfb` exists and its SHA-256 equals `OFFICIAL_A249_SHA256` in `cli/src/hfb.rs`. If it
   is missing, the user has to place their own copy there (from PFU); nothing can be built without it (step 3).
 - The toolchain image exists: `docker image inspect ikarosu-toolchain`.
