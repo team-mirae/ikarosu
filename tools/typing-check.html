@@ -136,8 +136,9 @@ function analyze() {
       }
       const p = { code: e.code, key: e.key, t: e.t, dur: null, gap: lastUp.has(e.code) ? e.t - lastUp.get(e.code) : null };
       if (p.gap !== null && p.gap < WIN) {
-        flags.push({ sev: 'bad', t: e.t, code: e.code, key: e.key,
-          what: `pressed again ${ms(p.gap)} after its release: likely chatter (double)` });
+        flags.push({ sev: 'warn', t: e.t, code: e.code, key: e.key,
+          what: `pressed again ${ms(p.gap)} after its release: chatter only if the text shows an extra letter here ` +
+                `(ikarosu 1.1 sends releases 20 ms late, so fast repeats of one key land here)` });
       }
       down.set(e.code, p); presses.push(p);
     } else {
@@ -181,8 +182,8 @@ function analyze() {
 
   let h = `<h2>${verdict}</h2><div class="sum">
     <div>Presses<b>${presses.length}</b><span class="mut">${repeats} OS auto-repeats ignored</span></div>
-    <div>Doubles / missed releases<b class="${bad ? 'bad' : 'ok'}">${bad}</b><span class="mut">timing, all keys</span></div>
-    <div>Warnings<b class="${warn ? 'warn' : 'ok'}">${warn}</b><span class="mut">short presses, lone releases</span></div>
+    <div>Missed releases<b class="${bad ? 'bad' : 'ok'}">${bad}</b><span class="mut">second press without a release</span></div>
+    <div>Warnings<b class="${warn ? 'warn' : 'ok'}">${warn}</b><span class="mut">quick re-presses, short presses, lone releases</span></div>
     <div>Median hold<b>${ms(med)}</b><span class="mut">shortest ${durs.length ? ms(durs[0]) : '–'}</span></div>`;
   if (cmp) h += `
     <div>Extra characters<b class="${cmp.dbl.length ? 'bad' : 'ok'}">${cmp.dbl.length}</b><span class="mut">doubled letters (+${cmp.ext.length} other)</span></div>
