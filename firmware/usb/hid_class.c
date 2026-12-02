@@ -32,24 +32,14 @@ typedef struct {
 static hidc_itf_t s_itf[ITF_COUNT];
 static uint8_t s_rhport;
 
-/* IN buffers: 8, 32, 64, 32 bytes (usb.md 5); OUT: 64 for interfaces 2 and 3; one control buffer. */
-CFG_TUSB_MEM_ALIGN static uint8_t s_in0[8];
-CFG_TUSB_MEM_ALIGN static uint8_t s_in1[32];
-CFG_TUSB_MEM_ALIGN static uint8_t s_in2[64];
-CFG_TUSB_MEM_ALIGN static uint8_t s_in3[32];
+/* IN reports go out of the caller's buffer: no staging copy. Every report fits one packet (IN endpoint sizes 8, 32,
+ * 64, 32 bytes, usb.md 5), and the STM32 FSDEV driver copies the first packet into USB packet memory inside
+ * usbd_edpt_xfer (dcd_edpt_xfer -> dcd_transmit_packet), so the buffer is not read after hidc_send returns.
+ * Re-check this when TinyUSB is updated. OUT: 64 for interfaces 2 and 3; one control buffer. */
+static const uint8_t IN_SIZE[ITF_COUNT] = {8u, 32u, 64u, 32u};
 CFG_TUSB_MEM_ALIGN static uint8_t s_out2[HID_EP_BUF];
 CFG_TUSB_MEM_ALIGN static uint8_t s_out3[HID_EP_BUF];
 CFG_TUSB_MEM_ALIGN static uint8_t s_ctrl[HID_EP_BUF];
-
-static uint8_t *in_buf(uint8_t itf, uint16_t *size)
-{
-    switch (itf) {
-    case 0: *size = sizeof s_in0; return s_in0;
-    case 1: *size = sizeof s_in1; return s_in1;
-    case 2: *size = sizeof s_in2; return s_in2;
-    default: *size = sizeof s_in3; return s_in3;
-    }
-}
 
 static uint8_t *out_buf(uint8_t itf) { return itf == ITF_VENDOR ? s_out2 : s_out3; }
 
@@ -78,13 +68,10 @@ bool hidc_send(uint8_t itf, const void *buf, uint16_t len)
     if (!hidc_ready(itf)) {
         return false;
     }
-    uint16_t size;
-    uint8_t *b = in_buf(itf, &size);
-    if (len > size) {
-        len = size;
+    if (len > IN_SIZE[itf]) {
+        len = IN_SIZE[itf];
     }
-    memcpy(b, buf, len);
-    return usbd_edpt_xfer(s_rhport, s_itf[itf].ep_in, b, len, false);
+    return usbd_edpt_xfer(s_rhport, s_itf[itf].ep_in, (uint8_t *)(uintptr_t)buf, len, false);
 }
 
 uint8_t hidc_protocol(uint8_t itf) { return itf < ITF_COUNT ? s_itf[itf].protocol : HID_PROTOCOL_REPORT_MODE; }
