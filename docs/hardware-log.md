@@ -471,3 +471,16 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   Bank 2 47,744 B), first clean-room install on this keyboard (it ran a dmk-based build before);
   `ikarosu flash` with the chord; tide paused during the install. Back as A2.00, same serial.
   User (preliminary): **it works.**
+- 2026-12-02: **firmware/ audit batch** (`1.0.0-4bf438d`, 20 commits after `v1.0.0`: settings saved on battery and
+  CRC written last, stale replies dropped on mount, ADC-timeout recovery, tide writes outside the suspended
+  scheduler, 0xF0 sub 0x07 stack readout, RAM/flash savings), main, bound, Bank 2 47,068 B, RAM 13,800 B static,
+  installed on the test keyboard (A8) in one flash at the user's request (one-feature rule waived); E0 granted
+  without the chord (SW1 bypass); tide paused during the install. Back as A2.00, same serial.
+  Pending: every key and calibration, scan timing, battery profile save, Vial, tide, PFU tool, Bluetooth, stacks.
+- 2026-12-02: `tools/typing-check.html` on the audit batch (A8), English pangrams: one double. K reported down,
+  up 1.7 ms later, down again 0.9 ms after, released 100 ms later ("quickk"): a one-pass dip under the release
+  line. The user has seen doubles on every board, possibly on stock too. Stock A2.49 in openhhkb's hybrid-emu
+  (the A8's dumps) confirms both edges: press on two readings in a row (a re-read about 0.6 ms after the first),
+  release on two readings a scan apart (about 20 ms in emulation, not checked on hardware); same thresholds
+  (press >= T1 + 2, release <= T1 - 49). Next: edge confirmation in `firmware/` (press on 2 readings, release
+  after 20 ms under the line).
