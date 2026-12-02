@@ -186,8 +186,14 @@ void host_model_step(void);
  * `matrix` (5 rows x 15-bit columns): a pending diagnostic reset, SW5 read, rows high + op-amp on (t_on), the
  * timed op-amp warm-up with interrupts on, the 69 cells with the pipelined decision, the op-amp off, and the
  * scan timing record. Steps 1-2 and 5 (sensor power, ADC, settings snapshot) and the battery ADC disable are the
- * caller's (scan_hw.c). Returns true if any bit of `matrix` changed. Flash code calls it: long call. */
-PLATFORM_LONG_CALL bool scan_pass_cells(uint16_t *matrix, bool battery);
+ * caller's (scan_hw.c). Returns SCAN_CELLS_CHANGED if any bit of `matrix` changed, plus SCAN_CELLS_ADC_DEAD if
+ * the ADC stopped answering: once SCAN_DEAD_CELLS cells in a row timed out, the rest of the pass is not converted
+ * (no more polls with interrupts masked) and every sample of the pass counts as invalid. The caller then treats
+ * the pass as an ADC timeout (recovery, strike). Flash code calls it: long call. */
+#define SCAN_CELLS_CHANGED  1u
+#define SCAN_CELLS_ADC_DEAD 2u
+#define SCAN_DEAD_CELLS     2u
+PLATFORM_LONG_CALL unsigned scan_pass_cells(uint16_t *matrix, bool battery);
 
 /* A pass ended by an ADC timeout (ec-scan.md "Scan timing record"): count it (saturating). RAM code. */
 PLATFORM_LONG_CALL void scan_diag_note_adc_timeout(void);

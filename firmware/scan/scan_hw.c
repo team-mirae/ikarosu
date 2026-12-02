@@ -263,15 +263,16 @@ scan_pass_result_t scan_pass(uint16_t *matrix)
 
     /* 3. (op-amp kept on for calibration: never in ikarosu.) 4 and 6 (op-amp on, warm-up), the cells and end of
      * pass 1-2 (last decision, op-amp off) run from RAM. */
-    bool changed = scan_pass_cells(matrix, battery);
+    unsigned cells = scan_pass_cells(matrix, battery);
 
-    /* End of pass 3: on battery the ADC is disabled. */
-    if (battery && !adc_disable()) {
+    /* End of pass 3: on battery the ADC is disabled. An ADC that stopped answering mid-pass (every cell from some
+     * point on invalid) is treated like a timeout before the cells: recovery and a strike. */
+    if ((cells & SCAN_CELLS_ADC_DEAD) || (battery && !adc_disable())) {
         scan_adc_needs_recovery = true;
         scan_diag_note_adc_timeout();
         return SCAN_PASS_ADC_TIMEOUT;
     }
-    return changed ? SCAN_PASS_CHANGED : SCAN_PASS_SAME;
+    return (cells & SCAN_CELLS_CHANGED) ? SCAN_PASS_CHANGED : SCAN_PASS_SAME;
 }
 
 /* ---- Power-source switch and sensor power (hooks for the hybrid module) ------------------------------ */

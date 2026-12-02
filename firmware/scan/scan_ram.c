@@ -210,7 +210,7 @@ static inline bool set_bit(uint16_t *matrix, unsigned col, unsigned row, bool do
     return nw != old;
 }
 
-SCAN_RAMFUNC bool scan_pass_cells(uint16_t *matrix, bool battery)
+SCAN_RAMFUNC unsigned scan_pass_cells(uint16_t *matrix, bool battery)
 {
     gpio_regs_t *pb = GPIOB;
     gpio_regs_t *pc = GPIOC;
@@ -226,6 +226,7 @@ SCAN_RAMFUNC bool scan_pass_cells(uint16_t *matrix, bool battery)
     bool first_cell = true;
     uint16_t t_first = 0u;
     uint16_t invalid = 0u;
+    uint8_t timeouts = 0u; /* cells in a row whose ADC wait timed out */
 
     /* Diagnostics: a pending reset; SW5 (PA7, active low) decides whether this pass's readings are recorded. */
     diag_reset_apply();
@@ -285,10 +286,10 @@ SCAN_RAMFUNC bool scan_pass_cells(uint16_t *matrix, bool battery)
             SCAN_HW_SYNC();
             uint16_t t_r = tim_now();
 
-            /* 6. ADC idle (ADSTP clear), bounded. */
-            bool valid = true;
+            /* 6. ADC idle (ADSTP clear), bounded. A dead ADC is not polled again this pass. */
+            bool valid = timeouts < SCAN_DEAD_CELLS;
             uint32_t n = SCAN_CELL_POLLS;
-            while (adc->CR & ADC_CR_ADSTP) {
+            while (valid && (adc->CR & ADC_CR_ADSTP)) {
                 SCAN_HW_SYNC();
                 if (--n == 0u) {
                     valid = false;
@@ -334,6 +335,11 @@ SCAN_RAMFUNC bool scan_pass_cells(uint16_t *matrix, bool battery)
             first_cell = false;
             if (!valid) {
                 invalid++;
+                if (timeouts < SCAN_DEAD_CELLS) {
+                    timeouts++;
+                }
+            } else {
+                timeouts = 0u;
             }
             last_release = tim_now();
             have_pending = true;
@@ -372,5 +378,5 @@ SCAN_RAMFUNC bool scan_pass_cells(uint16_t *matrix, bool battery)
     }
     tr->invalid = sat_add16(tr->invalid, invalid);
     tr->passes++;
-    return changed;
+    return (changed ? SCAN_CELLS_CHANGED : 0u) | (timeouts >= SCAN_DEAD_CELLS ? SCAN_CELLS_ADC_DEAD : 0u);
 }

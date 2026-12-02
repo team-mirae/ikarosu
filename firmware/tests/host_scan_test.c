@@ -1006,12 +1006,15 @@ static void test_pass_decisions(void)
     CHECK(scan_pass(mat) == SCAN_PASS_SAME && (mat[4] & (1u << 13)), "invalid sample keeps the key pressed");
     eoc_fail_col = eoc_fail_row = -1;
     CHECK(scan_pass(mat) == SCAN_PASS_CHANGED && !(mat[4] & (1u << 13)), "valid reading releases it");
-    /* ADSTP stuck: every sample invalid, nothing changes, the pass completes */
+    /* ADSTP stuck: every sample invalid, nothing changes; two cells in a row timed out, so the ADC is not polled
+     * again this pass and the pass counts as an ADC timeout (recovery, strike) */
     stuck_adstp = true;
     reading[13][3] = 0;
     obs_reset();
-    CHECK(scan_pass(mat) == SCAN_PASS_SAME && mat[3] == (1u << 13) && n_conversions == 0, "ADSTP stuck: no conversions");
+    CHECK(scan_pass(mat) == SCAN_PASS_ADC_TIMEOUT && mat[3] == (1u << 13) && n_conversions == 0,
+          "ADSTP stuck: no conversions, ADC timeout");
     stuck_adstp = false;
+    scan_adc_needs_recovery = false;
 }
 
 static void test_battery_and_oversampling(void)
