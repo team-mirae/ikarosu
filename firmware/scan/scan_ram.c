@@ -37,7 +37,6 @@ uint32_t scan_pass_ms;
 uint8_t scan_diag_collect;
 scan_timing_t scan_timing;
 volatile uint8_t scan_diag_reset_req;
-static uint8_t diag_reset_done;
 
 static inline uint16_t tim_now(void) { return (uint16_t)TIM2->CNT; }
 
@@ -175,30 +174,6 @@ static inline uint16_t sat_add16(uint16_t a, uint16_t b)
 
 SCAN_RAMFUNC void scan_diag_note_adc_timeout(void) { scan_timing.adc_timeouts = sat_add16(scan_timing.adc_timeouts, 1u); }
 
-/* usb.md 7.5 sub 0x03, applied at the start of a pass by the scan task. */
-static inline __attribute__((always_inline)) void diag_reset_apply(void)
-{
-    uint8_t req = scan_diag_reset_req;
-    if (req == diag_reset_done) {
-        return;
-    }
-    diag_reset_done = req;
-    for (unsigned i = 0; i < SCAN_CELLS; i++) {
-        scan_diag_min[i] = 0xFFFFu;
-        scan_diag_max[i] = 0u;
-        scan_diag_changes[i] = 0u;
-        scan_diag_short[i] = 0u;
-        scan_diag_quick[i] = 0u;
-        scan_diag_up_max[i] = 0u;
-        scan_diag_down_min[i] = 0xFFFFu;
-    }
-    scan_timing.warm_min = 0xFFFFu;
-    scan_timing.warm_max = 0u;
-    scan_timing.pass_max = 0u;
-    scan_timing.adc_timeouts = 0u;
-    scan_timing.invalid = 0u;
-}
-
 /* ---- The pass ----------------------------------------------------------------------------------------- */
 
 static inline bool set_bit(uint16_t *matrix, unsigned col, unsigned row, bool down)
@@ -228,8 +203,8 @@ SCAN_RAMFUNC unsigned scan_pass_cells(uint16_t *matrix, bool battery)
     uint16_t invalid = 0u;
     uint8_t timeouts = 0u; /* cells in a row whose ADC wait timed out */
 
-    /* Diagnostics: a pending reset; SW5 (PA7, active low) decides whether this pass's readings are recorded. */
-    diag_reset_apply();
+    /* Diagnostics: SW5 (PA7, active low) decides whether this pass's readings are recorded (a pending reset was
+     * applied by scan_pass, in flash, before this call). */
     scan_diag_collect = (GPIOA->IDR & (1u << SCAN_DIP_SW5_PIN)) ? 0u : 1u;
 
     /* Start of pass 4: all rows high, op-amp on (t_on), PC6 high, PB15 low. */

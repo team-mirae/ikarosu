@@ -164,6 +164,8 @@ extern volatile uint8_t scan_diag_reset_req;
 
 /* Boot: minimum 0xFFFF, the rest 0; off time unknown. */
 void scan_diag_init(void);
+/* Flash, scan task: a pending diagnostic reset (sub 0x03), before the cells of a pass. */
+void scan_diag_reset_apply(void);
 
 /* Flash code: scanning paused (timer stopped, sensor off, power saving, > 16 ms since the last pass), so the next
  * off time can't be measured with the 16-bit timer. */

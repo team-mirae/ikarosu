@@ -259,6 +259,7 @@ scan_pass_result_t scan_pass(uint16_t *matrix)
     /* 5. Settings snapshot for this pass, taken just before the op-amp goes on (the spec allows it inside the
      * warm-up; before it is equivalent and keeps the warm-up a pure, RAM-resident timed wait). */
     scan_params_snapshot(&scan_params);
+    scan_diag_reset_apply();
 
     /* 3. (op-amp kept on for calibration: never in ikarosu.) 4 and 6 (op-amp on, warm-up), the cells and end of
      * pass 1-2 (last decision, op-amp off) run from RAM. */

@@ -11,10 +11,9 @@
 
 #include "settings_record.h"
 
-void scan_diag_init(void)
+static void diag_clear(void)
 {
     for (unsigned i = 0; i < SCAN_CELLS; i++) {
-        scan_diag_latest[i] = 0u;
         scan_diag_min[i] = 0xFFFFu;
         scan_diag_max[i] = 0u;
         scan_diag_changes[i] = 0u;
@@ -22,9 +21,31 @@ void scan_diag_init(void)
         scan_diag_quick[i] = 0u;
         scan_diag_up_max[i] = 0u;
         scan_diag_down_min[i] = 0xFFFFu;
+    }
+    scan_timing.warm_min = 0xFFFFu;
+    scan_timing.warm_max = 0u;
+    scan_timing.pass_max = 0u;
+    scan_timing.adc_timeouts = 0u;
+    scan_timing.invalid = 0u;
+}
+/* usb.md 7.5 sub 0x03: applied by scan_pass (flash) before the cells of the next pass, in the scan task. */
+static uint8_t diag_reset_done;
+void scan_diag_reset_apply(void)
+{
+    uint8_t req = scan_diag_reset_req;
+    if (req != diag_reset_done) {
+        diag_reset_done = req;
+        diag_clear();
+    }
+}
+void scan_diag_init(void)
+{
+    for (unsigned i = 0; i < SCAN_CELLS; i++) {
+        scan_diag_latest[i] = 0u;
         scan_diag_edge_ms[i] = SCAN_EDGE_NONE;
     }
-    scan_timing = (scan_timing_t){.warm_min = 0xFFFFu, .off_last = 0xFFFFu};
+    scan_timing = (scan_timing_t){.off_last = 0xFFFFu};
+    diag_clear();
 }
 
 uint16_t scan_diag_value(unsigned kind, unsigned index)
