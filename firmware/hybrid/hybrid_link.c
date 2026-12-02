@@ -175,13 +175,15 @@ void link_reset_after_stop(link_t *l)
 
 /* ---- SPI interrupt side ------------------------------------------------------------------------------ */
 
-static void reply_start(link_t *l, const uint8_t *payload, uint8_t n)
+/* The payload is already in l->reply[1..n] (command_reply writes it there: no reply is active when a command is
+ * handled, link_rx). */
+static bool reply_go(link_t *l, uint8_t n)
 {
     l->reply[0] = LINK_REPLY_MARKER;
-    memcpy(&l->reply[1], payload, n);
     l->reply_len = (uint8_t)(n + 1u);
     l->reply_pos = 1u; /* reply[0] goes to the data register now */
     l->reply_active = true;
+    return true;
 }
 
 static void notification(link_t *l, uint8_t value, uint32_t now)
@@ -215,65 +217,58 @@ static void notification(link_t *l, uint8_t value, uint32_t now)
 
 static bool command_reply(link_t *l, uint8_t cmd, uint32_t now)
 {
-    uint8_t p[LINK_PACKET_SIZE];
+    uint8_t *p = &l->reply[1];
     switch (cmd) {
     case LINK_CMD_HELLO:
         l->hello = true;
         p[0] = LINK_HELLO_REPLY;
-        reply_start(l, p, 1u);
-        return true;
+        return reply_go(l, 1u);
     case LINK_CMD_POLL:
         if (l->req != LINK_REQ_NONE) {
-            memset(p, 0, sizeof p);
+            memset(p, 0, LINK_PACKET_SIZE);
             p[0] = l->req == LINK_REQ_SELECT ? 0x10u : 0x40u;
             if (!l->req_polled) {
                 rlog_put(RLOG_POLLED, l->req, now); /* the first poll of this request */
             }
             l->req_polled = true;
         } else if (l->batt_pending) {
-            memset(p, 0, sizeof p);
+            memset(p, 0, LINK_PACKET_SIZE);
             p[0] = 0x80u;
             l->batt_pending = false;
-        } else if (l->q_count) {
-            RREC_INC16(fetched);
-            memcpy(p, l->queue[l->q_head], sizeof p);
-            l->q_head = (uint8_t)((l->q_head + 1u) % LINK_QUEUE_DEPTH);
-            l->q_count--;
         } else {
-            memcpy(p, l->kb, sizeof p);
-        }
-        reply_start(l, p, LINK_PACKET_SIZE);
-        return true;
-    case LINK_CMD_FOLLOW_PI:
-        if ((l->req == LINK_REQ_PAIR || l->req == LINK_REQ_IDLE) && l->req_polled) {
-            if (l->req == LINK_REQ_PAIR) {
-                p[0] = 0x01u;
-                p[1] = l->req_slot;
-            } else {
-                p[0] = 0x10u;
-                p[1] = 0x00u;
+            const uint8_t *src = l->kb;
+            if (l->q_count) {
+                RREC_INC16(fetched);
+                src = l->queue[l->q_head];
+                l->q_head = (uint8_t)((l->q_head + 1u) % LINK_QUEUE_DEPTH);
+                l->q_count--;
             }
-            rlog_put(RLOG_COMPLETED, l->req, now);
-            l->req = LINK_REQ_NONE;
-            l->req_polled = false;
-            reply_start(l, p, 2u);
-            return true;
+            memcpy(p, src, LINK_PACKET_SIZE);
         }
-        return false;
+        return reply_go(l, LINK_PACKET_SIZE);
+    case LINK_CMD_FOLLOW_PI:
+    case LINK_CMD_FOLLOW_SEL: { /* the follow-up of a polled pair/idle (PI) or select (SEL) request */
+        bool sel = cmd == LINK_CMD_FOLLOW_SEL;
+        bool match = sel ? l->req == LINK_REQ_SELECT : (l->req == LINK_REQ_PAIR || l->req == LINK_REQ_IDLE);
+        if (!match || !l->req_polled) {
+            return false;
+        }
+        uint8_t n = 1u;
+        if (sel) {
+            p[0] = l->req_slot;
+        } else {
+            p[0] = l->req == LINK_REQ_PAIR ? 0x01u : 0x10u;
+            p[1] = l->req == LINK_REQ_PAIR ? l->req_slot : 0x00u;
+            n = 2u;
+        }
+        rlog_put(RLOG_COMPLETED, l->req, now);
+        l->req = LINK_REQ_NONE;
+        l->req_polled = false;
+        return reply_go(l, n);
+    }
     case LINK_CMD_BATTERY:
         p[0] = l->batt_reported;
-        reply_start(l, p, 1u);
-        return true;
-    case LINK_CMD_FOLLOW_SEL:
-        if (l->req == LINK_REQ_SELECT && l->req_polled) {
-            p[0] = l->req_slot;
-            rlog_put(RLOG_COMPLETED, l->req, now);
-            l->req = LINK_REQ_NONE;
-            l->req_polled = false;
-            reply_start(l, p, 1u);
-            return true;
-        }
-        return false;
+        return reply_go(l, 1u);
     case 0x83u:
     case 0x85u:
     case 0x61u:
@@ -288,9 +283,10 @@ static bool command_reply(link_t *l, uint8_t cmd, uint32_t now)
 static bool command(link_t *l, uint8_t cmd, uint32_t now)
 {
     bool reply = command_reply(l, cmd, now);
-    if (cmd != 0x00u && cmd != 0x83u && cmd != 0x85u && cmd != 0x61u && cmd != 0x93u) {
-        /* a command from the radio (the notification prefixes are recorded with their value byte), after its
-         * effect, so the state bytes show the reply in progress */
+    if (cmd != 0x00u && !l->notify_cmd) {
+        /* a command from the radio (a notification prefix just set notify_cmd: it is recorded with its value
+         * byte; notify_cmd is always 0 on entry, link_rx), after its effect, so the state bytes show the reply
+         * in progress */
         rrec.d.last_cmd = cmd;
         link_record_event(l, cmd == LINK_CMD_HELLO ? RREC_EV_HELLO : RREC_EV_COMMAND, now);
     }
