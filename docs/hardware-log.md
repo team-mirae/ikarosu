@@ -467,3 +467,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   bound, Bank 2 47,744 B, installed on the test keyboard; tide paused during the install. Back as A2.00 (PFU's
   version, unchanged), same serial. GetKeymap read back from the keyboard: the splash shows `1.0.0` on the number
   row, then ikarosu / .teammirae / .com.
+- 2026-12-02: **firmware/ 1.0.0 on the A7** (`1.0.0-d19c186`, `ikarosu build --version 1.0.0`, main, bound to the A7,
+  Bank 2 47,744 B), first clean-room install on this keyboard (it ran a dmk-based build before);
+  `ikarosu flash` with the chord; tide paused during the install. Back as A2.00, same serial.
+  User (preliminary): **it works.**
