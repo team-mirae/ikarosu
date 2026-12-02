@@ -27,6 +27,8 @@ void pfu_channel_service(uint32_t now);
 unsigned pfu_channel_queued(void);
 bool pfu_channel_handoff_pending(void);
 void pfu_channel_reset(void);
+/* Drop queued replies (bus reset, unplug): the host that asked is gone. A pending E0 handoff stays pending. */
+void pfu_channel_drop_replies(void);
 
 #if !defined(IKAROSU_VARIANT_RECOVERY)
 /* main: one bada-tide event when the channel is idle (no replies, no handoff), mounted and EP 0x83 free. */

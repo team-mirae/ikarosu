@@ -695,6 +695,11 @@ static void test_e0(void)
     CHECK(g_last_reply_n == 1 && pfu_channel_queued() == 2, "GetKeymap: 1 sent, 2 queued");
     pfu("AA AA 02 00 00");
     CHECK(g_last_reply_n == 0 && pfu_channel_queued() == 2, "request with 2 replies queued: dropped");
+    pfu_channel_drop_replies(); /* bus reset or unplug */
+    CHECK(pfu_channel_queued() == 0 && !pfu_channel_handoff_pending(), "bus reset: queued replies dropped");
+    g_ep_ready[ITF_VENDOR] = true;
+    pfu("AA AA 87 00 02 01 00");
+    CHECK(g_last_reply_n == 1 && pfu_channel_queued() == 2, "after the reset a new request is handled");
     for (int i = 0; i < 2; i++) {
         g_ep_ready[ITF_VENDOR] = true;
         pfu_channel_service(g_now);

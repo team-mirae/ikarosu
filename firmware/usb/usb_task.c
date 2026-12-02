@@ -122,17 +122,38 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
     return usb_desc_string(index, s_string) ? s_string : NULL;
 }
 
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+static uint8_t s_vial_reply[VIAL_REPORT_LEN];
+static bool s_vial_pending; /* a Vial reply waits for EP 0x85 (usb.md 7.3) */
+#endif
+
 /* ---- mount, suspend, resume (usb.md 10) ---------------------------------------------------------------- */
+
+/* Replies queued before a bus reset or an unplug answer a host that is gone: dropped on both edges, so the
+ * first request after re-enumeration is handled and not answered with a stale reply (Vial) or preceded by
+ * unasked replies (PFU). A pending E0 handoff is kept. */
+static void drop_stale_replies(void)
+{
+    pfu_channel_drop_replies();
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    s_vial_pending = false;
+#endif
+}
 
 void tud_mount_cb(void)
 {
+    drop_stale_replies();
     s_mounted = true;
     s_suspended = false;
     (void)indicators_refresh(kuv_now()); /* LEDs resume at once (deliberate difference) */
     report_resync();
 }
 
-void tud_umount_cb(void) { s_mounted = false; }
+void tud_umount_cb(void)
+{
+    s_mounted = false;
+    drop_stale_replies();
+}
 
 void tud_suspend_cb(bool remote_wakeup_en)
 {
@@ -155,8 +176,6 @@ void tud_resume_cb(void)
 /* ---- channels -------------------------------------------------------------------------------------------- */
 
 #if !defined(IKAROSU_VARIANT_RECOVERY)
-static uint8_t s_vial_reply[VIAL_REPORT_LEN];
-static bool s_vial_pending;
 
 /* usb.md 7.3: the reply leaves as soon as EP 0x85 is free; only then is EP 0x06 re-armed. */
 static void vial_flush(void)

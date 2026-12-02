@@ -118,9 +118,10 @@ void pfu_channel_service(uint32_t now)
 
 unsigned pfu_channel_queued(void) { return s_tx_count; }
 bool pfu_channel_handoff_pending(void) { return s_handoff; }
+void pfu_channel_drop_replies(void) { s_tx_head = s_tx_count = 0; }
 void pfu_channel_reset(void)
 {
-    s_tx_head = s_tx_count = 0;
+    pfu_channel_drop_replies();
     s_handoff = false;
 }
 
