@@ -7,7 +7,7 @@ the dmk-based `scripts/build.sh` with `recovery/` and `patches/`. Hardware rules
 every install.
 
 State: every module of the specs is implemented (platform, scan + calibration, keys, USB, Vial, hybrid), the
-settings-record writer runs, a build can be bound to one keyboard, and bound builds are packed into a `.hfb`
+settings-record writer runs, a build can be bound to one keyboard (optional from 1.1.0), and builds are packed into a `.hfb`
 that the ikarosu CLI accepts. The first install (2026-12-01, hardware log) failed: Ctrl, the first cell of every
 pass, chattered. Fixed after the spec revision of 2026-12-01 (QUESTIONS.md, "fix 2026-12-01"): an explicit op-amp
 warm-up before the first cell, the scan timing and per-key diagnostic records, and the 0xF0 diagnostic command
@@ -56,7 +56,7 @@ key over USB and Bluetooth, Vial, tide, E0 both ways, SW6, wake from sleep; docs
 
 ```sh
 git submodule update --init firmware/third_party/FreeRTOS-Kernel firmware/third_party/tinyusb
-firmware/build.sh                          # main variant (report queue 12), not bound to a keyboard
+firmware/build.sh                          # main variant (report queue 12), not bound: any keyboard
 IKAROSU_VARIANT=recovery firmware/build.sh # recovery variant (report queue 16)
 python3 firmware/tests/run_tests.py
 ```
@@ -76,8 +76,12 @@ initial cache into `firmware/build/`; `usb/module.cmake` turns that into `build/
 part of a file name. Other fields of the unit file (`stable_only`, the scan's `usb` block) are ignored.
 
 Outputs: bound `ikarosu-fw-<variant>-<type>-bound.bin` and, when `vendor/HHKB820_FW_JP_A249.hfb` is present,
-`ikarosu-fw-<variant>-<type>-bound.hfb` (`-override-bound` with an identity override). Without a unit file the
-build warns that the image is not bound, writes `ikarosu-fw-<variant>-unbound.bin` and packs no `.hfb`.
+`ikarosu-fw-<variant>-<type>-bound.hfb` (`-override-bound` with an identity override). Without a unit file (1.1.0
+on, binding is optional) the image is not bound: `ikarosu-fw-<variant>-unbound.bin` and, with the official file,
+`ikarosu-fw-<variant>-unbound.hfb`. An unbound image answers the PFU `0x02` request with the keyboard's own factory
+identity block in the data EEPROM (type `0x08080310`, revision `0x08080324`, serial `0x08080328`, valid when
+`0x08080350` holds `0xAAAA`; blank otherwise), so it fits any HHKB Hybrid Type-S JIS; `ikarosu flash` and the
+official tool install it like a bound one.
 
 `tools/pack_hfb.py` takes PFU's official A2.49 (SHA-256 checked), replaces Bank 2 (padded with `FF`), stamps the
 container version A2.50, recomputes the inner (Bank 2) and outer CRC-16/MCRF4XX, then re-checks the result with

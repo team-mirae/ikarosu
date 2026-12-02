@@ -3,7 +3,7 @@
 ikarosu is custom firmware for the **HHKB Professional HYBRID Type-S** (JIS layout). The quick way is the agent
 prompt in the [README](README.md); this page has the details behind it.
 
-**Current version: 1.0.0.** From 1.0.0 the firmware is ikarosu's own, written from scratch for this one keyboard
+**Current version: 1.1.0.** From 1.0.0 the firmware is ikarosu's own, written from scratch for this one keyboard
 ([`firmware/`](firmware/README.md)). Earlier builds were based on [dmk](https://github.com/aroum/dmk); the
 recovery image still is ([RECOVERY.md](RECOVERY.md)). Version numbers live in [`firmware/VERSION`](firmware/VERSION),
 and releases are tagged `v<version>`.
@@ -29,7 +29,7 @@ Paste this into Claude Code, Codex, Gemini CLI or similar:
 Clone https://github.com/team-mirae/ikarosu if it isn't cloned yet, then follow docs/prompts/SETUP.md in it.
 ```
 
-It checks your machine, proposes what to install, and prepares a released version (1.0.0) or the latest build
+It checks your machine, proposes what to install, and prepares a released version (1.1.0) or the latest build
 for your keyboard ([docs/prompts/SETUP.md](docs/prompts/SETUP.md)). It stops before installing firmware and asks
 first.
 
@@ -65,10 +65,13 @@ included).
    cli/target/release/ikarosu list
    ```
 
-3. Build a released version for that keyboard. Every image is built for one keyboard and refuses any other:
+3. Build a released version. From 1.1.0 an image needn't be bound to one keyboard: without `--target` it
+   reports each keyboard's own identity and fits any HHKB Hybrid Type-S JIS. With `--target` it is bound to that
+   keyboard and refuses any other:
 
    ```sh
-   cli/target/release/ikarosu build --target <serial> --version 1.0.0
+   cli/target/release/ikarosu build --version 1.1.0                    # not bound
+   cli/target/release/ikarosu build --target <serial> --version 1.1.0  # bound to one keyboard
    ```
 
    Leave out `--version` to build the source as it is (not recommended). For the recovery image, see
@@ -77,7 +80,7 @@ included).
 4. Install the image it printed:
 
    ```sh
-   cli/target/release/ikarosu flash build/ikarosu-main-1.0.0-<commit>-<serial>-jis.hfb --target <serial>
+   cli/target/release/ikarosu flash build/ikarosu-main-1.1.0-<commit>-jis.hfb --target <serial>
    ```
 
    The keyboard drops off USB, installs for about 3 minutes, and comes back. Don't type on it meanwhile. If the
@@ -90,7 +93,7 @@ More on the CLI: [docs/cli.md](docs/cli.md).
 
 ## Checking installation
 
-Open the PFU keymap tool. You should see the ikarosu version (`1.0.0`), `IKAROSU`, `.TEAMMIRAE`, and `.COM`. The
+Open the PFU keymap tool. You should see the ikarosu version (`1.1.0`), `IKAROSU`, `.TEAMMIRAE`, and `.COM`. The
 tool's own version field still says `A2.00`: that is the number PFU's updater compares, kept below the official
 A2.49 so that the official firmware can always be installed over ikarosu.
 

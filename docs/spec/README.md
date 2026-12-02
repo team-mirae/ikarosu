@@ -93,6 +93,7 @@ fetches stall while the data EEPROM is programmed; `tools/check_ramcode.py` enfo
 | Radio attention pulse, 1600 µs by default | `hybrid/hybrid_hw.c` (`HYB_ATTN_PULSE_US`) | |
 | SW6 recovery: erase the Bank 2 vector page so Bank 1's updater starts | `platform/sw6.c`, `platform/ramfunc.c` | [RECOVERY.md](../../RECOVERY.md) |
 | Image identity `IKAROSU\|AHJX01\|<version>-<commit>\|END` | `platform/identity.c` | |
+| PFU `0x02` identity: the bound unit's type, revision and serial, or (unbound, 1.1.0 on) the keyboard's factory identity block in the data EEPROM (`0x08080310`/`0x324`/`0x328`, valid when `0x08080350` = `0xAAAA`, blank otherwise) | `usb/pfu_channel.c`, `usb/pfu_proto.c` | [docs/cli.md](../cli.md) |
 
 No watchdog is used (user decision): a hang on battery needs a power cycle.
 
@@ -100,6 +101,7 @@ No watchdog is used (user decision): a hang on battery needs a power cycle.
 
 ```sh
 IKAROSU_UNIT=local/<unit>.json firmware/build.sh   # bound main image (+ .hfb when vendor/ has A2.49)
+firmware/build.sh                                  # unbound main image (+ .hfb), 1.1.0 on
 python3 firmware/tests/run_tests.py                # host tests
 ```
 

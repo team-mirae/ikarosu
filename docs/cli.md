@@ -16,7 +16,7 @@ and `recovery/`, so run them inside the repository.
 | `ikarosu list` | Lists connected HHKB Hybrids: type, revision, **serial**, application and boot versions, application or updater running. Read-only (sends only `0x02`). |
 | `ikarosu flash <file> --target <serial> [--yes \| --ignore-warnings] [--official <file>]` | Installs a `.hfb`. Back to stock: flash your copy of `HHKB820_FW_JP_A249.hfb`. |
 | `ikarosu check <file> [--official <file>] [--require-bound]` | Runs `flash`'s container checks on the file only (no keyboard, nothing sent) and prints the Bank 2 bytes used. Says whether a build is bound to a serial without printing the serial. `--require-bound` also fails unless the manifest names a `PD-KB820*` type, a revision and a serial. Used by `firmware/tests/test_pack_identity.py`. |
-| `ikarosu build --target <serial> [--version <commit\|tag\|number>] [--variant main\|recovery]` | Builds ikarosu for one keyboard (below). Sends nothing to a keyboard, except `0x02` when the serial isn't in `local/`. |
+| `ikarosu build [--target <serial>] [--version <commit\|tag\|number>] [--variant main\|recovery]` | Builds ikarosu (below): bound to one keyboard with `--target`, or (1.1.0 on, main only) not bound. Sends nothing to a keyboard, except `0x02` when the serial isn't in `local/`. |
 | `ikarosu remap --target <serial> <file>` | Applies an `ikarosu-remap/1` file (below), writing only the keys that differ. |
 | `ikarosu remap --target <serial> --dump` | Prints the whole keymap (every layer, every key) as an `ikarosu-remap/1` file. |
 | `ikarosu reset-keymap --target <serial>` | Resets the stored keymap, macros and combos to the build's defaults (VIA `0x0A`), after unlocking Vial. Calibration is untouched. Refuses on firmware without a VIA interface (stock, the recovery image). |
@@ -56,8 +56,15 @@ and `<commit>` otherwise; a working tree with changes to tracked files adds `-di
   TinyUSB) is cloned from the local submodule stores at that version's pin. `vendor/` is symlinked in, the unit is
   written as the clone's `local/test-keyboard.json`, and that version's own build script runs. The clone is
   removed afterwards.
-- **Checked:** the image must carry the target's serial, type and revision in its manifest (versions from before
-  builds were bound to a keyboard are refused) and pass `flash`'s container checks.
+- **Checked:** a bound image must carry the target's serial, type and revision in its manifest (versions from
+  before builds were bound to a keyboard are refused), an unbound one a blank binding; both must pass `flash`'s
+  container checks.
+- **Without `--target`** (1.1.0 on, `--variant main` only): an unbound image,
+  `build/ikarosu-main-<version>-<commit>-jis.hfb`, with no serial in its name. It answers the PFU `0x02` request
+  with the keyboard's own factory identity (type, revision and serial from the identity block in its data EEPROM,
+  which ikarosu never writes), so one file fits every HHKB Hybrid Type-S JIS. `flash` still names the keyboard
+  with `--target`, and the official HHKB Keymap Tool installs it the same way as a bound build. The dmk-based
+  builds (recovery, main before 1.0.0) are bound-only; a version before 1.1.0 packs no unbound `.hfb`.
 - **Size budget:** prints `Bank 2: <used> of 65536 bytes used, <free> free` (the STM32 section without its trailing
   `FF` padding). Over 64 KiB is refused; under 2048 bytes free gives a warning. `firmware/build.sh` and
   `scripts/build.sh` print the same line. `firmware/`'s linker script also refuses more than 64 KiB of flash or less
@@ -86,7 +93,9 @@ with `usb_identity_override` in its unit file, add the VID:PID to that file your
 - not a 282,672-byte Hybrid container, no `AHJX01` model ID, outer or inner CRC wrong (CRC-16/MCRF4XX), Bank 2
   reset vector not a Thumb address inside Bank 2;
 - nRF section different from the official A2.49 (PFU's updater would reject it);
-- an ikarosu build bound to another serial, or to another type or revision than the target;
+- an ikarosu build bound to another serial, or to another type or revision than the target (unbound builds,
+  1.1.0 on, fit any target);
+- an unbound ikarosu build from before 1.1.0 (it would answer `0x02` with a blank identity);
 - the target isn't a `PD-KB820*`.
 
 **Warnings:** listed, then you type `yes` to go on. `--yes` (same as `--ignore-warnings`) accepts them without

@@ -82,7 +82,7 @@ win.
 | Bank 1 / Bank 2 | the two 64 KiB flash banks: Bank 1 is PFU's updater (never written), Bank 2 holds the firmware |
 | `.hfb` | PFU's firmware container, installed by PFU's keymap tool or `ikarosu flash` |
 | E0 | the PFU vendor command that starts a firmware update |
-| unit file | `local/<name>.json`: one keyboard's PFU serial, which builds are bound to |
+| unit file | `local/<name>.json`: one keyboard's PFU serial, which a build can be bound to (optional from 1.1.0) |
 | SW1–SW6 | the DIP switches on the back; SW6 at power-up hands over to PFU's updater (the way back); in `firmware/`, SW1 bypasses the chord and SW5 enables diagnostics |
 | ROM DFU | the STM32's built-in bootloader, used only for read-only backups |
 | dmk | [aroum/dmk](https://github.com/aroum/dmk), the firmware the recovery image is built on |
