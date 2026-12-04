@@ -500,3 +500,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   leaves the slot, and the note saying so is discarded outside `--tide-probe`. With the tool closed, through
   `Bada --tide-probe` (bada's link paused): erase all (chord) → pair (chord) → **slot 0** → Forget → "slot 0 freed
   on the keyboard" → pair (chord) → **slot 0**. Unpair one works on 1.1.0; bada left paired (slot 0).
+- 2026-12-04: **firmware/ 1.1.0, unbound, on the A7** (`1.1.0-48e65ab`, tag `v1.1.0`, the image installed on the A8,
+  Bank 2 47,148 B) with `ikarosu flash`; E0 granted with the A S D F chord; tide paused during the install. Back as
+  A2.00; `ikarosu list` shows PD-KB820BS rev A7 and the same serial. Pending: user check of every key and calibration.
