@@ -510,4 +510,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   switches"). Cause: `firmware/` answers `0x06` with a constant `0x01` (Mac), while `0x05` reports SW1/SW2 OFF
   (HHK mode); the tool rejects the mismatch. The A8 runs with SW1 ON (Mac on stock), so it never showed. Keyboard
   otherwise fine; documented in CAUTION.md. Fix (user's call): `0x05` now always reports SW1 ON, SW2 OFF
-  (Mac mode); SW3-SW6 as set; the SW1 chord bypass still reads the real switch. Not yet installed.
+  (Mac mode); SW3-SW6 as set; the SW1 chord bypass still reads the real switch.
+- 2026-12-06: **firmware/ 1.1.1, unbound** (`1.1.1-a76f6e7`, main, Bank 2 47,148 B) installed on the A7 with
+  `ikarosu flash`; E0 granted with the A S D F chord (DIP all OFF); tide paused during the install. Back as A2.00;
+  `ikarosu list` shows PD-KB820BS rev A7 and the same serial. Pending: HHKB Keymap Tool with DIP all OFF, key and
+  calibration check.
