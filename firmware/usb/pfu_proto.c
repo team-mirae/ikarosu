@@ -86,6 +86,9 @@ int pfu_handle_report(const pfu_identity_t *id, uint8_t dipsw, const uint8_t *re
         return 1;
     }
     case 0x05: { /* GetDipswInformation: 12 bytes, one per switch, 1 = ON */
+        /* SW1/SW2 always read as Mac mode (SW1 ON, SW2 OFF), whatever the switches say, to match the constant
+         * 0x06 reply: PFU's tool refuses a keyboard whose mode differs from the one its DIP switches select. */
+        dipsw = (uint8_t)((dipsw & ~0x03U) | 0x01U);
         uint8_t *p = reply(replies, 0, cmd, 0, 0, 12);
         for (int i = 0; i < 6; i++) p[i] = (dipsw >> i) & 1U;
         return 1;

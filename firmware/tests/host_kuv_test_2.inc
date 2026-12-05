@@ -929,7 +929,8 @@ static void test_f0_gate(void)
     /* other commands are unaffected by SW5 */
     g_dip = 0x10;
     pfu("AA AA 05 00 00");
-    CHECK(!memcmp(pfu_reply(0), "\x55\x55\x05\x00\x00\x0C\x00\x00\x00\x00\x01\x00", 12), "0x05 reports SW5 ON");
+    CHECK(!memcmp(pfu_reply(0), "\x55\x55\x05\x00\x00\x0C\x01\x00\x00\x00\x01\x00", 12),
+          "0x05 reports SW5 ON, SW1/SW2 as Mac mode");
     /* one reply each; dropped like any request while replies are queued */
     g_auto_ready = false;
     g_ep_ready[ITF_VENDOR] = true;

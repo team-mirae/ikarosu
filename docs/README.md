@@ -83,7 +83,7 @@ win.
 | `.hfb` | PFU's firmware container, installed by PFU's keymap tool or `ikarosu flash` |
 | E0 | the PFU vendor command that starts a firmware update |
 | unit file | `local/<name>.json`: one keyboard's PFU serial, which a build can be bound to (optional from 1.1.0) |
-| SW1–SW6 | the DIP switches on the back; SW6 at power-up hands over to PFU's updater (the way back); in `firmware/`, SW1 bypasses the chord and SW5 enables diagnostics |
+| SW1–SW6 | the DIP switches on the back; SW6 at power-up hands over to PFU's updater (the way back); in `firmware/`, SW1 bypasses the chord and SW5 enables diagnostics; SW1/SW2 are always reported to PFU's tool as Mac mode |
 | ROM DFU | the STM32's built-in bootloader, used only for read-only backups |
 | dmk | [aroum/dmk](https://github.com/aroum/dmk), the firmware the recovery image is built on |
 | bada / tide | Mirae's input harness and its link protocol to the keyboard |

@@ -282,6 +282,10 @@ def test_pfu(tmp):
             check(real[:30] == mine[:30] and real[54:] == mine[54:], "[2] 0x02 identity/boot fields equal real")
         else:
             check(real == mine, f"[2] 0x{cmd:02x} reply identical to the real keyboard")
+    for dip in (0x00, 0x02, 0x03, 0x3C):
+        _, (r,) = core.req("aaaa050000", dip=dip)
+        want = bytes([1, 0]) + bytes((dip >> i) & 1 for i in range(2, 6))
+        check(r[6:12] == want, f"[2] 0x05 with switches 0x{dip:02x}: SW1/SW2 reported as Mac mode, SW3-SW6 as set")
     _, (info,) = core.req("aaaa020000")
     check(tuple(info[46:50]) < (0x0A, 0x02, 0x04, 0x09), "[3] reported version older than A2.49")
     act, (r,) = core.req("aaaae00000")

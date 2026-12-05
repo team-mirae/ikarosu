@@ -504,3 +504,10 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   Bank 2 47,148 B) with `ikarosu flash`; E0 granted with the A S D F chord; tide paused during the install. Back as
   A2.00; `ikarosu list` shows PD-KB820BS rev A7 and the same serial. User: **installed** (install succeeded). Pending:
   key and calibration check (user will revisit).
+- 2026-12-06: A7 (1.1.0 unbound, DIP all OFF): `ikarosu list` shows PD-KB820BS rev A7, app A2.00, application
+  running. The HHKB Keymap Tool stops at "Reading the keyboard information..." with its DIP-mode error ("When DIP
+  switch 1 and 2 are set to on or when the HHKB setting mode ... is different to the one that is set with the DIP
+  switches"). Cause: `firmware/` answers `0x06` with a constant `0x01` (Mac), while `0x05` reports SW1/SW2 OFF
+  (HHK mode); the tool rejects the mismatch. The A8 runs with SW1 ON (Mac on stock), so it never showed. Keyboard
+  otherwise fine; documented in CAUTION.md. Fix (user's call): `0x05` now always reports SW1 ON, SW2 OFF
+  (Mac mode); SW3-SW6 as set; the SW1 chord bypass still reads the real switch. Not yet installed.

@@ -107,6 +107,12 @@ typing is harmless. If a program asks for the chord when you didn't start anythi
 - **A build with more layers keeps the stored keymap** (Vial), so the new layers stay empty and their keys do
   nothing (seen: Fn+RShift after the ANSI build). `ikarosu reset-keymap` loads the build's defaults (it asks for the A S D F chord to unlock Vial); re-apply
   your edits after.
+- **Builds up to 1.1.0: the official tool needs DIP SW1 ON (SW2 OFF).** They always report keyboard mode `0x01`
+  (Mac) but the real SW1/SW2 positions. In any other mode (e.g. all OFF = HHK mode) the HHKB Keymap Tool stops at
+  "Reading the keyboard information..." with "When DIP switch 1 and 2 are set to on or when the HHKB setting mode
+  ... is different ... change the DIP switches." Typing is unaffected; `ikarosu` itself doesn't care. Set SW1 ON
+  with the keyboard unplugged, then reopen the tool. Later builds report SW1/SW2 as Mac mode whatever their
+  positions, so the tool works with any setting. (Seen on the A7, 1.1.0, all switches OFF, 2026-12-06.)
 - **Only one configurator at a time.** VIA, Vial, the official tool and our scripts on the same keyboard at once
   produce errors.
 - **Karabiner-Elements can seize the keyboard** and lock out every tool. Set the device to ignored in Karabiner
