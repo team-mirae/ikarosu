@@ -515,3 +515,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   `ikarosu flash`; E0 granted with the A S D F chord (DIP all OFF); tide paused during the install. Back as A2.00;
   `ikarosu list` shows PD-KB820BS rev A7 and the same serial. User: **the HHKB Keymap Tool now
   works** with DIP all OFF. Pending: key and calibration check.
+- 2026-12-06: **firmware/ 1.1.1, unbound** (`1.1.1-a76f6e7`, main, Bank 2 47,148 B, the image installed on the A7)
+  installed on the A8 with `ikarosu flash`, plugged straight into the Mac mini; E0 granted without the chord (SW1
+  bypass); tide paused during the install. Back as A2.00; `ikarosu list` shows PD-KB820WS rev A8 and the same
+  serial. User: **install success**, works for now. Pending: full key and calibration check.
