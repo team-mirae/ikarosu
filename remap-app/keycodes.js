@@ -25,19 +25,37 @@ const media = {
   0xad: "Stop", 0xae: "Play", 0xb0: "Eject", 0xbd: "Bright+", 0xbe: "Bright−",
 };
 
-// dmk's HHKB custom keycodes from 0x7E00 (vial.json customKeycodes order) and ikarosu's.
-const custom = {
+// Mouse keycodes (HHKB Studio: stick buttons, thumbs, pads).
+const mouse = {
+  0xcd: "Mouse ↑", 0xce: "Mouse ↓", 0xcf: "Mouse ←", 0xd0: "Mouse →", 0xd1: "Button 1", 0xd2: "Button 2",
+  0xd3: "Button 3", 0xd4: "Button 4", 0xd5: "Button 5", 0xd9: "Wheel ↑", 0xda: "Wheel ↓", 0xdb: "Wheel ←",
+  0xdc: "Wheel →",
+};
+
+// Custom keycodes from 0x7E00. The Hybrid's: dmk's HHKB keycodes (vial.json customKeycodes order) and ikarosu's.
+// Another board replaces them with its definition's (setCustomNames).
+const hybridCustom = {
   0x7e00: "Sys 1 (off)", 0x7e01: "Sys 2 (off)", 0x7e02: "BT 1", 0x7e03: "BT 2", 0x7e04: "BT 3", 0x7e05: "BT 4",
   0x7e06: "BT Pair 1", 0x7e07: "BT Pair 2", 0x7e08: "BT Pair 3", 0x7e09: "BT Pair 4", 0x7e0a: "BT Battery",
   0x7e0b: "BT Power", 0x7e0c: "BT Sleep", 0x7e0d: "BT Pair Last", 0x7e0e: "BT Profile", 0x7e0f: "BT Next",
   0x7e10: "BT / USB", 0x7e11: "Output USB", 0x7e12: "ANSI mode",
 };
+let custom = hybridCustom, customTitle = "Bluetooth / ikarosu", customFirst = 0x7e02, withMouse = false;
+
+// names: {code: name} or null for the Hybrid's. title: the palette group's heading.
+export function setCustomNames(names, title) {
+  custom = names || hybridCustom;
+  customTitle = names ? title : "Bluetooth / ikarosu";
+  customFirst = names ? 0x7e00 : 0x7e02; // the Hybrid's Sys 1/2 are not offered
+  withMouse = !!names;
+}
 
 export function keyName(code) {
   if (code === 0x0000) return "None";
   if (code === 0x0001) return "▽";
   if (code < 0x100 && basic[code]) return basic[code];
   if (code < 0x100 && media[code]) return media[code];
+  if (code < 0x100 && mouse[code]) return mouse[code];
   if (custom[code]) return custom[code];
   if (code >= 0x5220 && code <= 0x523f) return "MO(" + (code & 0x1f) + ")";
   if (code >= 0x5260 && code <= 0x527f) return "TG(" + (code & 0x1f) + ")";
@@ -54,7 +72,7 @@ export function keyName(code) {
 }
 
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-export const groups = [
+export const groups = () => [
   ["Basic", [...range(0x04, 0x27), 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39]],
   ["JIS / language", [0x87, 0x88, 0x89, 0x8a, 0x8b, 0x90, 0x91, 0x35]],
   ["Modifiers", range(0xe0, 0xe7)],
@@ -62,8 +80,9 @@ export const groups = [
   ["F keys", [...range(0x3a, 0x45), ...range(0x68, 0x73)]],
   ["Keypad", range(0x54, 0x63)],
   ["Media", Object.keys(media).map(Number)],
+  ...(withMouse ? [["Mouse", Object.keys(mouse).map(Number)]] : []),
   ["Layers", [0x5220, 0x5221, 0x5222, 0x5223, 0x5260, 0x5261, 0x5262, 0x5263]],
-  ["Bluetooth / ikarosu", Object.keys(custom).map(Number).filter((c) => c > 0x7e01)],
+  [customTitle, Object.keys(custom).map(Number).filter((c) => c >= customFirst)],
   ["Special", [0x0001, 0x0000]],
 ];
 

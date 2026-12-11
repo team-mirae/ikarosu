@@ -1,52 +1,66 @@
 // ikarosu remap: stage keymap changes, send them in one batch over VIA/Vial raw HID (WebHID), read every key back.
 // Staged changes stay (also across reloads, in localStorage) until the keyboard reports the new value.
-import { boardName, groups, keyName } from "./keycodes.js";
+import { boardName, groups, keyName, setCustomNames } from "./keycodes.js";
+import { DEVICES, deviceFor } from "./devices.js";
 
 const $ = (id) => document.getElementById(id);
-const VID = 0x04fe, PID = 0x0022, ROWS = 5, COLS = 15;
-const STORE = "ikarosu-remap-staged";
+const COLS = 15;
 
+let board = DEVICES.hybrid;                              // the keyboard shown (devices.js)
 let dev = null, layers = 4, layer = 0, selected = null; // selected: "r,c"
 let keymap = {};                                         // "l:r,c" -> code
-let staged = new Map(JSON.parse(localStorage.getItem(STORE) || "[]")); // "l:r,c" -> {code, error}
-let layout = [];                                         // [{rc, x, y, w, h, cap}]
-
-// The physical keycaps of the HHKB Professional HYBRID Type-S JIS, in layout order (layout.json, left to right,
-// row by row): what is printed on each key, whatever it's mapped to.
-const KEYCAPS = [
-  "Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "^", "¥", "BS",
-  "Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "@", "[", "Enter",
-  "Control", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", ":", "]",
-  "Shift (left)", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "ろ", "↑", "Shift (right)",
-  "Fn (left)", "HHKB (logo)", "◇", "Alt / Opt (left)", "無変換", "Space", "変換", "Kana", "Alt / Opt (right)",
-  "Fn (right)", "←", "↓", "→",
-];
+let staged = new Map();                                  // "l:r,c" -> {code, error}, per board in localStorage
+let layout = [];                                         // [{rc, x, y, w, h, cap, gray}]
+let extent = { w: 15, h: 5 };                            // the layout's size in key units
+const same = (a, b) => board.same(a, b);
+let agentTemplate = null;                               // index.html #agent-help as written, before filling
 
 // ---- layout (from the firmware's Vial definition, KLE rows) ----------------------------------------------------
-async function loadLayout() {
-  const def = await (await fetch("layout.json")).json();
-  let y = 0;
+// KLE: x/y offsets move the next key (y carries on to the following rows); w/h size it; x2/y2/w2/h2 add a second
+// rectangle (the stepped JIS Enter); d marks a decal (drawn nowhere, not a key).
+async function loadBoard(b) {
+  board = b;
+  const def = await (await fetch(b.layoutFile)).json();
+  setCustomNames(b.customFromDefinition
+    ? Object.fromEntries(def.customKeycodes.map((c, i) => [0x7e00 + i, (c.shortName || c.name).replace(/\n/g, " ")]))
+    : null, "Studio controls");
+  layout = [];
+  let y = 0, maxX = 0, maxY = 0;
   for (const row of def.layouts.keymap) {
     let x = 0, props = {};
     for (const item of row) {
-      if (typeof item === "object") { props = item; if (item.x) x += item.x; continue; }
+      if (typeof item === "object") { props = item; x += item.x || 0; y += item.y || 0; continue; }
       const w = props.w || 1, h = props.h || 1;
-      // KLE secondary rectangle (x2/y2 relative to the key, w2 x h2): the top of the stepped JIS Enter.
-      const second = props.w2 ? { x: x + (props.x2 || 0), y: y + (props.y2 || 0), w: props.w2, h: props.h2 || 1 } : null;
-      layout.push({ rc: item, x, y, w, h, second, cap: KEYCAPS[layout.length] });
+      if (!props.d && item) {
+        const second = props.w2 ? { x: x + (props.x2 || 0), y: y + (props.y2 || 0), w: props.w2, h: props.h2 || 1 } : null;
+        const i = layout.length;
+        layout.push({ rc: item, x, y, w, h, second, cap: b.capOf(item, i), gray: b.grayOf(item, i) });
+        maxX = Math.max(maxX, x + w, second ? second.x + second.w : 0);
+        maxY = Math.max(maxY, y + h);
+      }
       x += w;
       props = {};
     }
     y += 1;
   }
+  extent = { w: maxX, h: maxY };
+  staged = new Map(JSON.parse(localStorage.getItem(b.store) || "[]"));
+  keymap = {};
+  layer = 0;
+  selected = null;
+  $("board-name").textContent = b.name;
+  for (const id of Object.keys(DEVICES)) $("board-" + id).classList.toggle("on", id === b.id);
+  $("presets").hidden = !b.presets;
+  if (b.presets) await loadPresets();
+  buildPalette();
+  fillAgentHelp();
 }
 
 // The board: an original vector drawing (SVG) of the HHKB Professional HYBRID Type-S JIS, built from layout.json and
 // styled after the stock keyboard (light case, light alphanumeric keys, gray modifiers). Each key is a <g class="key">
 // with the same ids and data attributes the agent instructions describe.
 const SVGNS = "http://www.w3.org/2000/svg";
-const U = 60, PAD = 18, TAB = 16;            // key unit, case margin, height of the case's back tab (SVG units)
-const GRAY = new Set([0, 14, 15, 28, 29, 42, 54, 55, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 68]); // layout indices
+const U = 60, PAD = 18;                      // key unit, case margin (SVG units)
 const svgEl = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 
 function keyShape(k) {
@@ -61,9 +75,12 @@ function keyShape(k) {
 // One keyboard drawing. opts: { prefix: id prefix, codeOf(rc) -> {code, state}, onKey(rc), selectable, diffOf(rc) }
 function drawBoard(container, opts) {
   container.innerHTML = "";
-  const W = 15 * U, H = 5 * U;
+  const W = extent.w * U, H = extent.h * U;
+  const TAB = board.caseStyle === "hybrid" ? 16 : 0; // the Hybrid's back tab
   const svg = svgEl("svg", { viewBox: `0 0 ${W + 2 * PAD} ${H + 2 * PAD + TAB}`, role: "group", "aria-label": opts.label });
-  svg.appendChild(svgEl("path", { class: "case", d:
+  if (board.caseStyle !== "hybrid")
+    svg.appendChild(svgEl("rect", { class: "case", x: PAD * 0.4, y: 0, width: W + PAD * 1.2, height: H + 2 * PAD, rx: 14 }));
+  else svg.appendChild(svgEl("path", { class: "case", d:
     `M${PAD * 0.4} ${TAB + 8} Q${PAD * 0.4} ${TAB} ${PAD} ${TAB} H${W * 0.36} V8 Q${W * 0.36} 0 ${W * 0.36 + 8} 0 H${W * 0.62} ` +
     `Q${W * 0.62 + 8} 0 ${W * 0.62 + 8} 8 V${TAB} H${W + PAD} Q${W + PAD * 1.6} ${TAB} ${W + PAD * 1.6} ${TAB + 8} ` +
     `V${H + 2 * PAD + TAB - 8} Q${W + PAD * 1.6} ${H + 2 * PAD + TAB} ${W + PAD} ${H + 2 * PAD + TAB} H${PAD} ` +
@@ -75,7 +92,7 @@ function drawBoard(container, opts) {
     const fn = code === undefined ? "" : keyName(code);
     const g = svgEl("g", {
       id: opts.prefix + k.rc.replace(",", "-"),
-      class: "key " + (GRAY.has(i) ? "mod" : "alpha") + (opts.selectable && selected === k.rc ? " sel" : "") +
+      class: "key " + (k.gray ? "mod" : "alpha") + (opts.selectable && selected === k.rc ? " sel" : "") +
         (state === "failed" ? " failed" : state === "staged" ? " staged" : "") + (opts.diffOf?.(k.rc) ? " diff" : ""),
       role: "button", tabindex: "0",
       "data-rc": k.rc, "data-keycap": k.cap,
@@ -118,7 +135,7 @@ function render() {
   $("layers").innerHTML = "";
   for (let l = 0; l < layers; l++) {
     const b = document.createElement("button");
-    b.textContent = ["Base", "Fn", "Bluetooth", "ANSI"][l] ? `${l} · ${["Base", "Fn", "Bluetooth", "ANSI"][l]}` : `Layer ${l}`;
+    b.textContent = board.layerNames[l] ? `${l} · ${board.layerNames[l]}` : `Layer ${l}`;
     b.className = l === layer ? "on" : "";
     b.id = "layer-" + l;
     b.onclick = () => { layer = l; render(); };
@@ -128,14 +145,14 @@ function render() {
   $("sel-title").textContent = selected
     ? `Layer ${layer}, ${k ? k.cap : selected} key (${selected}): now ${keyName(keymap[`${layer}:${selected}`] ?? 0)}. Pick a keycode below.`
     : "Select a key on the board, then a keycode below.";
-  renderPresets();
+  if (board.presets) renderPresets();
   renderStaged();
 }
 
 // ---- layouts (presets.json): Stock (Windows) and ikarosu default (for macOS) ------------------------------------
 let presets = {}, preset = "stock";
 async function loadPresets() {
-  presets = await (await fetch("presets.json")).json();
+  presets = await (await fetch(board.presets)).json();
   const ua = navigator.userAgentData?.platform || navigator.platform || "";
   preset = /mac/i.test(ua) ? "ikarosu" : "stock"; // macOS follows ikarosu's defaults; everything else: stock
   for (const name of ["stock", "ikarosu"]) $("preset-" + name).onclick = () => { preset = name; render(); };
@@ -206,7 +223,7 @@ function renderStaged() {
   $("send").disabled = !dev || staged.size === 0;
 }
 
-function save() { localStorage.setItem(STORE, JSON.stringify([...staged])); }
+function save() { localStorage.setItem(board.store, JSON.stringify([...staged])); }
 
 function stage(code) {
   if (!selected) return;
@@ -216,8 +233,6 @@ function stage(code) {
   save();
   render();
 }
-
-const same = (a, b) => a === b || (a <= 1 && b <= 1); // dmk stores KC_NO as transparent
 
 // A change is critical when its old or new keycode reaches a hardware function (as the firmware decides it:
 // ikarosu_vial.c): layer keys and layer-taps, Bluetooth/USB/ANSI/system keycodes, bootloader, power/sleep. Critical
@@ -233,7 +248,8 @@ function status(text) {
 
 function buildPalette() {
   const p = $("palette");
-  for (const [title, codes] of groups) {
+  p.innerHTML = "";
+  for (const [title, codes] of groups()) {
     const g = document.createElement("div");
     g.className = "group";
     g.innerHTML = `<h3>${title}</h3>`;
@@ -288,6 +304,7 @@ function request(bytes, timeout = 1500) {
 function setConnected(on) {
   $("dot").classList.toggle("on", on);
   $("connect").textContent = on ? "Disconnect" : "Connect keyboard";
+  for (const id of Object.keys(DEVICES)) $("board-" + id).disabled = on; // the connected keyboard decides
   if (!on) $("lease").textContent = "";
 }
 
@@ -301,8 +318,11 @@ async function disconnect() {
 }
 
 async function connect() {
-  const found = await navigator.hid.requestDevice({ filters: [{ vendorId: VID, productId: PID, usagePage: 0xff60, usage: 0x61 }] });
+  const filters = Object.values(DEVICES).map((d) => ({ vendorId: d.vendorId, productId: d.productId, usagePage: 0xff60, usage: 0x61 }));
+  const found = await navigator.hid.requestDevice({ filters });
   if (!found.length) return;
+  const b = deviceFor(found[0].vendorId, found[0].productId);
+  if (b !== board) await loadBoard(b);
   dev = found[0];
   if (!dev.opened) await dev.open();
   dev.addEventListener("inputreport", onReport);
@@ -320,7 +340,7 @@ async function connect() {
 }
 
 async function readKeymap() {
-  const total = layers * ROWS * COLS * 2, buf = new Uint8Array(total);
+  const ROWS = board.rows, total = layers * ROWS * COLS * 2, buf = new Uint8Array(total);
   for (let off = 0; off < total; off += 28) {
     const size = Math.min(28, total - off);
     const r = await request([0x12, off >> 8, off & 0xff, size]);
@@ -481,17 +501,24 @@ if ("hid" in navigator) {
   $("connect").disabled = true;
   status("This browser has no WebHID: use Chrome or Edge, or `ikarosu remap` on the command line.");
 }
-await loadLayout();
-await loadPresets();
-buildPalette();
+for (const [id, b] of Object.entries(DEVICES))
+  $("board-" + id).onclick = () => { if (!dev && b !== board) loadBoard(b).then(render); };
+// Start with the board of a keyboard this browser may already use, if there is exactly one kind.
+let first = DEVICES.hybrid;
+if ("hid" in navigator) {
+  const known = new Set((await navigator.hid.getDevices()).map((d) => deviceFor(d.vendorId, d.productId)).filter(Boolean));
+  if (known.size === 1) first = [...known][0];
+}
+await loadBoard(first);
 render();
-fillAgentHelp();
 
 // The key table for the agent instructions (index.html #agent-help), from the same layout the board uses.
 function fillAgentHelp() {
+  agentTemplate ??= $("agent-help").value;
   const rows = layout.map((k) => `  #key-${k.rc.replace(",", "-")}  (row,col ${k.rc})  keycap: ${k.cap}`);
-  const pal = groups.map(([title, codes]) => `  ${title}: ` + codes.map((c) => `#kc-0x${c.toString(16).toUpperCase().padStart(4, "0")} = ${keyName(c)}`).join(", "));
-  $("agent-help").value = $("agent-help").value
+  const pal = groups().map(([title, codes]) => `  ${title}: ` + codes.map((c) => `#kc-0x${c.toString(16).toUpperCase().padStart(4, "0")} = ${keyName(c)}`).join(", "));
+  $("agent-help").value = agentTemplate
+    .replace("{{BOARD}}", board.name)
     .replace("{{KEYS}}", rows.join("\n"))
     .replace("{{PALETTE}}", pal.join("\n"));
 }

@@ -1,0 +1,452 @@
+{
+ "name": "HHKB Studio (JIS)",
+ "vendorId": "0x1209",
+ "productId": "0x494C",
+ "lighting": "none",
+ "matrix": {
+  "rows": 8,
+  "cols": 15
+ },
+ "customKeycodes": [
+  {
+   "name": "Output USB",
+   "title": "Send keys over USB",
+   "shortName": "USB"
+  },
+  {
+   "name": "BT 1",
+   "title": "Send keys over Bluetooth profile 1",
+   "shortName": "BT 1"
+  },
+  {
+   "name": "BT 2",
+   "title": "Send keys over Bluetooth profile 2",
+   "shortName": "BT 2"
+  },
+  {
+   "name": "BT 3",
+   "title": "Send keys over Bluetooth profile 3",
+   "shortName": "BT 3"
+  },
+  {
+   "name": "BT 4",
+   "title": "Send keys over Bluetooth profile 4",
+   "shortName": "BT 4"
+  },
+  {
+   "name": "Pair 1",
+   "title": "Pair Bluetooth profile 1",
+   "shortName": "Pair 1"
+  },
+  {
+   "name": "Pair 2",
+   "title": "Pair Bluetooth profile 2",
+   "shortName": "Pair 2"
+  },
+  {
+   "name": "Pair 3",
+   "title": "Pair Bluetooth profile 3",
+   "shortName": "Pair 3"
+  },
+  {
+   "name": "Pair 4",
+   "title": "Pair Bluetooth profile 4",
+   "shortName": "Pair 4"
+  },
+  {
+   "name": "Battery",
+   "title": "Show the battery level on the status LEDs",
+   "shortName": "Battery"
+  },
+  {
+   "name": "Pads on",
+   "title": "Turn on all gesture pads",
+   "shortName": "Pads\non"
+  },
+  {
+   "name": "Pads off",
+   "title": "Turn off all gesture pads",
+   "shortName": "Pads\noff"
+  },
+  {
+   "name": "Pads toggle",
+   "title": "Toggle all gesture pads",
+   "shortName": "Pads\ntoggle"
+  },
+  {
+   "name": "SL pad on",
+   "title": "Turn on Side Left pad",
+   "shortName": "SL pad\non"
+  },
+  {
+   "name": "SL pad off",
+   "title": "Turn off Side Left pad",
+   "shortName": "SL pad\noff"
+  },
+  {
+   "name": "SL pad toggle",
+   "title": "Toggle Side Left pad",
+   "shortName": "SL pad\ntoggle"
+  },
+  {
+   "name": "FL pad on",
+   "title": "Turn on Front Left pad",
+   "shortName": "FL pad\non"
+  },
+  {
+   "name": "FL pad off",
+   "title": "Turn off Front Left pad",
+   "shortName": "FL pad\noff"
+  },
+  {
+   "name": "FL pad toggle",
+   "title": "Toggle Front Left pad",
+   "shortName": "FL pad\ntoggle"
+  },
+  {
+   "name": "FR pad on",
+   "title": "Turn on Front Right pad",
+   "shortName": "FR pad\non"
+  },
+  {
+   "name": "FR pad off",
+   "title": "Turn off Front Right pad",
+   "shortName": "FR pad\noff"
+  },
+  {
+   "name": "FR pad toggle",
+   "title": "Toggle Front Right pad",
+   "shortName": "FR pad\ntoggle"
+  },
+  {
+   "name": "SR pad on",
+   "title": "Turn on Side Right pad",
+   "shortName": "SR pad\non"
+  },
+  {
+   "name": "SR pad off",
+   "title": "Turn off Side Right pad",
+   "shortName": "SR pad\noff"
+  },
+  {
+   "name": "SR pad toggle",
+   "title": "Toggle Side Right pad",
+   "shortName": "SR pad\ntoggle"
+  },
+  {
+   "name": "Stick faster",
+   "title": "Pointing stick: one sensitivity level up",
+   "shortName": "Stick\nfaster"
+  },
+  {
+   "name": "Stick slower",
+   "title": "Pointing stick: one sensitivity level down",
+   "shortName": "Stick\nslower"
+  },
+  {
+   "name": "Stick 1",
+   "title": "Pointing stick: sensitivity level 1 of 10",
+   "shortName": "Stick\n1"
+  },
+  {
+   "name": "Stick 2",
+   "title": "Pointing stick: sensitivity level 2 of 10",
+   "shortName": "Stick\n2"
+  },
+  {
+   "name": "Stick 3",
+   "title": "Pointing stick: sensitivity level 3 of 10",
+   "shortName": "Stick\n3"
+  },
+  {
+   "name": "Stick 4",
+   "title": "Pointing stick: sensitivity level 4 of 10",
+   "shortName": "Stick\n4"
+  },
+  {
+   "name": "Stick 5",
+   "title": "Pointing stick: sensitivity level 5 of 10",
+   "shortName": "Stick\n5"
+  },
+  {
+   "name": "Stick 6",
+   "title": "Pointing stick: sensitivity level 6 of 10",
+   "shortName": "Stick\n6"
+  },
+  {
+   "name": "Stick 7",
+   "title": "Pointing stick: sensitivity level 7 of 10",
+   "shortName": "Stick\n7"
+  },
+  {
+   "name": "Stick 8",
+   "title": "Pointing stick: sensitivity level 8 of 10",
+   "shortName": "Stick\n8"
+  },
+  {
+   "name": "Stick 9",
+   "title": "Pointing stick: sensitivity level 9 of 10",
+   "shortName": "Stick\n9"
+  },
+  {
+   "name": "Stick 10",
+   "title": "Pointing stick: sensitivity level 10 of 10",
+   "shortName": "Stick\n10"
+  },
+  {
+   "name": "Accel on",
+   "title": "Pointer acceleration on",
+   "shortName": "Accel\non"
+  },
+  {
+   "name": "Accel off",
+   "title": "Pointer acceleration off",
+   "shortName": "Accel\noff"
+  },
+  {
+   "name": "Accel toggle",
+   "title": "Toggle pointer acceleration",
+   "shortName": "Accel\ntoggle"
+  },
+  {
+   "name": "Pair",
+   "title": "Pair the current Bluetooth profile (the last one selected)",
+   "shortName": "Pair"
+  },
+  {
+   "name": "Profile 1",
+   "title": "Select keymap profile 1",
+   "shortName": "Prof 1"
+  },
+  {
+   "name": "Profile 2",
+   "title": "Select keymap profile 2",
+   "shortName": "Prof 2"
+  },
+  {
+   "name": "Profile 3",
+   "title": "Select keymap profile 3",
+   "shortName": "Prof 3"
+  },
+  {
+   "name": "Profile 4",
+   "title": "Select keymap profile 4",
+   "shortName": "Prof 4"
+  },
+  {
+   "name": "ANSI mode",
+   "title": "ANSI compatibility mode on/off",
+   "shortName": "ANSI"
+  },
+  {
+   "name": "Natural scroll on",
+   "title": "Turn on natural scrolling (this profile)",
+   "shortName": "NScr\non"
+  },
+  {
+   "name": "Natural scroll off",
+   "title": "Turn off natural scrolling (this profile)",
+   "shortName": "NScr\noff"
+  },
+  {
+   "name": "Natural scroll toggle",
+   "title": "Toggle natural scrolling (this profile)",
+   "shortName": "NScr\ntoggle"
+  },
+  {
+   "name": "Natural pointing on",
+   "title": "Turn on natural pointing (this profile)",
+   "shortName": "NPtr\non"
+  },
+  {
+   "name": "Natural pointing off",
+   "title": "Turn off natural pointing (this profile)",
+   "shortName": "NPtr\noff"
+  },
+  {
+   "name": "Natural pointing toggle",
+   "title": "Toggle natural pointing (this profile)",
+   "shortName": "NPtr\ntoggle"
+  }
+ ],
+ "layouts": {
+  "keymap": [
+   [
+    {
+     "x": 1.5
+    },
+    "0,0",
+    "0,1",
+    "0,2",
+    "0,3",
+    "0,4",
+    "0,5",
+    "0,6",
+    "0,7",
+    "0,8",
+    "0,9",
+    "0,10",
+    "0,11",
+    "0,12",
+    "1,14",
+    "0,14"
+   ],
+   [
+    {
+     "x": 1.5,
+     "w": 1.5
+    },
+    "1,0",
+    "1,1",
+    "1,2",
+    "1,3",
+    "1,4",
+    "1,5",
+    "1,6",
+    "1,7",
+    "1,8",
+    "1,9",
+    "1,10",
+    "1,11",
+    "1,12",
+    {
+     "x": 0.25,
+     "w": 1.25,
+     "h": 2,
+     "x2": -0.25,
+     "w2": 1.5,
+     "h2": 1
+    },
+    "2,14"
+   ],
+   [
+    {
+     "y": -0.75
+    },
+    "7,3",
+    {
+     "x": 16.0
+    },
+    "7,11"
+   ],
+   [
+    {
+     "y": -0.25,
+     "x": 1.5,
+     "w": 1.75
+    },
+    "2,0",
+    "2,1",
+    "2,2",
+    "2,3",
+    "2,4",
+    "2,5",
+    "2,6",
+    "2,7",
+    "2,8",
+    "2,9",
+    "2,10",
+    "2,11",
+    "2,12"
+   ],
+   [
+    {
+     "y": -0.75
+    },
+    "7,4",
+    {
+     "x": 16.0
+    },
+    "7,12"
+   ],
+   [
+    {
+     "y": -0.5,
+     "x": 8.0,
+     "w": 0.5,
+     "h": 0.5,
+     "d": true
+    },
+    ""
+   ],
+   [
+    {
+     "y": -0.75,
+     "x": 1.5,
+     "w": 2
+    },
+    "3,0",
+    "3,1",
+    "3,2",
+    "3,3",
+    "3,4",
+    "3,5",
+    "3,6",
+    "3,7",
+    "3,8",
+    "3,9",
+    "3,10",
+    "3,11",
+    "3,12",
+    "3,13"
+   ],
+   [
+    {
+     "x": 1.5
+    },
+    "4,0",
+    {
+     "x": 0.25
+    },
+    "4,1",
+    "4,2",
+    "4,3",
+    "4,4",
+    {
+     "w": 2.5
+    },
+    "4,5",
+    "4,6",
+    "4,7",
+    "4,9",
+    "4,10",
+    {
+     "x": 0.25
+    },
+    "4,11",
+    "4,12",
+    "4,13"
+   ],
+   [
+    {
+     "y": 0.25,
+     "x": 6.5
+    },
+    "5,4",
+    "5,5",
+    "5,6"
+   ],
+   [
+    {
+     "y": -0.5,
+     "x": 2.0,
+     "w": 1.5
+    },
+    "6,11",
+    {
+     "w": 1.5
+    },
+    "6,12",
+    {
+     "x": 7.5,
+     "w": 1.5
+    },
+    "5,11",
+    {
+     "w": 1.5
+    },
+    "5,12"
+   ]
+  ]
+ }
+}

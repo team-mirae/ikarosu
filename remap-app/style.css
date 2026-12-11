@@ -39,6 +39,7 @@ main { max-width: 1180px; margin: 18px auto; padding: 0 16px; display: grid; gap
 /* segmented switches (layers, layouts) */
 .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
 .seg button { border: none; background: transparent; padding: 5px 12px; border-radius: 7px; color: var(--muted); }
+.boards button[disabled] { opacity: 1; }
 .seg button.on { background: var(--card); color: var(--fg); box-shadow: 0 1px 3px #0002; font-weight: 600; }
 
 /* the keyboard drawings */

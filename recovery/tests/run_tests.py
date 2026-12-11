@@ -311,6 +311,13 @@ def test_remap_app():
     check((ROOT / "remap-app/presets.json").read_text() == before, "remap-app/presets.json is up to date (gen_presets.py)")
     check((ROOT / "remap-app/logo.svg").read_bytes() == (ROOT / "docs/logo/ikarosu-icon.svg").read_bytes(),
           "remap-app/logo.svg is docs/logo/ikarosu-icon.svg")
+    studio = json.loads((ROOT / "remap-app/studio-layout.json").read_text())
+    check(studio["vendorId"] == "0x1209" and studio["productId"] == "0x494C" and studio["matrix"] == {"rows": 8, "cols": 15}
+          and len(studio["customKeycodes"]) == 52,
+          "remap-app/studio-layout.json is ikarosu-studio's Vial definition (docs/spec/vial.json there)")
+    devices = (ROOT / "remap-app/devices.js").read_text()
+    rcs = [k for row in studio["layouts"]["keymap"] for k in row if isinstance(k, str) and k]
+    check(all(f'"{rc}":' in devices for rc in rcs), "remap-app/devices.js names every Studio key")
 
 
 def test_crypto():
