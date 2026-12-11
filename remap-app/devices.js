@@ -52,6 +52,7 @@ export const DEVICES = {
     capOf: (rc) => STUDIO_CAPS[rc] || rc, grayOf: (rc) => !STUDIO_LIGHT.has(rc) || STUDIO_GRAY_ROW03.has(rc),
     same: (a, b) => a === b, // keycodes are stored as sent
     customFromDefinition: true, // names of 0x7E00-0x7E33 from the definition's customKeycodes
+    stick: "7,7", // the pointing stick's tap: drawn as the stick, with the keycaps around it notched
   },
 };
 

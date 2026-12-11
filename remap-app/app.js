@@ -87,7 +87,26 @@ function drawBoard(container, opts) {
     `Q${PAD * 0.4} ${H + 2 * PAD + TAB} ${PAD * 0.4} ${H + 2 * PAD + TAB - 8} Z` }));
   const plate = svgEl("g", { transform: `translate(${PAD},${PAD + TAB})` });
   svg.appendChild(plate);
-  layout.forEach((k, i) => {
+  // The pointing stick (board.stick): a red dot drawn last, on top; the keycaps around it get a round notch, as on the
+  // real keyboard (a mask: the whole plate minus a circle at the stick).
+  const stick = board.stick && layout.find((k) => k.rc === board.stick);
+  const SR = 0.17 * U, NOTCH = SR + 6;
+  const sx = stick ? (stick.x + stick.w / 2) * U : 0, sy = stick ? (stick.y + stick.h / 2) * U : 0;
+  const maskId = opts.prefix + "stick-notch";
+  if (stick) {
+    const defs = svgEl("defs", {}), mask = svgEl("mask", { id: maskId, maskUnits: "userSpaceOnUse", x: -PAD, y: -PAD, width: W + 2 * PAD, height: H + 2 * PAD });
+    mask.appendChild(svgEl("rect", { x: -PAD, y: -PAD, width: W + 2 * PAD, height: H + 2 * PAD, fill: "#fff" }));
+    mask.appendChild(svgEl("circle", { cx: sx, cy: sy, r: NOTCH, fill: "#000" }));
+    defs.appendChild(mask);
+    plate.appendChild(defs);
+  }
+  const near = (k) => { // does this keycap reach into the notch?
+    const nx = Math.max(k.x * U, Math.min(sx, (k.x + k.w) * U)), ny = Math.max(k.y * U, Math.min(sy, (k.y + k.h) * U));
+    return Math.hypot(nx - sx, ny - sy) < NOTCH;
+  };
+  const order = stick ? [...layout.filter((k) => k !== stick), stick] : layout;
+  order.forEach((k) => {
+    const isStick = k === stick;
     const { code, state } = opts.codeOf(k.rc);
     const fn = code === undefined ? "" : keyName(code);
     const g = svgEl("g", {
@@ -103,7 +122,17 @@ function drawBoard(container, opts) {
     const title = svgEl("title", {});
     title.textContent = `${k.cap} (${k.rc})${code === undefined ? "" : ": " + fn + " 0x" + code.toString(16).padStart(4, "0")}`;
     g.appendChild(title);
-    g.appendChild(keyShape(k));
+    if (isStick) { // the stick: a dot, no legend (its function is in the title and the selection line)
+      g.classList.add("stick");
+      g.appendChild(svgEl("circle", { cx: sx, cy: sy, r: SR }));
+      g.addEventListener("click", () => opts.onKey(k.rc));
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") opts.onKey(k.rc); });
+      plate.appendChild(g);
+      return;
+    }
+    const shape = keyShape(k);
+    if (stick && near(k)) shape.setAttribute("mask", `url(#${maskId})`);
+    g.appendChild(shape);
     const cx = (k.x + k.w / 2) * U, cy = (k.y + Math.min(k.h, 1) / 2) * U;
     const cap = svgEl("text", { class: "cap", x: (k.second ? k.second.x : k.x) * U + 9, y: k.y * U + 17 });
     cap.textContent = k.cap.replace(/ \((left|right|logo)\)$/, "");
