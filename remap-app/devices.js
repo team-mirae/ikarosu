@@ -30,6 +30,7 @@ const STUDIO_CAPS = {
   "5,4": "Thumb L", "5,5": "Thumb M", "5,6": "Thumb R",
   // pads: SL/SR = side left/right (swipe up/down), FL/FR = front left/right (swipe left/right)
   "7,3": "Pad SL ▲", "7,4": "Pad SL ▼", "7,11": "Pad SR ▲", "7,12": "Pad SR ▼",
+  "7,7": "Tap",
   "6,11": "Pad FL ◀", "6,12": "Pad FL ▶", "5,11": "Pad FR ◀", "5,12": "Pad FR ▶",
 };
 const STUDIO_LIGHT = new Set(["4,5", ...Object.keys(STUDIO_CAPS).filter((rc) => /^[0-3],/.test(rc))]);
