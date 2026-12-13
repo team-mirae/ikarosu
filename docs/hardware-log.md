@@ -519,3 +519,13 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   installed on the A8 with `ikarosu flash`, plugged straight into the Mac mini; E0 granted without the chord (SW1
   bypass); tide paused during the install. Back as A2.00; `ikarosu list` shows PD-KB820WS rev A8 and the same
   serial. User: **install success**, works for now. Pending: full key and calibration check.
+- 2026-12-13: ANSI mode and the FileVault password (user: fails on both units since the dmk build, LED blinking,
+  no RShift/Fn used). The A7's stored layer 3 equals the default. Found in a macOS 27.2 VM with a virtual HHKB
+  replaying `firmware/`'s own reports: single keys are all right (96/96), but a key rolled after `@ ^ :` went out
+  shifted (`@` then `a` typed `@A`), because the modified key's Shift stayed until its release. Fix in 1.1.2: the
+  next key press ends a held modified key ([ansi-mode.md](ansi-mode.md)); the VM replay then types `@a`, `@2`,
+  `2@`, `^a@`, `:s;`. Not yet confirmed as the cause on the real lock screen.
+- 2026-12-13: **firmware/ 1.1.2, unbound** (`1.1.2-ac0d8ac`, main, Bank 2 47,524 B, RAM 13,940 B) installed on the
+  A7 with `ikarosu flash`, on the UPS-backed USB chain of `local/power-check.json`; E0 granted with the A S D F
+  chord; tide paused during the install and restored. Back as A2.00; `ikarosu list` shows PD-KB820BS rev A7 and the
+  same serial. Pending: key and calibration check, and the password at the lock screen in ANSI mode.
