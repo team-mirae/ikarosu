@@ -55,6 +55,12 @@ main { max-width: 1180px; margin: 18px auto; padding: 0 16px; display: grid; gap
 .board .failed > rect, .board .failed > path { fill: var(--bad); }
 .board .sel > rect, .board .sel > path { stroke: var(--sel); stroke-width: 4; }
 .board .diff > rect, .board .diff > path { stroke: var(--staged); stroke-width: 3; }
+.board .stick > circle { fill: #c8102e; stroke: #7a0a1c; stroke-width: 1.5; }
+.board .stick:hover > circle { filter: brightness(1.1); }
+.board .stick.staged > circle { stroke: var(--staged); stroke-width: 4; }
+.board .stick.failed > circle { stroke: var(--bad); stroke-width: 4; }
+.board .stick.diff > circle { stroke: var(--staged); stroke-width: 3; }
+.board .stick.sel > circle, .board .stick:focus-visible > circle { stroke: var(--sel); stroke-width: 4; }
 .board .cap { font: 11px -apple-system, "Hiragino Sans", sans-serif; fill: #6b675d; }
 .board .fn { font: 600 15px -apple-system, "Hiragino Sans", sans-serif; fill: #222; }
 .board .failed .fn, .board .failed .cap { fill: #fff; }

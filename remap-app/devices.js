@@ -30,6 +30,7 @@ const STUDIO_CAPS = {
   "5,4": "Thumb L", "5,5": "Thumb M", "5,6": "Thumb R",
   // pads: SL/SR = side left/right (swipe up/down), FL/FR = front left/right (swipe left/right)
   "7,3": "Pad SL ▲", "7,4": "Pad SL ▼", "7,11": "Pad SR ▲", "7,12": "Pad SR ▼",
+  "7,7": "Tap",
   "6,11": "Pad FL ◀", "6,12": "Pad FL ▶", "5,11": "Pad FR ◀", "5,12": "Pad FR ▶",
 };
 const STUDIO_LIGHT = new Set(["4,5", ...Object.keys(STUDIO_CAPS).filter((rc) => /^[0-3],/.test(rc))]);
@@ -51,6 +52,7 @@ export const DEVICES = {
     capOf: (rc) => STUDIO_CAPS[rc] || rc, grayOf: (rc) => !STUDIO_LIGHT.has(rc) || STUDIO_GRAY_ROW03.has(rc),
     same: (a, b) => a === b, // keycodes are stored as sent
     customFromDefinition: true, // names of 0x7E00-0x7E33 from the definition's customKeycodes
+    stick: "7,7", // the pointing stick's tap: drawn as the stick, with the keycaps around it notched
   },
 };
 
