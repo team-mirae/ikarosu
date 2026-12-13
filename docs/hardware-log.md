@@ -535,3 +535,6 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   installed on the A8 with `ikarosu flash`, on the first Razer dock's hub (UPS-backed, chain confirmed by the user);
   E0 granted without the chord (SW1 bypass); tide paused during the install. Back as A2.00; `ikarosu list` shows
   PD-KB820WS rev A8 and the same serial. Pending: key and calibration check, and the password in ANSI mode.
+- 2026-12-13: A8 on 1.1.2. It typed nothing after the install although USB and `ikarosu list` saw it: output was
+  still set to Bluetooth (CAUTION.md); Fn+Ctrl+0 fixed it. User: **works**, the ¥ key feels fine, and ANSI mode
+  types as expected. Full key and calibration check not reported.
