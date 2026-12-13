@@ -63,8 +63,9 @@ Letters, digits, `, . /`, Space, Enter, arrows and modifiers are the same on bot
 
 - Overlapping Shift-translated keys share one Shift. Rolling from a "Shift lifted" key (7, - or @ with LShift) to
   a letter while LShift is still down can type the letter unshifted.
-- Holding a key that sends Shift itself (`^ @ :` alone) while pressing another one shifts both. This is how any
-  `LSFT(kc)` key behaves.
+- A key that sends Shift itself (`^ @ :` alone, or any `LSFT(kc)` key) ends when the next key is pressed, so a
+  roll types both as labelled (1.1.2 on). Up to 1.1.1 the next key was shifted too: `@` then `a` rolled typed
+  `@A`, which made a quickly typed password fail. Held alone it repeats as usual; a modifier key doesn't end it.
 
 ## The dmk-based builds
 

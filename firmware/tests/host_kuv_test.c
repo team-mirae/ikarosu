@@ -628,7 +628,21 @@ static void test_k_vectors(void)
 
     /* K12 (still in ANSI mode) */
     scan(1, DOWN(12)); scan(1, DOWN(A)); scan(1, UP(12)); scan(1, UP(A));
-    expect_seq("K12", 6, "02 00 00", "02 00 23", "02 00 23 04", "02 00 04", "00 00 04", "00");
+    /* 1.1.2, deliberate difference from keys.md 7.4: the press of A ends ^ (its key, then its Shift) */
+    expect_seq("K12", 6, "02 00 00", "02 00 23", "02 00 00", "00", "00 00 04", "00");
+    /* @ then 2 (the same usage): @ ends, 2 is a new press */
+    scan(1, DOWN(26)); scan(1, DOWN(2)); scan(1, UP(26)); scan(1, UP(2));
+    expect_seq("K12 @ then 2", 6, "02 00 00", "02 00 1F", "02 00 00", "00", "00 00 1F", "00");
+    /* 2 then @: Shift, a state without the usage, then the usage again */
+    scan(1, DOWN(2)); scan(1, DOWN(26)); scan(1, UP(2)); scan(1, UP(26));
+    expect_seq("K12 2 then @", 6, "00 00 1F", "02 00 1F", "02 00 00", "02 00 1F", "02 00 00", "00");
+    /* LShift: 2 (" = Shift+34) then 7 (' = 34 with Shift lifted) */
+    scan(1, DOWN(LSHIFT)); scan(1, DOWN(2)); scan(1, DOWN(7)); scan(1, UP(2)); scan(1, UP(7)); scan(1, UP(LSHIFT));
+    expect_seq("K12 \" then '", 8, "02 00 00", "02 00 34", "00 00 34", "00", "00 00 34", "00", "02 00 00", "00");
+    /* ^, A, @: the release of the ended ^ does not take @'s Shift */
+    scan(1, DOWN(12)); scan(1, DOWN(A)); scan(1, DOWN(26)); scan(1, UP(12)); scan(1, UP(26)); scan(1, UP(A));
+    expect_seq("K12 ^ A @", 10, "02 00 00", "02 00 23", "02 00 00", "00", "00 00 04", "02 00 04", "02 00 04 1F",
+               "02 00 04", "00 00 04", "00");
     tap(ESC);
     g_qseen = g_nqlog;
 

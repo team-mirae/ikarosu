@@ -27,6 +27,12 @@ static uint16_t s_active;
 static uint8_t s_real[8], s_weak[8];
 static uint8_t s_slot[KB_SLOTS], s_slot_refs[KB_SLOTS];
 static uint8_t s_bitmap[KB_BITMAP_BYTES];
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+/* 7.4 (main): modified keys with a usage that are held and still in the state, per key index */
+static uint8_t s_mk_live[(KEY_COUNT + 7u) / 8u];
+static uint8_t s_mk_count;
+static int s_edge_key = -1; /* key index of the edge being acted on */
+#endif
 
 /* 6.3 batch */
 static bool s_dirty;              /* the state changed since the last produced change */
@@ -199,6 +205,55 @@ static void flush(void)
     memset(s_touched, 0, sizeof s_touched);
 }
 
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+/* Deliberate difference from keys.md 7.4 (main, 1.1.2): the press of another key that sends a usage ends the
+ * modified keys still held, as their release would (the key first, then the modifiers); their own release then
+ * does nothing. Without it the next key of a roll went out under the first key's modifier ("@" then "a" in ANSI
+ * mode typed "@A"). */
+static void modkeys_end(void)
+{
+    if (!s_mk_count) {
+        return;
+    }
+    flush();
+    for (unsigned k = 0; k < KEY_COUNT; k++) {
+        uint8_t bit = (uint8_t)(1u << (k & 7u));
+        if (!(s_mk_live[k >> 3] & bit)) {
+            continue;
+        }
+        s_mk_live[k >> 3] &= (uint8_t)~bit;
+        uint32_t code = s_press_code[k];
+        if (usage_release((uint8_t)code)) {
+            produce();
+        }
+        uint8_t before = keys_mods();
+        refs_change(s_weak, (uint8_t)(code >> 8), false);
+        if (keys_mods() != before) {
+            produce();
+        }
+    }
+    s_mk_count = 0;
+}
+
+/* A usage pressed again while it is down, by a key that sends it under other modifiers ("2" then "@" in ANSI
+ * mode): the host first gets the state without it, so that the press that follows is a new key to it. */
+static void usage_gap(uint8_t u)
+{
+    kb_report_t r;
+    unsigned n = 0;
+    r.mods = keys_mods();
+    memset(r.slots, 0, sizeof r.slots);
+    for (unsigned i = 0; i < KB_SLOTS; i++) {
+        if (s_slot[i] && s_slot[i] != u) {
+            r.slots[n++] = s_slot[i];
+        }
+    }
+    memcpy(r.bitmap, s_bitmap, sizeof r.bitmap);
+    r.bitmap[u >> 3] &= (uint8_t)~(1u << (u & 7u));
+    (void)report_keyboard(&r);
+}
+#endif
+
 static void announce(uint16_t usage, bool pressed, uint32_t now)
 {
 #if !defined(IKAROSU_VARIANT_RECOVERY)
@@ -213,6 +268,11 @@ static void announce(uint16_t usage, bool pressed, uint32_t now)
 /* An ordinary key (0x01-0xBF) arriving in a batch: added without its own change (6.3). */
 static void batch_usage(uint8_t u, bool pressed, uint32_t now)
 {
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    if (pressed) {
+        modkeys_end();
+    }
+#endif
     uint8_t bit = (uint8_t)(1u << (u & 7u));
     if (s_touched[u >> 3] & bit) { /* the same usage a second time in this batch: flush first */
         flush();
@@ -231,6 +291,17 @@ void keys_send_usage(uint8_t usage, bool pressed, uint32_t now)
         return;
     }
     announce(usage, pressed, now);
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    if (pressed) {
+        modkeys_end();
+        if (bit_get(usage)) {
+            usage_gap(usage);
+            (void)usage_press(usage);
+            produce();
+            return;
+        }
+    }
+#endif
     if (pressed ? usage_press(usage) : usage_release(usage)) {
         produce();
     }
@@ -271,15 +342,35 @@ static void modified_key(uint32_t code, bool pressed)
 #if !defined(IKAROSU_VARIANT_RECOVERY)
     /* main: the modifier goes out in a change of its own first (macOS reads an NKRO key bit before its
      * modifier bit); on release the key goes first */
+    uint8_t live = (uint8_t)(1u << ((unsigned)s_edge_key & 7u));
     if (pressed) {
+        if (kk) {
+            modkeys_end();
+            before = keys_mods();
+        }
         refs_change(s_weak, mm, true);
         if (keys_mods() != before) {
             produce();
         }
-        if (kk && usage_press(kk)) {
-            produce();
+        if (kk) {
+            bool again = bit_get(kk);
+            if (again) {
+                usage_gap(kk);
+            }
+            if (usage_press(kk) || again) {
+                produce();
+            }
+            s_mk_live[s_edge_key >> 3] |= live;
+            s_mk_count++;
         }
     } else {
+        if (kk) {
+            if (!(s_mk_live[s_edge_key >> 3] & live)) {
+                return; /* ended by a later key's press */
+            }
+            s_mk_live[s_edge_key >> 3] &= (uint8_t)~live;
+            s_mk_count--;
+        }
         if (kk && usage_release(kk)) {
             produce();
         }
@@ -427,6 +518,9 @@ static void edge(unsigned row, unsigned col, bool pressed, uint32_t now)
     if (key_hooks(code, pressed, now)) {
         return;
     }
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+    s_edge_key = k;
+#endif
     act(code, pressed, now);
 }
 
@@ -468,6 +562,9 @@ void keys_init(void)
     memset(s_touched, 0, sizeof s_touched);
     layers_update();
 #if !defined(IKAROSU_VARIANT_RECOVERY)
+    memset(s_mk_live, 0, sizeof s_mk_live);
+    s_mk_count = 0;
+    s_edge_key = -1;
     ansi_init();
 #endif
 }
