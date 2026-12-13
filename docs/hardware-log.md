@@ -529,3 +529,5 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   A7 with `ikarosu flash`, on the UPS-backed USB chain of `local/power-check.json`; E0 granted with the A S D F
   chord; tide paused during the install and restored. Back as A2.00; `ikarosu list` shows PD-KB820BS rev A7 and the
   same serial. Pending: key and calibration check, and the password at the lock screen in ANSI mode.
+- 2026-12-13: A7 on 1.1.2. User: **the password finally works** in ANSI mode at the lock screen, so the rollover
+  after `@ ^ :` was the cause. Full key and calibration check not reported.
