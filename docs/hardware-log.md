@@ -531,3 +531,7 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   same serial. Pending: key and calibration check, and the password at the lock screen in ANSI mode.
 - 2026-12-13: A7 on 1.1.2. User: **the password finally works** in ANSI mode at the lock screen, so the rollover
   after `@ ^ :` was the cause. Full key and calibration check not reported.
+- 2026-12-13: **firmware/ 1.1.2, unbound** (`1.1.2-ac0d8ac`, main, Bank 2 47,524 B, the image installed on the A7)
+  installed on the A8 with `ikarosu flash`, on the first Razer dock's hub (UPS-backed, chain confirmed by the user);
+  E0 granted without the chord (SW1 bypass); tide paused during the install. Back as A2.00; `ikarosu list` shows
+  PD-KB820WS rev A8 and the same serial. Pending: key and calibration check, and the password in ANSI mode.
