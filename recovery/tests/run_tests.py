@@ -318,6 +318,11 @@ def test_remap_app():
     devices = (ROOT / "remap-app/devices.js").read_text()
     rcs = [k for row in studio["layouts"]["keymap"] for k in row if isinstance(k, str) and k]
     check(all(f'"{rc}":' in devices for rc in rcs), "remap-app/devices.js names every Studio key")
+    rc1 = json.loads((ROOT / "remap-app/rc1-layout.json").read_text())
+    check(rc1["vendorId"] == "0x0853" and rc1["productId"] == "0x031A" and rc1["matrix"] == {"rows": 8, "cols": 16},
+          "remap-app/rc1-layout.json is ikarosu-rc1's Vial definition (firmware/vial/vial.json there)")
+    rcs = [k for row in rc1["layouts"]["keymap"] for k in row if isinstance(k, str) and k]
+    check(len(rcs) == 82 and all(f'"{rc}":' in devices for rc in rcs), "remap-app/devices.js names every RC1 key")
 
 
 def test_crypto():

@@ -4,7 +4,6 @@ import { boardName, groups, keyName, setCustomNames } from "./keycodes.js";
 import { DEVICES, deviceFor } from "./devices.js";
 
 const $ = (id) => document.getElementById(id);
-const COLS = 15;
 
 let board = DEVICES.hybrid;                              // the keyboard shown (devices.js)
 let dev = null, layers = 4, layer = 0, selected = null; // selected: "r,c"
@@ -22,8 +21,9 @@ async function loadBoard(b) {
   board = b;
   const def = await (await fetch(b.layoutFile)).json();
   setCustomNames(b.customFromDefinition
-    ? Object.fromEntries(def.customKeycodes.map((c, i) => [0x7e00 + i, (c.shortName || c.name).replace(/\n/g, " ")]))
-    : null, "Studio controls");
+    ? Object.fromEntries((def.customKeycodes || []).map((c, i) =>
+      [0x7e00 + i, ((b.customLongNames ? c.name : c.shortName) || c.name).replace(/\n/g, " ")]))
+    : null, b.customTitle, b.mouse);
   layout = [];
   let y = 0, maxX = 0, maxY = 0;
   for (const row of def.layouts.keymap) {
@@ -51,6 +51,7 @@ async function loadBoard(b) {
   $("board-name").textContent = b.name;
   for (const id of Object.keys(DEVICES)) $("board-" + id).classList.toggle("on", id === b.id);
   $("presets").hidden = !b.presets;
+  $("reset-row").hidden = !b.resetCommand;
   if (b.presets) await loadPresets();
   buildPalette();
   fillAgentHelp();
@@ -250,6 +251,7 @@ function renderStaged() {
   $("count").classList.toggle("has", staged.size > 0);
   $("staged-empty").hidden = staged.size > 0;
   $("send").disabled = !dev || staged.size === 0;
+  $("reset").disabled = !dev;
 }
 
 function save() { localStorage.setItem(board.store, JSON.stringify([...staged])); }
@@ -369,7 +371,7 @@ async function connect() {
 }
 
 async function readKeymap() {
-  const ROWS = board.rows, total = layers * ROWS * COLS * 2, buf = new Uint8Array(total);
+  const ROWS = board.rows, COLS = board.cols, total = layers * ROWS * COLS * 2, buf = new Uint8Array(total);
   for (let off = 0; off < total; off += 28) {
     const size = Math.min(28, total - off);
     const r = await request([0x12, off >> 8, off & 0xff, size]);
@@ -414,7 +416,7 @@ $("confirm-cancel").onclick = () => { cancelled = true; };
 async function writeKey(id, code) {
   const [l, rc] = id.split(":"), [r, c] = rc.split(",").map(Number);
   const w = await request([0x05, +l, r, c, code >> 8, code & 0xff]);
-  if (w[0] === 0xff) return null; // refused: locked, or a critical change without a fresh hold
+  if (w[0] === 0xff) return null; // refused: locked, or a critical change without a fresh hold (gated boards)
   const got = await getKey(+l, r, c);
   keymap[id] = got;
   return got;
@@ -443,14 +445,16 @@ async function send() {
   $("send").disabled = true;
   const n = ++sendCount;
   try {
-    if (!(await unlock())) { status(`Send #${n}: not unlocked, nothing was sent. The changes stay staged.`); return; }
+    const gated = board.gate !== false; // the RC1 has no unlock gate: no unlock, no A S D F, every write goes through
+    if (gated && !(await unlock())) { status(`Send #${n}: not unlocked, nothing was sent. The changes stay staged.`); return; }
     let ok = 0, bad = 0;
     // normal changes first, then the critical ones (one fresh hold covers them all for 10 s)
     const entries = [...staged].sort(([a, x], [b, y]) => isCritical(a, x.code) - isCritical(b, y.code));
     for (const [id, s] of entries) {
       try {
-        const got = isCritical(id, s.code) ? await writeCritical(id, s.code) : await writeKey(id, s.code);
-        if (got === null) throw new Error(isCritical(id, s.code) ? "not confirmed on the keyboard (A S D F)" : "the keyboard refused it (Vial locked again?)");
+        const critical = gated && isCritical(id, s.code);
+        const got = critical ? await writeCritical(id, s.code) : await writeKey(id, s.code);
+        if (got === null) throw new Error(critical ? "not confirmed on the keyboard (A S D F)" : gated ? "the keyboard refused it (Vial locked again?)" : "the keyboard refused it");
         if (!same(got, s.code)) throw new Error(`the keyboard reports ${keyName(got)} (0x${got.toString(16)})`);
         staged.delete(id);
         ok++;
@@ -476,6 +480,7 @@ async function send() {
 // The unlock lease (Vial stays unlocked 10 min after the last write), shown next to Send.
 async function refreshLease() {
   if (!dev) { $("lease").textContent = ""; return; }
+  if (board.gate === false) { $("lease").textContent = "No unlock gate on this keyboard: every change is sent without A S D F."; return; }
   try {
     const r = await request([0xfe, 0x05]);
     // Seconds left: {0xFF, high} {0xFF, low} in Vial's last two key pairs (bytes 28-31), so Vial skips them;
@@ -487,6 +492,26 @@ async function refreshLease() {
   } catch { /* busy: next time */ }
 }
 setInterval(() => { if (dev && !pending && !$("confirm").open) refreshLease(); }, 5000);
+
+// ---- reset (boards with resetCommand): every layer back to the firmware's defaults, then read back -----------------
+async function resetKeymap() {
+  if (!dev || !board.resetCommand) return;
+  if (!confirm(`Reset the whole keymap of the ${board.name} (all ${layers} layers) to the firmware's defaults? ` +
+    "Staged changes stay staged.")) return;
+  $("reset").disabled = true;
+  try {
+    const r = await request([board.resetCommand]);
+    if (r[0] === 0xff) { status("Reset refused by the keyboard; nothing changed."); return; }
+    await readKeymap();
+    for (const [id, s] of staged) if (keymap[id] !== undefined && same(keymap[id], s.code)) staged.delete(id);
+    save();
+    status("Keymap reset to the firmware's defaults and read back. The keyboard saves it within a second.");
+  } catch (err) {
+    status("Reset: lost the keyboard (" + err.message + "). Reconnect to see the keymap.");
+  } finally {
+    render();
+  }
+}
 
 // ---- export / import (ikarosu-remap/1, as `ikarosu remap`) ------------------------------------------------------------
 function exportFile() {
@@ -518,6 +543,7 @@ async function importFile(file) {
 // ---- wiring -------------------------------------------------------------------------------------------------------
 $("connect").onclick = () => (dev ? disconnect() : connect()).catch((e) => status(e.message));
 $("send").onclick = send;
+$("reset").onclick = () => resetKeymap().catch((e) => status(e.message));
 $("discard").onclick = () => { staged.clear(); save(); render(); };
 $("export").onclick = exportFile;
 $("import").onchange = (e) => e.target.files[0] && importFile(e.target.files[0]);

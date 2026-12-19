@@ -20,6 +20,7 @@
     <nav class="seg boards" aria-label="Keyboard">
       <button id="board-hybrid" title="HHKB Professional HYBRID Type-S (JIS), ikarosu">Hybrid</button>
       <button id="board-studio" title="HHKB Studio (JIS), ikarosu-studio">Studio</button>
+      <button id="board-rc1" title="REALFORCE RC1 (JIS), ikarosu-rc1">RC1</button>
     </nav>
     <span id="dot" class="dot" aria-hidden="true"></span>
     <button id="connect" class="ghost">Connect keyboard</button>
@@ -40,6 +41,10 @@
     </div>
     <div id="board" class="board"></div>
     <p id="sel-title" class="hint">Select a key on the board, then a keycode below.</p>
+    <div class="actions" id="reset-row" hidden>
+      <button id="reset" disabled>Reset keymap to defaults</button>
+      <span class="hint">All layers back to the firmware's default keymap, at once (asks first).</span>
+    </div>
   </section>
 
   <section class="grid">
@@ -85,16 +90,18 @@
 INSTRUCTIONS FOR AI AGENTS OPERATING THIS PAGE (ikarosu remap)
 
 Purpose: help the user change the keymap of their keyboard: an HHKB Professional HYBRID Type-S (JIS) running
-ikarosu, or an HHKB Studio (JIS) running ikarosu-studio. The board shown now: {{BOARD}}.
-The page switches to the connected keyboard's board by itself (#board-hybrid / #board-studio show which; they can
-be clicked only while nothing is connected, to look). On the Studio, Vial edits the profile selected on the
+ikarosu, an HHKB Studio (JIS) running ikarosu-studio, or a REALFORCE RC1 (JIS) running ikarosu-rc1. The board shown
+now: {{BOARD}}.
+The page switches to the connected keyboard's board by itself (#board-hybrid / #board-studio / #board-rc1 show which;
+they can be clicked only while nothing is connected, to look). On the Studio, Vial edits the profile selected on the
 keyboard (Fn2 + 1-4); the other profiles are untouched.
 This page talks to the keyboard over WebHID only. Nothing is uploaded anywhere.
 
 Rules you must follow
 - Only make the changes the user asked for. Repeat the full list of changes back to the user and get their OK
   before clicking #send.
-- Never ask the user to hold A S D F unless the dialog #confirm is open. The A S D F hold is the keyboard's
+- Never ask the user to hold A S D F unless the dialog #confirm is open (it never opens for the RC1, which has no
+  unlock gate). The A S D F hold is the keyboard's
   physical confirmation (a security check). You cannot do it for them, and you must not try to simulate it.
 - The connection dialog (#connect) is a browser permission prompt that the user has to approve.
 - Leave layer 1 (Fn) keys that select Bluetooth/USB (BT 1-4, Output USB) and the Fn keys themselves alone unless
@@ -103,16 +110,18 @@ Rules you must follow
   than once without asking.
 
 Header (always visible at the top)
-- #connect: "Connect keyboard" (the user picks "HHKB-Hybrid" or "HHKB Studio" in the browser dialog); reads
-  "Disconnect" while connected. #dot is green while connected.
+- #connect: "Connect keyboard" (the user picks "HHKB-Hybrid", "HHKB Studio" or "REALFORCE C1H" in the browser
+  dialog; an RC1 on Topre's stock firmware is not offered, it has no Vial interface); reads "Disconnect" while
+  connected. #dot is green while connected.
 - #count: number of staged changes. #send: "Send to keyboard".
 - #status: one line, starting with the time (and "Send #N" for sends). Read it after every step.
-- #lease: "Unlocked: N min left ..." or "Locked ..." (see Sending).
+- #lease: "Unlocked: N min left ..." or "Locked ..." (see Sending); on the RC1 "No unlock gate ...".
 
 Keymap card
 - Layer tabs in #layers, #layer-0 to #layer-3. Hybrid: Base, Fn, Bluetooth (Fn+Control), ANSI compatibility mode
   (Fn+right Shift). Studio: Base, Fn, Fn2 (Scroll: middle thumb held; 1-4 select profiles, right Shift = ANSI
-  mode), Control (Fn+Control: Bluetooth/USB). The active tab has class "on".
+  mode), Control (Fn+Control: Bluetooth/USB). RC1: Base, Fn, Layer 2 (empty, reserved), ANSI (compatibility
+  mode). The active tab has class "on".
 - #board: the keyboard, drawn as an inline SVG. Each key is an SVG <g class="key"> (focusable; click it, or focus it
   and press Enter) with
     id = "key-<row>-<col>" (the key's position in the keyboard matrix, same on every layer)
@@ -123,6 +132,8 @@ Keymap card
     class also contains "mod" (gray keycap) or "alpha" (light keycap), and "sel" / "staged" / "failed"
   Each key shows its printed keycap legend small in the top-left corner and its current function in the middle.
   #sel-title says which key and layer is selected.
+- #reset (RC1 only, in #reset-row): "Reset keymap to defaults" puts every layer back to the firmware's default
+  keymap at once, after a browser confirm(). Only use it when the user asks for exactly that.
 
 Changing a key
 1. Click the layer tab (#layer-N), then the key (#key-R-C).
@@ -142,7 +153,8 @@ Layouts card (#presets; Hybrid only, hidden for the Studio)
 - #preset-apply stages the whole chosen layout (all 4 layers, only keys that differ). Then send as usual.
 
 Sending
-4. Click #send.
+4. Click #send. RC1: there is no unlock gate; every staged change (critical ones included) is written at once, with
+   no dialog and no hold. The rest of this step is for the HHKBs.
    - Ordinary changes need Vial unlocked. If it's locked, the dialog #confirm opens: tell the user to hold A S D F
      together, with every other key released, for 2 seconds (#hold fills while they hold; #confirm-cancel aborts).
      After that Vial stays unlocked for 10 minutes after the last write (a lease), so a later send of ordinary
@@ -154,7 +166,8 @@ Sending
    - Only ask the user to hold A S D F while #confirm is open.
 5. The page writes each staged key, reads it back, and removes it from #staged when the keyboard confirms it.
    Anything left in #staged failed. Its text says why (data-state="failed" on the key).
-6. The keyboard saves to its EEPROM within about a second; nothing else is needed. A replug keeps the changes.
+6. The keyboard saves to its EEPROM (RC1: flash) within about a second; nothing else is needed. A replug keeps the
+   changes.
 
 Other buttons
 - #discard: drop all staged changes. #export: download the staged changes as an ikarosu-remap/1 JSON file.
@@ -188,6 +201,12 @@ Keycode notes
 - Hybrid: 0x7E02-0x7E05 Bluetooth profile 1-4, 0x7E11 output to USB, 0x7E12 enter ANSI compatibility mode.
 - Studio: 0x7E00 USB, 0x7E01-0x7E04 Bluetooth 1-4, 0x7E29-0x7E2C keymap profile 1-4, 0x7E2D ANSI mode; the rest
   are pads, stick and natural scrolling/pointing (palette group "Studio controls").
+- RC1: 0x7E00 ANSI mode, 0x7E01 USB (palette group "RC1 functions"). Its matrix is 8 x 16 (#key-R-C with R 0-7,
+  C 0-15; positions with no key are not drawn). Default bottom row of the user's firmware: Ctrl (left) and
+  Ctrl (right) keycaps are Fn (MO(1)), the Fn keycap sends Caps Lock, the Win keycap Alt/Opt, Alt Cmd/GUI,
+  無変換 英数, 変換 かな, かな カタカナ; the key left of A (Caps keycap) is Control. Fn layer: A/S/D/F = Vol−/Vol+/
+  Mute/Eject, ¥ = Play, Tab = Caps Lock, F6/F7/F8 = Mute/Vol−/Vol+, arrows = Home/PgUp/PgDn/End.
+  Physical keycaps (data-keycap) follow the printed legends, not these functions.
 - 0x02NN = Shift + key NN (e.g. 0x021F = Shift+2).
 </textarea>
   </details>

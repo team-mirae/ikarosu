@@ -25,7 +25,7 @@ const media = {
   0xad: "Stop", 0xae: "Play", 0xb0: "Eject", 0xbd: "Bright+", 0xbe: "Bright−",
 };
 
-// Mouse keycodes (HHKB Studio: stick buttons, thumbs, pads).
+// Mouse keycodes (HHKB Studio: stick buttons, thumbs, pads; offered on boards with mouse: true).
 const mouse = {
   0xcd: "Mouse ↑", 0xce: "Mouse ↓", 0xcf: "Mouse ←", 0xd0: "Mouse →", 0xd1: "Button 1", 0xd2: "Button 2",
   0xd3: "Button 3", 0xd4: "Button 4", 0xd5: "Button 5", 0xd9: "Wheel ↑", 0xda: "Wheel ↓", 0xdb: "Wheel ←",
@@ -42,12 +42,12 @@ const hybridCustom = {
 };
 let custom = hybridCustom, customTitle = "Bluetooth / ikarosu", customFirst = 0x7e02, withMouse = false;
 
-// names: {code: name} or null for the Hybrid's. title: the palette group's heading.
-export function setCustomNames(names, title) {
+// names: {code: name} or null for the Hybrid's. title: the palette group's heading. mouse: offer the Mouse group.
+export function setCustomNames(names, title, mouse) {
   custom = names || hybridCustom;
   customTitle = names ? title : "Bluetooth / ikarosu";
   customFirst = names ? 0x7e00 : 0x7e02; // the Hybrid's Sys 1/2 are not offered
-  withMouse = !!names;
+  withMouse = !!mouse;
 }
 
 export function keyName(code) {

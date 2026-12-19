@@ -36,10 +36,29 @@ const STUDIO_CAPS = {
 const STUDIO_LIGHT = new Set(["4,5", ...Object.keys(STUDIO_CAPS).filter((rc) => /^[0-3],/.test(rc))]);
 const STUDIO_GRAY_ROW03 = new Set(["0,0", "0,14", "1,0", "2,14", "2,0", "3,0", "3,12", "3,13"]);
 
+// REALFORCE RC1 (JIS, C1HJ) running ikarosu-rc1: printed legends by Vial position (row,col = key index / 16, % 16;
+// ikarosu-rc1 docs/spec/keys.md 2, remap-app.md 3.4). rc1-layout.json is the firmware's Vial definition.
+const RC1_CAPS = {
+  "6,13": "Esc", "6,15": "F1", "7,0": "F2", "7,1": "F3", "7,2": "F4", "7,3": "F5", "7,4": "F6", "7,5": "F7",
+  "7,6": "F8", "7,7": "F9", "7,8": "F10", "7,9": "F11", "7,10": "F12", "4,11": "Del",
+  "0,0": "半角/全角", "0,1": "1", "0,2": "2", "0,3": "3", "0,4": "4", "0,5": "5", "0,6": "6", "0,7": "7", "0,8": "8",
+  "0,9": "9", "0,10": "0", "0,11": "-", "0,12": "^", "0,13": "¥", "0,14": "BS",
+  "0,15": "Tab", "1,0": "Q", "1,1": "W", "1,2": "E", "1,3": "R", "1,4": "T", "1,5": "Y", "1,6": "U", "1,7": "I",
+  "1,8": "O", "1,9": "P", "1,10": "@", "1,11": "[", "2,10": "Enter",
+  "1,13": "Caps", "1,14": "A", "1,15": "S", "2,0": "D", "2,1": "F", "2,2": "G", "2,3": "H", "2,4": "J", "2,5": "K",
+  "2,6": "L", "2,7": ";", "2,8": ":", "2,9": "]",
+  "2,11": "Shift (left)", "2,13": "Z", "2,14": "X", "2,15": "C", "3,0": "V", "3,1": "B", "3,2": "N", "3,3": "M",
+  "3,4": ",", "3,5": ".", "3,6": "/", "3,7": "ろ", "3,8": "Shift (right)", "5,2": "↑",
+  "3,9": "Ctrl (left)", "4,5": "Fn", "4,3": "Win", "3,11": "Alt", "4,0": "無変換", "3,12": "Space", "4,1": "変換",
+  "4,2": "かな", "3,15": "Ctrl (right)", "4,14": "←", "5,3": "↓", "5,8": "→",
+};
+const RC1_GRAY = new Set(["6,13", "4,11", "0,14", "0,15", "1,13", "2,10", "2,11", "3,8", "3,9", "3,15", "4,5", "4,3",
+  "3,11", "4,0", "4,1", "4,2", "4,14", "5,2", "5,3", "5,8", "0,0"]);
+
 export const DEVICES = {
   hybrid: {
     id: "hybrid", vendorId: 0x04fe, productId: 0x0022, name: "HHKB Professional HYBRID Type-S (JIS)",
-    pick: "HHKB-Hybrid", layoutFile: "layout.json", rows: 5, store: "ikarosu-remap-staged",
+    pick: "HHKB-Hybrid", layoutFile: "layout.json", rows: 5, cols: 15, store: "ikarosu-remap-staged",
     layerNames: ["Base", "Fn", "Bluetooth", "ANSI"], presets: "presets.json", caseStyle: "hybrid",
     capOf: (rc, i) => HYBRID_CAPS[i], grayOf: (rc, i) => HYBRID_GRAY.has(i),
     same: (a, b) => a === b || (a <= 1 && b <= 1), // dmk stores KC_NO as transparent
@@ -47,12 +66,24 @@ export const DEVICES = {
   },
   studio: {
     id: "studio", vendorId: 0x1209, productId: 0x494c, name: "HHKB Studio (JIS)",
-    pick: "HHKB Studio", layoutFile: "studio-layout.json", rows: 8, store: "ikarosu-remap-staged-studio",
+    pick: "HHKB Studio", layoutFile: "studio-layout.json", rows: 8, cols: 15, store: "ikarosu-remap-staged-studio",
     layerNames: ["Base", "Fn", "Fn2 (Scroll)", "Control"], presets: null, caseStyle: "plain",
     capOf: (rc) => STUDIO_CAPS[rc] || rc, grayOf: (rc) => !STUDIO_LIGHT.has(rc) || STUDIO_GRAY_ROW03.has(rc),
     same: (a, b) => a === b, // keycodes are stored as sent
     customFromDefinition: true, // names of 0x7E00-0x7E33 from the definition's customKeycodes
+    customTitle: "Studio controls", mouse: true,
     stick: "7,7", // the pointing stick's tap: drawn as the stick, with the keycaps around it notched
+  },
+  rc1: {
+    id: "rc1", vendorId: 0x0853, productId: 0x031a, name: "REALFORCE RC1 (JIS)",
+    pick: "REALFORCE C1H", layoutFile: "rc1-layout.json", rows: 8, cols: 16, store: "ikarosu-remap-staged-rc1",
+    layerNames: ["Base", "Fn", "Layer 2", "ANSI"], presets: null, caseStyle: "plain",
+    capOf: (rc) => RC1_CAPS[rc] || rc, grayOf: (rc) => RC1_GRAY.has(rc),
+    same: (a, b) => a === b, // keycodes are stored as sent
+    customFromDefinition: true, customLongNames: true, // 0x7E00 "ANSI mode", 0x7E01 "USB" (the definition's names)
+    customTitle: "RC1 functions", mouse: false,
+    gate: false, // no unlock gate: Vial always reports unlocked and accepts every write without A S D F
+    resetCommand: 0x0a, // dynamic keymap reset: all layers back to the firmware's defaults (ikarosu-rc1 vial.md 4)
   },
 };
 
