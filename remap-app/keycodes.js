@@ -10,10 +10,10 @@ Object.assign(basic, {
   0x38: "/", 0x39: "Caps", 0x46: "PrtSc", 0x47: "ScrLk", 0x48: "Pause", 0x49: "Ins", 0x4a: "Home", 0x4b: "PgUp",
   0x4c: "Del", 0x4d: "End", 0x4e: "PgDn", 0x4f: "→", 0x50: "←", 0x51: "↓", 0x52: "↑", 0x53: "NumLk", 0x65: "Menu",
   0x66: "Power", 0x64: "ISO \\",
-  0x87: "ろ (Int1)", 0x88: "カタカナ (Int2)", 0x89: "¥ (Int3)", 0x8a: "変換 (Int4)", 0x8b: "無変換 (Int5)",
-  0x90: "かな (Lang1)", 0x91: "英数 (Lang2)",
-  0xe0: "LCtrl", 0xe1: "LShift", 0xe2: "LAlt/Opt", 0xe3: "LGUI/Cmd", 0xe4: "RCtrl", 0xe5: "RShift", 0xe6: "RAlt/Opt",
-  0xe7: "RGUI/Cmd",
+  0x87: "ろ (Int1)", 0x88: "Kana (PC, Int2)", 0x89: "¥ (Int3)", 0x8a: "変換 (Int4)", 0x8b: "無変換 (Int5)",
+  0x90: "かな (Mac, Lang1)", 0x91: "英数 (Lang2)",
+  0xe0: "LCtrl", 0xe1: "LShift", 0xe2: "LOpt", 0xe3: "LCmd", 0xe4: "RCtrl", 0xe5: "RShift", 0xe6: "ROpt",
+  0xe7: "RCmd",
 });
 for (let i = 0; i < 12; i++) basic[0x3a + i] = "F" + (i + 1);
 for (let i = 0; i < 12; i++) basic[0x68 + i] = "F" + (i + 13);
@@ -64,8 +64,8 @@ export function keyName(code) {
     const names = [];
     if (mods & 1) names.push(side + "Ctl");
     if (mods & 2) names.push(side + "Sft");
-    if (mods & 4) names.push(side + "Alt");
-    if (mods & 8) names.push(side + "Gui");
+    if (mods & 4) names.push(side + "Opt");
+    if (mods & 8) names.push(side + "Cmd");
     return names.join("+") + "+" + (basic[kc] || "0x" + kc.toString(16));
   }
   return "0x" + code.toString(16).padStart(4, "0");
@@ -88,11 +88,11 @@ export const groups = () => [
 
 // Short labels for the keyboard drawings: JIS legends where the key exists on this keyboard, short modifier names.
 const short = {
-  0x2a: "BS", 0x2e: "^", 0x2f: "@", 0x30: "[", 0x32: "]", 0x34: ":", 0x35: "半/全", 0x87: "ろ", 0x88: "カナ", 0x89: "¥",
-  0x8a: "変換", 0x8b: "無変換", 0x90: "かな", 0x91: "英数", 0xe0: "Ctrl", 0xe1: "Shift", 0xe2: "Alt ⌥", 0xe3: "Win ⌘",
-  0xe4: "Ctrl", 0xe5: "Shift", 0xe6: "Alt ⌥", 0xe7: "Win ⌘", 0x2c: "Space", 0x39: "Caps",
+  0x2a: "BS", 0x2e: "^", 0x2f: "@", 0x30: "[", 0x32: "]", 0x34: ":", 0x35: "半/全", 0x87: "ろ", 0x88: "Kana", 0x89: "¥",
+  0x8a: "変換", 0x8b: "無変換", 0x90: "かな", 0x91: "英数", 0xe0: "Ctrl", 0xe1: "Shift", 0xe2: "Opt ⌥", 0xe3: "Cmd ⌘",
+  0xe4: "Ctrl", 0xe5: "Shift", 0xe6: "Opt ⌥", 0xe7: "Cmd ⌘", 0x2c: "Space", 0x39: "Caps",
 };
 export function boardName(code) {
   if (short[code]) return short[code];
-  return keyName(code).replace(/ \((?:JIS|Int|Lang)[^)]*\)$/, "");
+  return keyName(code).replace(/ \((?:JIS|Int|Lang|Mac|PC)[^)]*\)$/, "");
 }

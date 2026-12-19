@@ -178,14 +178,11 @@ Physical keycaps vs. functions (important)
 - Studio: the keycaps are the data-keycap values below; the default bottom row is Mac order (Fn, 半角/全角, Opt,
   Cmd, 英数, Space, かな, カタカナ, Opt, Fn, ←, ↓, →), and its profile 2 is the PC order. The thumbs, pads and
   stick buttons are keys too (#key-5-4, #key-5-5, #key-5-6, pads in rows 5-7).
-- Hybrid stock bottom row keycaps, left to right: Fn, HHKB (logo), ◇, Alt/Opt, 無変換, Space, 変換, Kana, Alt/Opt, Fn,
-  ←, ↓, →. There is no right ◇.
-- ikarosu's default keymap swaps Cmd and Opt relative to those keycaps (Mac order): the ◇ key (#key-1-3) sends
-  Opt/Alt and the left Alt/Opt key (#key-0-1) sends Cmd/GUI. The HHKB key (#key-1-1) sends 半角/全角, 無変換 (#key-3-1)
-  sends 英数, 変換 (#key-1-11) sends かな, Kana (#key-1-8) sends カタカナ, and the right Alt/Opt (#key-1-9) sends right
-  Opt. The Kana key is where ikarosu's default differs from factory Mac mode: there it sends right Cmd (the recovery
-  image keeps that); ikarosu's main build sends カタカナ for bada. The Stock layout keeps PFU's Windows-mode bottom
-  row (◇ = Win, Alt, 無変換, 変換, かな). When the user names a key, ask whether they mean the printed keycap or what it
+- Hybrid bottom row as drawn, left to right: Fn, HHKB (logo), Opt, Cmd, 英数, Space, かな, Kana, Opt, Fn, ←, ↓, →.
+  These name what ikarosu's default keymap sends (Mac order), not PFU's printed keycaps (◇, Alt, 無変換, 変換, Kana,
+  Alt). The HHKB key sends 半角/全角, かな (Mac, LANG1) and Kana (PC, カタカナ/ひらがな) are different keys, and the
+  right Opt sends right Opt. On every board かな means the Mac kana key and Kana the PC one. The Stock layout keeps
+  PFU's Windows-mode functions. When the user names a key, ask whether they mean the drawn label or what it
   does now (data-code / aria-label), if it's ambiguous.
 
 Keys (id, matrix position, physical keycap)
@@ -203,8 +200,9 @@ Keycode notes
   are pads, stick and natural scrolling/pointing (palette group "Studio controls").
 - RC1: 0x7E00 ANSI mode, 0x7E01 USB (palette group "RC1 functions"). Its matrix is 8 x 16 (#key-R-C with R 0-7,
   C 0-15; positions with no key are not drawn). Default bottom row of the user's firmware: Ctrl (left) and
-  Ctrl (right) keycaps are Fn (MO(1)), the Fn keycap sends Caps Lock, the Win keycap Alt/Opt, Alt Cmd/GUI,
-  無変換 英数, 変換 かな, かな カタカナ; the key left of A (Caps keycap) is Control. Fn layer: A/S/D/F = Vol−/Vol+/
+  Ctrl (right) keycaps are Fn (MO(1)), the Fn keycap sends Caps Lock, the Win keycap Opt, Alt Cmd,
+  無変換 英数, 変換 かな (Mac), かな Kana (PC); the key left of A (Caps keycap) is Control. The drawing labels the
+  bottom row by function (Fn, Caps Lock, Opt, Cmd, 英数, Space, かな, Kana, Fn). Fn layer: A/S/D/F = Vol−/Vol+/
   Mute/Eject, ¥ = Play, Tab = Caps Lock, F6/F7/F8 = Mute/Vol−/Vol+, arrows = Home/PgUp/PgDn/End.
   Physical keycaps (data-keycap) follow the printed legends, not these functions.
 - 0x02NN = Shift + key NN (e.g. 0x021F = Shift+2).

@@ -1,14 +1,15 @@
 // The keyboards the remap app knows, chosen by USB vendor/product ID when one is connected (or by the board switch
 // in the header before that). Each brings its Vial definition (KLE layout), keycap legends, layer names and quirks.
 
-// HHKB Professional HYBRID Type-S (JIS) running ikarosu: printed legends in layout order (layout.json, left to
-// right, row by row).
+// HHKB Professional HYBRID Type-S (JIS) running ikarosu: legends in layout order (layout.json, left to right, row by
+// row). On every board the bottom row names what the default keymap sends there (Mac order), and かな is the Mac
+// kana key (LANG1), Kana the PC one (Int2, カタカナ/ひらがな).
 const HYBRID_CAPS = [
   "Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "^", "¥", "BS",
   "Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "@", "[", "Enter",
   "Control", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", ":", "]",
   "Shift (left)", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "ろ", "↑", "Shift (right)",
-  "Fn (left)", "HHKB (logo)", "◇", "Alt / Opt (left)", "無変換", "Space", "変換", "Kana", "Alt / Opt (right)",
+  "Fn (left)", "HHKB (logo)", "Opt (left)", "Cmd (left)", "英数", "Space", "かな", "Kana", "Opt (right)",
   "Fn (right)", "←", "↓", "→",
 ];
 const HYBRID_GRAY = new Set([0, 14, 15, 28, 29, 42, 54, 55, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 68]);
@@ -24,8 +25,8 @@ const STUDIO_CAPS = {
   "2,9": "L", "2,10": ";", "2,11": ":", "2,12": "]",
   "3,0": "Shift (left)", "3,1": "Z", "3,2": "X", "3,3": "C", "3,4": "V", "3,5": "B", "3,6": "N", "3,7": "M",
   "3,8": ",", "3,9": ".", "3,10": "/", "3,11": "ろ", "3,12": "↑", "3,13": "Shift (right)",
-  "4,0": "Fn (left)", "4,1": "半角/全角", "4,2": "Alt / Opt (left)", "4,3": "◇", "4,4": "英数", "4,5": "Space",
-  "4,6": "かな", "4,7": "カタカナ", "4,9": "Alt / Opt (right)", "4,10": "Fn (right)", "4,11": "←", "4,12": "↓",
+  "4,0": "Fn (left)", "4,1": "半角/全角", "4,2": "Opt (left)", "4,3": "Cmd", "4,4": "英数", "4,5": "Space",
+  "4,6": "かな", "4,7": "Kana", "4,9": "Opt (right)", "4,10": "Fn (right)", "4,11": "←", "4,12": "↓",
   "4,13": "→",
   "5,4": "Thumb L", "5,5": "Thumb M", "5,6": "Thumb R",
   // pads: SL/SR = side left/right (swipe up/down), FL/FR = front left/right (swipe left/right)
@@ -49,8 +50,8 @@ const RC1_CAPS = {
   "2,6": "L", "2,7": ";", "2,8": ":", "2,9": "]",
   "2,11": "Shift (left)", "2,13": "Z", "2,14": "X", "2,15": "C", "3,0": "V", "3,1": "B", "3,2": "N", "3,3": "M",
   "3,4": ",", "3,5": ".", "3,6": "/", "3,7": "ろ", "3,8": "Shift (right)", "5,2": "↑",
-  "3,9": "Fn", "4,5": "Caps Lock", "4,3": "Alt", "3,11": "Win", "4,0": "無変換", "3,12": "Space", "4,1": "変換",
-  "4,2": "Kana", "3,15": "Ctrl (right)", "4,14": "←", "5,3": "↓", "5,8": "→",
+  "3,9": "Fn", "4,5": "Caps Lock", "4,3": "Opt", "3,11": "Cmd", "4,0": "英数", "3,12": "Space", "4,1": "かな",
+  "4,2": "Kana", "3,15": "Fn (right)", "4,14": "←", "5,3": "↓", "5,8": "→",
 };
 const RC1_GRAY = new Set(["6,13", "4,11", "0,14", "0,15", "1,13", "2,10", "2,11", "3,8", "3,9", "3,15", "4,5", "4,3",
   "3,11", "4,0", "4,1", "4,2", "4,14", "5,2", "5,3", "5,8", "0,0"]);
