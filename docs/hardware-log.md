@@ -543,3 +543,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
   held left the host with Shift held after everything was up. Fix in 1.1.3: the next key press ends a translated
   key too, and "Shift lifted" hides Shift instead of counting it down ([ansi-mode.md](ansi-mode.md)). Pending: an
   install and the sequences on hardware.
+- 2026-12-20: **firmware/ 1.1.3, bound** (`1.1.3-969bef914dff`, main, Bank 2 47,692 B, RAM 13,948 B) installed with
+  `ikarosu flash` on both units, one at a time on the same UPS-backed port (0x00111320, chain of 2026-11-28): the A7
+  first (E0 granted with the A S D F chord), then the A8 (E0 granted without the chord). Both back as A2.00 with the
+  same model, revision and serial. User: **successful install** on both, looks good so far. The ANSI Shift
+  sequences were not reported individually.
