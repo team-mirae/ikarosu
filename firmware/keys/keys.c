@@ -32,6 +32,12 @@ static uint8_t s_bitmap[KB_BITMAP_BYTES];
 static uint8_t s_mk_live[(KEY_COUNT + 7u) / 8u];
 static uint8_t s_mk_count;
 static int s_edge_key = -1; /* key index of the edge being acted on */
+/* 1.1.3 (main): modifiers hidden from the host while a key translated with them lifted is held (ANSI mode). A
+ * mask over the state, not a change of reference counts: lifting the mask shows exactly what is held. */
+static uint8_t s_lift;
+#define LIFTED s_lift
+#else
+#define LIFTED 0u
 #endif
 
 /* 6.3 batch */
@@ -110,7 +116,7 @@ static uint8_t mods_of(const uint8_t refs[8])
     return m;
 }
 
-uint8_t keys_mods(void) { return (uint8_t)(mods_of(s_real) | mods_of(s_weak)); }
+uint8_t keys_mods(void) { return (uint8_t)((mods_of(s_real) | mods_of(s_weak)) & ~LIFTED); }
 
 static void refs_change(uint8_t refs[8], uint8_t mask, bool add)
 {
@@ -209,9 +215,11 @@ static void flush(void)
 /* Deliberate difference from keys.md 7.4 (main, 1.1.2): the press of another key that sends a usage ends the
  * modified keys still held, as their release would (the key first, then the modifiers); their own release then
  * does nothing. Without it the next key of a roll went out under the first key's modifier ("@" then "a" in ANSI
- * mode typed "@A"). */
-static void modkeys_end(void)
+ * mode typed "@A"). 1.1.3: the same for the keys ANSI mode translates with LShift (keys.md 9; ansi_end), so a
+ * roll from ' (Shift lifted) to a letter types the letter shifted again. */
+static void modkeys_end(uint32_t now)
 {
+    ansi_end(now);
     if (!s_mk_count) {
         return;
     }
@@ -270,7 +278,7 @@ static void batch_usage(uint8_t u, bool pressed, uint32_t now)
 {
 #if !defined(IKAROSU_VARIANT_RECOVERY)
     if (pressed) {
-        modkeys_end();
+        modkeys_end(now);
     }
 #endif
     uint8_t bit = (uint8_t)(1u << (u & 7u));
@@ -293,7 +301,7 @@ void keys_send_usage(uint8_t usage, bool pressed, uint32_t now)
     announce(usage, pressed, now);
 #if !defined(IKAROSU_VARIANT_RECOVERY)
     if (pressed) {
-        modkeys_end();
+        modkeys_end(now);
         if (bit_get(usage)) {
             usage_gap(usage);
             (void)usage_press(usage);
@@ -307,15 +315,23 @@ void keys_send_usage(uint8_t usage, bool pressed, uint32_t now)
     }
 }
 
-void keys_send_real_mods(uint8_t mask, bool add)
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+void keys_lift_mods(uint8_t mask)
 {
     flush();
     uint8_t before = keys_mods();
-    refs_change(s_real, mask, add);
+    s_lift = mask;
     if (keys_mods() != before) {
         produce();
     }
 }
+
+void keys_end_held(uint32_t now)
+{
+    flush();
+    modkeys_end(now);
+}
+#endif
 
 /* 7.3 last paragraph: a physical modifier (never batched) */
 static void modifier_key(uint8_t u, bool pressed, uint32_t now)
@@ -329,7 +345,7 @@ static void modifier_key(uint8_t u, bool pressed, uint32_t now)
 }
 
 /* 7.4: modified key 0100MMKK */
-static void modified_key(uint32_t code, bool pressed)
+static void modified_key(uint32_t code, bool pressed, uint32_t now)
 {
     uint8_t mm = (uint8_t)(code >> 8), kk = (uint8_t)code;
     if (kk >= HID_MOD_FIRST && kk <= HID_MOD_LAST) {
@@ -345,7 +361,7 @@ static void modified_key(uint32_t code, bool pressed)
     uint8_t live = (uint8_t)(1u << ((unsigned)s_edge_key & 7u));
     if (pressed) {
         if (kk) {
-            modkeys_end();
+            modkeys_end(now);
             before = keys_mods();
         }
         refs_change(s_weak, mm, true);
@@ -381,6 +397,7 @@ static void modified_key(uint32_t code, bool pressed)
         }
     }
 #else
+    (void)now;
     /* recovery: modifier and key in one change */
     bool changed;
     if (pressed) {
@@ -473,7 +490,7 @@ static void act(uint32_t code, bool pressed, uint32_t now)
         }
         break;
     case KC_CLASS_MODKEY:
-        modified_key(code, pressed);
+        modified_key(code, pressed, now);
         break;
     case KC_CLASS_CONSUMER: { /* 7.5: there is no consumer state beyond the last usage sent */
         uint16_t u = (uint16_t)code;
@@ -565,6 +582,7 @@ void keys_init(void)
     memset(s_mk_live, 0, sizeof s_mk_live);
     s_mk_count = 0;
     s_edge_key = -1;
+    s_lift = 0;
     ansi_init();
 #endif
 }

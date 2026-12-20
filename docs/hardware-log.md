@@ -538,3 +538,8 @@ build/board, while scanning runs below the 1000 Hz target with no misses. Worth 
 - 2026-12-13: A8 on 1.1.2. It typed nothing after the install although USB and `ikarosu list` saw it: output was
   still set to Bluetooth (CAUTION.md); Fn+Ctrl+0 fixed it. User: **works**, the ¥ key feels fine, and ANSI mode
   types as expected. Full key and calibration check not reported.
+- 2026-12-20: Two ANSI-mode Shift faults found by reading `firmware/` 1.1.2 (not seen on hardware): with LShift
+  held, a roll from `'` (7, Shift lifted) to `a` typed `'a`, and LShift released and pressed again while `'` was
+  held left the host with Shift held after everything was up. Fix in 1.1.3: the next key press ends a translated
+  key too, and "Shift lifted" hides Shift instead of counting it down ([ansi-mode.md](ansi-mode.md)). Pending: an
+  install and the sequences on hardware.

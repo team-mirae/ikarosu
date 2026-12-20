@@ -37,9 +37,15 @@ void keys_layer_hold(unsigned layer, bool add);
 /* Immediate path: flush any batch, press/release a keyboard usage 0x01-0xBF, produce a change if the state
  * changed, announce it (keys.md 6.2). */
 void keys_send_usage(uint8_t usage, bool pressed, uint32_t now);
-/* Add or remove one real reference on each modifier in `mask`: flush, produce a change if the modifier byte
- * changed. Not announced. */
-void keys_send_real_mods(uint8_t mask, bool add);
+#if !defined(IKAROSU_VARIANT_RECOVERY)
+/* Main, 1.1.3 (replaces keys.md 10's change of real modifiers by mask): hide the modifiers in `mask` from the
+ * host until the next call (0 = hide none); flush, produce a change if the modifier byte changed. Reference
+ * counts are untouched, so showing them again gives exactly what is held. Not announced. */
+void keys_lift_mods(uint8_t mask);
+/* Main: end the held keys that the press of a usage ends (modified keys, ANSI translations), as their release
+ * would; flush first. */
+void keys_end_held(uint32_t now);
+#endif
 
 /* ---- Provided by the glue (keys/key_task.c on the target, the test harness on the host) --------------- */
 
@@ -58,6 +64,7 @@ bool ansi_on(void);
 bool ansi_observe(int k, bool pressed, uint32_t now);         /* observer 2: true = consumed */
 bool ansi_key_hook(uint32_t code, bool pressed, uint32_t now); /* key hook 1: true = claimed */
 void ansi_init(void);
+void ansi_end(uint32_t now); /* end the held translated keys, as their release would (keys_end_held) */
 #endif
 
 #endif /* KEYS_KEYS_H */

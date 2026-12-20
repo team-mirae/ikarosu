@@ -39,8 +39,15 @@ static const shifted_t SHIFTED[] = {
 };
 #define N_SHIFTED (sizeof SHIFTED / sizeof SHIFTED[0])
 
-static bool s_lshift;            /* LShift (key index 42) physically held */
-static uint8_t s_down[N_SHIFTED]; /* translated keys held: 1 = sent with Shift lifted, 2 = with Shift kept */
+static bool s_lshift; /* LShift (key index 42) physically held */
+/* Translated keys held. 1.1.3, deliberate difference from keys.md 7.4 and 9 (main): the press of another key that
+ * sends a usage ends a translated key as its release would (keys_end_held), and its own release then does
+ * nothing, as for a modified key since 1.1.2. So at most one translated key with a usage is live at a time, and
+ * the Shift it lifts is a mask (keys_lift_mods), not a reference taken from LShift: lifting the mask shows the
+ * Shift actually held. Up to 1.1.2 a roll from ' to a letter typed it unshifted, and LShift released and pressed
+ * again while ' was held left the host with Shift held. */
+enum { LIVE_LIFTED = 1, LIVE_KEPT = 2, ENDED = 3 };
+static uint8_t s_down[N_SHIFTED];
 
 void ansi_init(void)
 {
@@ -58,6 +65,27 @@ static void ansi_set(bool on)
     keys_hook_tide_sync();
 }
 
+/* A live translated key's release: the key first, then the Shift it lifted shown again. */
+static void key_release(unsigned i, uint32_t now)
+{
+    if (SHIFTED[i].usage) {
+        keys_send_usage(SHIFTED[i].usage, false, now);
+    }
+    if (s_down[i] == LIVE_LIFTED) {
+        keys_lift_mods(0);
+    }
+}
+
+void ansi_end(uint32_t now)
+{
+    for (unsigned i = 0; i < N_SHIFTED; i++) {
+        if (SHIFTED[i].usage && (s_down[i] == LIVE_LIFTED || s_down[i] == LIVE_KEPT)) {
+            key_release(i, now);
+            s_down[i] = ENDED;
+        }
+    }
+}
+
 bool ansi_observe(int k, bool pressed, uint32_t now)
 {
     if (k == KEY_LSHIFT) {
@@ -73,22 +101,21 @@ bool ansi_observe(int k, bool pressed, uint32_t now)
                 return false;
             }
             if (s->usage) {
+                keys_end_held(now); /* before the Shift is lifted: an ended key's Shift goes out as it was */
                 if (!s->keep_shift) {
-                    keys_send_real_mods(MOD_BIT_LSHIFT, false);
+                    keys_lift_mods(MOD_BIT_LSHIFT);
                 }
                 keys_send_usage(s->usage, true, now);
             }
-            s_down[i] = s->keep_shift ? 2u : 1u;
+            /* after the press, so that it doesn't end itself; nothing sent (0): nothing to undo either */
+            s_down[i] = (s->usage && !s->keep_shift) ? LIVE_LIFTED : LIVE_KEPT;
             return true;
         }
         if (!s_down[i]) {
             return false; /* pressed outside the translation: released normally */
         }
-        if (s->usage) {
-            keys_send_usage(s->usage, false, now);
-            if (s_down[i] == 1u && s_lshift) {
-                keys_send_real_mods(MOD_BIT_LSHIFT, true);
-            }
+        if (s_down[i] != ENDED) {
+            key_release(i, now);
         }
         s_down[i] = 0;
         return true;

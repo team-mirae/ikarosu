@@ -624,7 +624,9 @@ static void test_k_vectors(void)
     /* K11 */
     scan(1, DOWN(FN)); scan(1, DOWN(55)); scan(1, UP(55)); scan(1, UP(FN));
     scan(1, DOWN(LSHIFT)); scan(1, DOWN(7)); scan(1, DOWN(A)); scan(1, UP(7)); scan(1, UP(A)); scan(1, UP(LSHIFT));
-    expect_seq("K11", 8, "02", "00", "00 00 34", "00 00 34 04", "00 00 04", "02 00 04", "02 00 00", "00");
+    /* 1.1.3, deliberate difference from keys.md 7.4 and the vector (main): the press of A ends ' (its key, then
+     * the Shift shown again), so A goes out shifted; the release of the ended #7 does nothing */
+    expect_seq("K11", 8, "02", "00", "00 00 34", "00", "02 00 00", "02 00 04", "02 00 00", "00");
 
     /* K12 (still in ANSI mode) */
     scan(1, DOWN(12)); scan(1, DOWN(A)); scan(1, UP(12)); scan(1, UP(A));
@@ -636,9 +638,9 @@ static void test_k_vectors(void)
     /* 2 then @: Shift, a state without the usage, then the usage again */
     scan(1, DOWN(2)); scan(1, DOWN(26)); scan(1, UP(2)); scan(1, UP(26));
     expect_seq("K12 2 then @", 6, "00 00 1F", "02 00 1F", "02 00 00", "02 00 1F", "02 00 00", "00");
-    /* LShift: 2 (" = Shift+34) then 7 (' = 34 with Shift lifted) */
+    /* LShift: 2 (" = Shift+34) then 7 (' = 34 with Shift lifted); 1.1.3: the press of 7 ends " first */
     scan(1, DOWN(LSHIFT)); scan(1, DOWN(2)); scan(1, DOWN(7)); scan(1, UP(2)); scan(1, UP(7)); scan(1, UP(LSHIFT));
-    expect_seq("K12 \" then '", 8, "02 00 00", "02 00 34", "00 00 34", "00", "00 00 34", "00", "02 00 00", "00");
+    expect_seq("K12 \" then '", 8, "02 00 00", "02 00 34", "02 00 00", "00", "00 00 34", "00", "02 00 00", "00");
     /* ^, A, @: the release of the ended ^ does not take @'s Shift */
     scan(1, DOWN(12)); scan(1, DOWN(A)); scan(1, DOWN(26)); scan(1, UP(12)); scan(1, UP(26)); scan(1, UP(A));
     expect_seq("K12 ^ A @", 10, "02 00 00", "02 00 23", "02 00 00", "00", "00 00 04", "02 00 04", "02 00 04 1F",
@@ -795,6 +797,135 @@ static void test_k_vectors(void)
     keys_round_end();
     expect_none("row >= 5 ignored");
 }
+
+#if MAIN
+/* 1.1.3, deliberate difference from keys.md 7.4 and 9 (main): a key translated with LShift (ansi.c) ends at the
+ * press of another key that sends a usage, as a modified key does since 1.1.2, and the Shift it lifted is restored
+ * from the physical LShift, never counted twice. */
+static void ansi_fresh(void) /* a fresh key state, ANSI mode on, no change pending */
+{
+    setup_keys();
+    scan(1, DOWN(56)); scan(1, DOWN(55)); scan(1, UP(55)); scan(1, UP(56));
+    CHECK(ansi_on(), "ANSI shift: mode on");
+    g_qseen = g_nqlog;
+}
+
+static void test_ansi_shift(void)
+{
+    enum { A = 30, LSHIFT = 42, ESC = 0, K2 = 2, K7 = 7, MINUS = 11, AT = 26, K0 = 10 };
+    ansi_fresh();
+
+    /* fault 1: A pressed while the lifted ' is held ends ': ' then A uppercase */
+    scan(1, DOWN(LSHIFT)); scan(1, DOWN(K7)); scan(1, DOWN(A)); scan(1, UP(A)); scan(1, UP(K7)); scan(1, UP(LSHIFT));
+    expect_seq("ANSI roll from lifted 7", 8, "02 00 00", "00", "00 00 34", "00", "02 00 00", "02 00 04", "02 00 00",
+               "00");
+
+    ansi_fresh();
+    /* fault 2: LShift up and down again while the lifted ' is held: no Shift left at the end */
+    scan(1, DOWN(LSHIFT)); scan(1, DOWN(K7)); scan(1, UP(LSHIFT)); scan(1, DOWN(LSHIFT)); scan(1, UP(K7));
+    scan(1, UP(LSHIFT));
+    expect_seq("ANSI LShift re-pressed under lifted 7", 6, "02 00 00", "00", "00 00 34", "00", "02 00 00", "00");
+    CHECK(keys_mods() == 0, "ANSI LShift re-pressed under lifted 7: no Shift held (mods %02X)", keys_mods());
+    tap(A);
+    expect_seq("ANSI LShift re-pressed under lifted 7: then a", 2, "00 00 04", "00");
+
+    ansi_fresh();
+    /* a roll from a kept-Shift translation: " ends at A's press, A stays shifted */
+    scan(1, DOWN(LSHIFT)); scan(1, DOWN(K2)); scan(1, DOWN(A)); scan(1, UP(K2)); scan(1, UP(A)); scan(1, UP(LSHIFT));
+    expect_seq("ANSI roll from kept 2", 6, "02 00 00", "02 00 34", "02 00 00", "02 00 04", "02 00 00", "00");
+
+    ansi_fresh();
+    /* a roll from a lifted translation to another lifted one (' then =) */
+    scan(1, DOWN(LSHIFT)); scan(1, DOWN(K7)); scan(1, DOWN(MINUS)); scan(1, UP(K7)); scan(1, UP(MINUS));
+    scan(1, UP(LSHIFT));
+    expect_seq("ANSI roll lifted 7 to lifted -", 10, "02 00 00", "00", "00 00 34", "00", "02 00 00", "00", "00 00 2E",
+               "00", "02 00 00", "00");
+
+    ansi_fresh();
+    /* no roll: unchanged */
+    scan(1, DOWN(LSHIFT)); tap(K7); tap(A); scan(1, UP(LSHIFT));
+    expect_seq("ANSI no roll", 8, "02 00 00", "00", "00 00 34", "00", "02 00 00", "02 00 04", "02 00 00", "00");
+
+    ansi_fresh();
+    /* LShift released while the lifted ' is held, then ': Shift stays off */
+    scan(1, DOWN(LSHIFT)); scan(1, DOWN(K7)); scan(1, UP(LSHIFT)); scan(1, UP(K7));
+    expect_seq("ANSI LShift up under lifted 7", 4, "02 00 00", "00", "00 00 34", "00");
+    CHECK(keys_mods() == 0, "ANSI LShift up under lifted 7: no Shift held (mods %02X)", keys_mods());
+    tap(LSHIFT);
+    expect_seq("ANSI LShift up under lifted 7: LShift after", 2, "02 00 00", "00");
+
+    ansi_fresh();
+    /* 0 with LShift sends nothing and ends nothing */
+    scan(1, DOWN(LSHIFT)); scan(1, DOWN(K7)); scan(1, DOWN(K0)); scan(1, UP(K0)); scan(1, UP(K7)); scan(1, UP(LSHIFT));
+    expect_seq("ANSI 0 under lifted 7", 6, "02 00 00", "00", "00 00 34", "00", "02 00 00", "00");
+    CHECK(keys_mods() == 0, "ANSI 0 under lifted 7: no Shift held");
+    g_qseen = g_nqlog;
+
+    ansi_fresh();
+    /* any interleaving: once everything is up, the host has no Shift; while only LShift is held, it has Shift */
+    static const int KS[] = {LSHIFT, LSHIFT, K7, MINUS, AT, K2, A, K0};
+    uint32_t seed = 12345u;
+    bool down[69] = {false};
+    int ops[40], nops;
+    for (int run = 0; run < 400; run++) {
+        rp_queue_reset(); /* nothing drains the queue (256) here, and the change log holds 1024 */
+        g_nqlog = g_qseen = 0;
+        int q0 = 0, bad = 0;
+        nops = 0;
+        for (int step = 0; step < 12; step++) {
+            seed = seed * 1103515245u + 12345u;
+            int k = KS[(seed >> 16) % (sizeof KS / sizeof KS[0])];
+            down[k] = !down[k];
+            ops[nops++] = down[k] ? DOWN(k) : UP(k);
+            scan(1, ops[nops - 1]);
+        }
+        for (unsigned i = 0; i < sizeof KS / sizeof KS[0]; i++) {
+            int k = KS[i];
+            if (down[k] && k != LSHIFT) {
+                down[k] = false;
+                ops[nops++] = UP(k);
+                scan(1, UP(k));
+            }
+        }
+        if (down[LSHIFT] && keys_mods() != 0x02u) {
+            bad = 1;
+            CHECK(0, "ANSI interleavings: run %d: LShift alone held, mods %02X", run, keys_mods());
+        }
+        if (down[LSHIFT]) {
+            down[LSHIFT] = false;
+            ops[nops++] = UP(LSHIFT);
+            scan(1, UP(LSHIFT));
+        }
+        if (keys_mods() != 0) {
+            bad = 1;
+            CHECK(0, "ANSI interleavings: run %d: all up, mods %02X", run, keys_mods());
+        }
+        g_qseen = g_nqlog;
+        kb_report_t r = last_kb();
+        if (r.mods != 0) {
+            bad = 1;
+            CHECK(0, "ANSI interleavings: run %d: last report mods %02X", run, r.mods);
+        }
+        if (bad) { /* the edges (+k down, -k up) and the changes they produced */
+            printf("    edges:");
+            for (int i = 0; i < nops; i++) {
+                printf(" %s%d", ops[i] >= 0 ? "+" : "-", ops[i] >= 0 ? ops[i] : ~ops[i]);
+            }
+            printf("\n    changes:");
+            for (g_qseen = q0; g_qseen < g_nqlog;) {
+                char c[64];
+                take(c);
+                printf(" [%s]", c);
+            }
+            printf("\n");
+            break;
+        }
+    }
+    CHECK(ansi_on(), "ANSI interleavings: still in ANSI mode");
+    tap(ESC);
+    CHECK(!ansi_on(), "ANSI shift: Esc leaves");
+}
+#endif
 
 #if !MAIN
 static void test_recovery_keymap(void)
@@ -1150,6 +1281,9 @@ typedef struct {
 
 static const test_t TESTS[] = {
     {"keys.md 13 K-vectors, tasks.md row events", test_k_vectors},
+#if MAIN
+    {"ANSI mode: translated keys end at the next key, Shift from the physical LShift (1.1.3)", test_ansi_shift},
+#endif
 #if !MAIN
     {"recovery keymap (keys.md 11.2)", test_recovery_keymap},
 #endif

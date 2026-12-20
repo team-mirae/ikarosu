@@ -48,7 +48,9 @@ Letters, digits, `, . /`, Space, Enter, arrows and modifiers are the same on bot
   other key is transparent. Layer 3 can be edited in Vial.
 - **Shifted:** LShift stays a real Shift, so Shift+letters, Shift+arrows and Ctrl/Alt/Cmd+Shift work as usual. The
   15 keys in the right half are translated in firmware, by physical position, while LShift is held
-  ([`firmware/keys/ansi.c`](../firmware/keys/ansi.c)). This half can't be edited in Vial. A fifth layer for it
+  ([`firmware/keys/ansi.c`](../firmware/keys/ansi.c)). "Shift lifted" hides Shift from the host while the key is
+  held (`keys_lift_mods` in `firmware/keys/keys.c`); the Shift held is not counted down, so it can't drift. This
+  half can't be edited in Vial. A fifth layer for it
   doesn't fit: the keymap is stored as four layers of 32-bit keycodes in two EEPROM slots of 1264 B each
   (`firmware/keys/keymap_store.h`), which must end before the factory sensor data at `0x08081000`.
 - **LED:** the orange LED's ANSI blink sits below Hybrid's own patterns (battery, pairing) and the presence
@@ -61,11 +63,16 @@ Letters, digits, `, . /`, Space, Enter, arrows and modifiers are the same on bot
 
 ## Limits
 
-- Overlapping Shift-translated keys share one Shift. Rolling from a "Shift lifted" key (7, - or @ with LShift) to
-  a letter while LShift is still down can type the letter unshifted.
 - A key that sends Shift itself (`^ @ :` alone, or any `LSFT(kc)` key) ends when the next key is pressed, so a
   roll types both as labelled (1.1.2 on). Up to 1.1.1 the next key was shifted too: `@` then `a` rolled typed
   `@A`, which made a quickly typed password fail. Held alone it repeats as usual; a modifier key doesn't end it.
+- The same for the keys translated with LShift (1.1.3 on): the next key press ends them the way their release
+  would (the key goes up, then Shift is back if LShift is held), and their own release then does nothing. So with
+  LShift held, `'` then `a` rolled types `'A`; up to 1.1.2 it typed `'a`, because the "Shift lifted" key (7, - or @
+  with LShift) kept Shift off until its release. While a "Shift lifted" key is held the host sees no Shift, even
+  if LShift is released and pressed again; at its end the host gets exactly the LShift that is physically held.
+  Up to 1.1.2, LShift released and pressed again while `'` was held left the host with Shift held after
+  everything was up.
 
 ## The dmk-based builds
 
